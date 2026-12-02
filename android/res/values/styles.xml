@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="aura_bg">#FF060608</color>
+    <style name="AuraTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/aura_bg</item>
+        <item name="android:statusBarColor">@color/aura_bg</item>
+        <item name="android:navigationBarColor">@color/aura_bg</item>
+        <item name="android:colorAccent">#FF8B5CF6</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <string name="widget_desc">Ta musique Aura sur l’écran d’accueil</string>
+</resources>

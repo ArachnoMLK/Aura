@@ -1,0 +1,243 @@
+package com.aura.app;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.Window;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+/** Fenêtre principale : l'interface Aura (HTML/CSS/JS) servie par le moteur local du téléphone. */
+public class MainActivity extends Activity {
+    static Http http;
+    static Api api;
+    static int port;
+    static WebView web;
+    static volatile String pendingJs;      // à exécuter dès que l'interface est chargée (réveil, Android Auto)
+    private static final Handler main = new Handler(Looper.getMainLooper());
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        Window win = getWindow();
+        win.setStatusBarColor(Color.rgb(6, 6, 8));
+        win.setNavigationBarColor(Color.rgb(6, 6, 8));
+        win.getDecorView().setBackgroundColor(Color.rgb(6, 6, 8));
+
+        if (http == null) {
+            try {
+                api = new Api(new AndroidPlatform(this));
+                http = new Http(api);
+                // port FIXE : la mémoire de la page (identifiant, réglages) est liée à l'adresse ;
+                // un port différent à chaque lancement faisait tout oublier (doublons d'appareils, profil redemandé)
+                for (int p = 17533; p < 17543 && port == 0; p++) { try { port = http.start(p); } catch (java.io.IOException busy) { } }
+                if (port == 0) port = http.start(0);
+            } catch (Exception e) { throw new RuntimeException(e); }
+        }
+
+        web = new WebView(this);
+        web.setBackgroundColor(Color.rgb(6, 6, 8));
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        WebView.setWebContentsDebuggingEnabled(true);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setTextZoom(100);
+        s.setUserAgentString(s.getUserAgentString() + " AuraApp/1.0");
+        web.addJavascriptInterface(new Bridge(), "AuraNative");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage m) { android.util.Log.d("AuraJS", m.message()); return true; }
+        });
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                Uri u = req.getUrl();
+                if ("127.0.0.1".equals(u.getHost())) return false;
+                try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) {}
+                return true;
+            }
+            /** Android a tué l'affichage pour récupérer de la mémoire : on le recrée au lieu de planter (écran noir). */
+            @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                if (v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
+                v.destroy();
+                if (web == v) web = null;
+                recreate();
+                return true;
+            }
+        });
+        setContentView(web);
+        web.loadUrl("http://127.0.0.1:" + port + "/");
+
+        handleIntent(getIntent());
+        ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).registerAudioDeviceCallback(new android.media.AudioDeviceCallback() {
+            @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] d) { outChanged(); }
+            @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] d) { outChanged(); }
+        }, null);
+
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+    }
+
+    private void outChanged() {
+        String o = currentOut(this);
+        try {
+            com.grack.nanojson.JsonObject j = com.grack.nanojson.JsonParser.object().from(o);
+            js("window.auraOut && auraOut(" + com.grack.nanojson.JsonWriter.string(j.getString("key")) + "," + com.grack.nanojson.JsonWriter.string(j.getString("name")) + ")");
+        } catch (Exception ignored) {}
+    }
+
+    static String currentOut(Context c) {
+        android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(AUDIO_SERVICE);
+        String key = "phone:speaker", name = "Haut-parleur du téléphone";
+        int best = 0;
+        for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+            int t = d.getType(), rank; String k;
+            if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == 26 /* BLE_HEADSET */ || t == 27 /* BLE_SPEAKER */) { rank = 3; k = "bt:"; }
+            else if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) { rank = 2; k = "wired:"; }
+            else continue;
+            if (rank > best) { best = rank; String n = String.valueOf(d.getProductName()); key = k + n; name = rank == 2 && (n.isEmpty() || n.equals("null")) ? "Écouteurs filaires" : n; }
+        }
+        com.grack.nanojson.JsonObject o = new com.grack.nanojson.JsonObject();
+        o.put("key", key); o.put("name", name);
+        return com.grack.nanojson.JsonWriter.string(o);
+    }
+
+    /** Ouverture par le réveil : on s'affiche par-dessus l'écran de verrouillage et on lance la musique. */
+    private void handleIntent(Intent i) {
+        if (i == null || !"aura.ALARM".equals(i.getAction())) return;
+        setShowWhenLocked(true);
+        setTurnScreenOn(true);
+        AlarmBoot.schedule(this, 0);
+        if (web != null && web.getProgress() == 100) js("window.auraAlarm && auraAlarm()");
+        else pendingJs = "window.auraAlarm && auraAlarm()";
+    }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); handleIntent(i); }
+
+    /** Exécute du JavaScript dans l'interface (commandes de la notification, des écouteurs…). */
+    static void js(final String code) {
+        main.post(new Runnable() { public void run() { if (web != null) web.evaluateJavascript(code, null); } });
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web == null) { super.onBackPressed(); return; }
+        web.evaluateJavascript("window.auraBack ? String(auraBack()) : 'false'", new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (v == null || !v.contains("true")) moveTaskToBack(true);   // on garde la musique en arrière-plan
+            }
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null && isFinishing()) {
+            web.destroy();
+            web = null;
+            stopService(new Intent(this, MediaService.class));
+        }
+        super.onDestroy();
+    }
+
+    /** Pont JavaScript -> Android (window.AuraNative). */
+    final class Bridge {
+        @JavascriptInterface public void media(String json) { MediaService.update(getApplicationContext(), json); }
+
+        @JavascriptInterface public String deviceName() { return api != null ? new AndroidPlatform(MainActivity.this).deviceName() : "Téléphone"; }
+
+        /** Story : enregistre l'image dans la galerie (Images/Aura) et renvoie son adresse. */
+        private Uri storeImage(String b64, String name) throws Exception {
+            byte[] png = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name + "-" + System.currentTimeMillis() + ".png");
+            cv.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+            cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Aura");
+            Uri u = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+            try (java.io.OutputStream o = getContentResolver().openOutputStream(u)) { o.write(png); }
+            return u;
+        }
+
+        @JavascriptInterface public void saveImage(String b64, String name) {
+            try { storeImage(b64, name); } catch (Exception e) { android.util.Log.w("Aura", "saveImage " + e); }
+        }
+
+        /** Story : feuille de partage Android (Instagram, Snapchat, WhatsApp…). */
+        @JavascriptInterface public void shareImage(String b64, String name, String text) {
+            try {
+                final Uri u = storeImage(b64, name);
+                final Intent send = new Intent(Intent.ACTION_SEND).setType("image/png")
+                        .putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (text != null && !text.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, text);
+                runOnUiThread(new Runnable() { public void run() { startActivity(Intent.createChooser(send, "Partager ta story")); } });
+            } catch (Exception e) { android.util.Log.w("Aura", "shareImage " + e); }
+        }
+
+        /** Sortie audio actuelle (pour garder un égaliseur par casque / enceinte). */
+        @JavascriptInterface public String audioOut() { return currentOut(MainActivity.this); }
+
+        /** Réveil : programmé via AlarmManager (affiché comme réveil par Android, fonctionne écran éteint). */
+        @JavascriptInterface public void setAlarm(double at) { AlarmBoot.schedule(MainActivity.this, (long) at); }
+        @JavascriptInterface public void cancelAlarm() { AlarmBoot.schedule(MainActivity.this, 0); }
+        @JavascriptInterface public String takePending() { String p = pendingJs; pendingJs = null; return p == null ? "" : p; }
+
+        /** Catalogue (playlists) pour Android Auto et les montres. */
+        @JavascriptInterface public void browseData(String json) {
+            getSharedPreferences("aura", MODE_PRIVATE).edit().putString("browse", json).apply();
+        }
+
+        /** Plein écran immersif (paroles) : cache la barre d'état et la barre de navigation. */
+        @JavascriptInterface public void immersive(final boolean on) {
+            runOnUiThread(new Runnable() { public void run() {
+                android.view.WindowInsetsController c = getWindow().getInsetsController();
+                if (c == null) return;
+                if (on) {
+                    c.hide(android.view.WindowInsets.Type.systemBars());
+                    c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                } else c.show(android.view.WindowInsets.Type.systemBars());
+            } });
+        }
+
+        /** Identifiant stable de ce téléphone (gardé par Android, ne se perd pas). */
+        @JavascriptInterface public String deviceId() {
+            android.content.SharedPreferences sp = getSharedPreferences("aura", MODE_PRIVATE);
+            String id = sp.getString("dev", null);
+            if (id == null) {
+                String abc = "abcdefghijklmnopqrstuvwxyz0123456789"; StringBuilder b = new StringBuilder();
+                java.security.SecureRandom r = new java.security.SecureRandom();
+                for (int i = 0; i < 16; i++) b.append(abc.charAt(r.nextInt(abc.length())));
+                id = b.toString();
+                sp.edit().putString("dev", id).apply();
+            }
+            return id;
+        }
+
+        @JavascriptInterface public String version() { return "1." + versionCode(); }
+
+        @JavascriptInterface public void notify(String title, String text) {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            nm.createNotificationChannel(new android.app.NotificationChannel("aura-news", "Nouveautés de tes artistes", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            Intent open = new Intent(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            nm.notify((int) (System.currentTimeMillis() % 100000), new android.app.Notification.Builder(MainActivity.this, "aura-news")
+                    .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text).setAutoCancel(true)
+                    .setContentIntent(android.app.PendingIntent.getActivity(MainActivity.this, 3, open, android.app.PendingIntent.FLAG_IMMUTABLE)).build());
+        }
+
+        @JavascriptInterface public int versionCode() { return new AndroidPlatform(MainActivity.this).versionCode(); }
+    }
+}

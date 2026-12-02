@@ -1,0 +1,780 @@
+package com.aura.app;
+
+import com.grack.nanojson.JsonArray;
+import com.grack.nanojson.JsonObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
+
+/**
+ * Le « serveur Aura » embarqué dans le téléphone : mêmes adresses que le serveur PC,
+ * pour que l'interface fonctionne à l'identique, en totale autonomie.
+ */
+public final class Api implements Http.Handler {
+    private static final Pattern VID = Pattern.compile("^([A-Za-z0-9_-]{11}|sc_\\d{3,15}|sp_[A-Za-z0-9_-]{4,400}|rs_[A-Za-z0-9_-]{8,900})$");
+    private static final Pattern BID = Pattern.compile("^[\\w-]{6,90}$");
+    private static final String[] SYNC = {"liked", "playlists", "downloads", "recents", "plays", "searches", "follows", "albums", "inbox", "podcasts", "epPos", "hist", "offline"};
+
+    private final Platform pf;
+    private final Store store;
+    public final PcLink pc;
+    private final ExecutorService pool = Executors.newFixedThreadPool(6);
+    private final Map<String, Object[]> memo = new ConcurrentHashMap<>();
+    private final Map<String, byte[]> imgCache = Collections.synchronizedMap(new LinkedHashMap<String, byte[]>(64, .75f, true) {
+        protected boolean removeEldestEntry(Map.Entry<String, byte[]> e) { return size() > 250; }
+    });
+    private final Map<String, JsonObject> dl = new ConcurrentHashMap<>();
+
+    public Api(Platform pf) {
+        this.pf = pf;
+        this.store = new Store(pf.dataDir());
+        this.pc = new PcLink(store, pf);
+        pc.setOnOnline(new Runnable() { public void run() { pool.execute(new Runnable() { public void run() { pushDirty(null); } }); } });
+        pc.startWatch();
+        pool.execute(new Runnable() { public void run() { try { Engine.init(); } catch (Exception ignored) {} } });
+        Engine.cacheDir = new File(pf.cacheDir(), "sc");
+        Thread usb = new Thread(new Runnable() { public void run() {
+            while (true) {
+                try { importUsb(); } catch (Exception e) { pf.log("usb " + e); }
+                try { Thread.sleep(8000); } catch (InterruptedException ie) { return; }
+            }
+        } }, "aura-usb");
+        usb.setDaemon(true);
+        usb.start();
+        JsonArray pend = J.arr(store.load("dlq"), "items");     // file interrompue (appli fermée) : on reprend
+        if (pend != null && !pend.isEmpty()) pool.execute(new Runnable() { public void run() {
+            try { Thread.sleep(4000); } catch (InterruptedException ignored) {}
+            startQueue(null);
+        } });
+    }
+
+    // ------------------------------------------------------------------ cache mémoire
+    interface Supplier { Object get() throws Exception; }
+
+    private Object cached(String key, long ttlMs, Supplier s) throws Exception {
+        Object[] hit = memo.get(key);
+        if (hit != null && (Long) hit[0] > System.currentTimeMillis()) return hit[1];
+        Object v = s.get();
+        memo.put(key, new Object[]{System.currentTimeMillis() + ttlMs, v});
+        return v;
+    }
+
+    // ------------------------------------------------------------------ routage
+    @Override
+    public void handle(Http.Req r, Http.Resp w) throws Exception {
+        String p = r.path;
+        String dev = r.cookie("aura_dev");
+        if (p.equals("/") || p.equals("/index.html")) { asset(w, "index.html"); return; }
+        if (p.startsWith("/static/")) { asset(w, p.substring(8)); return; }
+        if (!p.startsWith("/api/")) { w.error(404); return; }
+
+        // ---- catalogue
+        if (p.equals("/api/search")) {
+            final String q = nz(r.param("q")).trim();
+            final int n = Math.min(40, parseInt(r.param("n"), 24));
+            if (q.isEmpty()) { w.json(new JsonArray()); return; }
+            w.json(cached("s|" + q + n, 1800000, new Supplier() { public Object get() throws Exception {
+                try { JsonArray a = YtMusic.searchSongs(q, n); if (!a.isEmpty()) return a; } catch (Exception e) { pf.log("ytm search " + e); }
+                return Engine.search(q, n);
+            } }));
+            return;
+        }
+        if (p.equals("/api/music/search")) {
+            final String q = nz(r.param("q")).trim();
+            w.json(cached("sa|" + q, 1800000, new Supplier() { public Object get() throws Exception { return YtMusic.searchAll(q); } }));
+            return;
+        }
+        if (p.startsWith("/api/music/artist/")) {
+            String[] parts = p.substring(18).split("/");
+            final String id = parts[0];
+            if (!BID.matcher(id).matches()) { w.error(400); return; }
+            final JsonObject a = (JsonObject) cached("ar|" + id, 3600000, new Supplier() { public Object get() throws Exception { return YtMusic.artist(id); } });
+            if (parts.length == 1) { w.json(a); return; }
+            final String kind = parts[1];
+            final String b = J.s(a, kind + "Browse"), pr = J.s(a, kind + "Params");
+            if (b == null || pr == null) { w.json(J.arr(a, kind)); return; }
+            w.json(cached("aa|" + id + kind, 3600000, new Supplier() { public Object get() throws Exception { return YtMusic.artistAlbums(b, pr, J.s(a, "name"), id); } }));
+            return;
+        }
+        if (p.startsWith("/api/music/album/")) {
+            final String id = p.substring(17);
+            if (!BID.matcher(id).matches()) { w.error(400); return; }
+            w.json(cached("al|" + id, 3600000, new Supplier() { public Object get() throws Exception { return YtMusic.album(id); } }));
+            return;
+        }
+        if (p.startsWith("/api/music/playlist/")) {
+            final String id = p.substring(20);
+            if (!BID.matcher(id).matches()) { w.error(400); return; }
+            w.json(cached("pl|" + id, 1800000, new Supplier() { public Object get() throws Exception { return YtMusic.playlist(id); } }));
+            return;
+        }
+        if (p.equals("/api/music/podcasts")) {
+            final String q = r.param("q") == null || r.param("q").trim().isEmpty() ? "podcast" : r.param("q").trim();
+            w.json(cached("pq|" + q, 1800000, new Supplier() { public Object get() throws Exception {
+                JsonObject yt;
+                try { yt = YtMusic.searchPodcasts(q); } catch (Exception e) { pf.log("podcasts yt " + e); yt = J.o("podcasts", new JsonArray(), "episodes", new JsonArray()); }
+                JsonArray apple;
+                try { apple = Rss.itSearch(q); } catch (Exception e) { pf.log("itunes " + e); apple = new JsonArray(); }
+                yt.put("podcasts", Rss.merge(J.arr(yt, "podcasts"), apple));
+                return yt;
+            } }));
+            return;
+        }
+        if (p.startsWith("/api/music/podcast/")) {
+            final String id = p.substring(19);
+            if (id.matches("^it\\d{3,15}$")) {
+                w.json(cached("rss|" + id, 1800000, new Supplier() { public Object get() throws Exception { return Rss.podcast(id); } }));
+                return;
+            }
+            if (!BID.matcher(id).matches()) { w.error(400); return; }
+            w.json(cached("pd|" + id, 1800000, new Supplier() { public Object get() throws Exception { return YtMusic.podcast(id); } }));
+            return;
+        }
+        if (p.equals("/api/sc/search")) {
+            final String q = nz(r.param("q")).trim();
+            if (q.isEmpty()) { w.json(new JsonArray()); return; }
+            try { w.json(cached("sc|" + q, 1800000, new Supplier() { public Object get() throws Exception { return Engine.scSearch(q, 12); } })); }
+            catch (Exception e) { pf.log("soundcloud " + e); w.json(new JsonArray()); }
+            return;
+        }
+        if (p.equals("/api/translate")) {
+            JsonObject b = J.parse(r.bodyText());
+            final String text = nz(J.s(b, "text")), to = J.s(b, "to") == null ? "fr" : J.s(b, "to");
+            if (text.trim().isEmpty()) { w.json(J.o("text", "", "src", "")); return; }
+            w.json(cached("tr|" + to + text.hashCode(), 86400000L, new Supplier() { public Object get() throws Exception { return Rss.translate(text.length() > 4500 ? text.substring(0, 4500) : text, to); } }));
+            return;
+        }
+        if (p.equals("/api/music/clip")) {
+            final String a = nz(r.param("artist")), t = nz(r.param("title"));
+            w.json(J.o("id", cached("cl|" + a + t, 3600000, new Supplier() { public Object get() throws Exception { String v = YtMusic.clipFor(a, t); return v == null ? "" : v; } })));
+            return;
+        }
+        if (p.startsWith("/api/radio/")) {
+            final String id = p.substring(11);
+            if (!VID.matcher(id).matches()) { w.error(400); return; }
+            if (Engine.isExt(id)) { w.json(new JsonArray()); return; }
+            w.json(cached("rd|" + id, 1800000, new Supplier() { public Object get() throws Exception {
+                try { JsonArray a = YtMusic.radio(id); if (!a.isEmpty()) return a; } catch (Exception e) { pf.log("radio " + e); }
+                return Engine.mix(id);
+            } }));
+            return;
+        }
+        if (p.equals("/api/lyrics")) { lyrics(r, w); return; }
+        if (p.equals("/api/img")) { img(r, w); return; }
+
+        // ---- lecture
+        if (p.startsWith("/api/stream/")) { stream(r, w, p.substring(12), false); return; }
+        if (p.startsWith("/api/video/")) { stream(r, w, p.substring(11), true); return; }
+        if (p.startsWith("/api/prepare/")) {
+            final String id = p.substring(13);
+            // déjà téléchargé dans le téléphone : rien à préparer, aucune requête Internet
+            if (VID.matcher(id).matches() && !id.startsWith("rs_") && localRef(id) == null) pool.execute(new Runnable() { public void run() { try { if (Engine.isExt(id)) Engine.extStreams(id); else Engine.streams(id); } catch (Exception ignored) {} } });
+            w.json(J.o("ok", true));
+            return;
+        }
+
+        // ---- téléchargements (dans le téléphone)
+        if (p.startsWith("/api/download/")) { download(r, w, p.substring(14), dev); return; }
+        if (p.startsWith("/api/dlqueue")) { if (dev != null) lastDev = dev; dlQueue(r, w, p.substring(12), dev); return; }
+        if (p.equals("/api/native/net")) { w.json(J.o("unmetered", pf.unmetered())); return; }
+        if (p.equals("/api/native/have")) { if (dev != null) lastDev = dev; pool.execute(new Runnable() { public void run() { reportHave(); } }); w.json(J.o("ok", true)); return; }
+        if (p.equals("/api/open-downloads")) { w.json(J.o("ok", true)); return; }
+
+        // ---- appli : liaison avec le PC
+        if (p.startsWith("/api/native/")) { nativeApi(r, w, p.substring(12)); return; }
+
+        // ---- bibliothèque (locale + synchro PC)
+        if (p.equals("/api/library") && r.method.equals("GET")) { libraryGet(w, dev); return; }
+        if (p.startsWith("/api/library/") && r.method.equals("PUT")) { libraryPut(r, w, p.substring(13), dev); return; }
+
+        if (p.equals("/api/whoami")) {
+            JsonObject jam = null;
+            if (pc.online) try { jam = J.obj(J.parseAny(Net.get(pc.base() + "/api/jam", pc.headers(dev)))); } catch (Exception ignored) {}
+            w.json(J.o("local", true, "paired", true, "guest", false, "standalone", true, "jam", jam,
+                    "pc", J.o("linked", pc.linked(), "online", pc.online, "name", pc.name())));
+            return;
+        }
+
+        // ---- tout le reste (profils, télécommande, Jam, partage) : via le PC s'il est là
+        if (pc.online) {
+            try { pc.relay(r, w, dev); return; } catch (Exception e) { pf.log("relay " + p + " " + e); if (w.sent) return; }
+        }
+        offline(r, w, p, dev);
+    }
+
+    private void offline(Http.Req r, Http.Resp w, String p, String dev) throws IOException {
+        if (p.equals("/api/me")) {
+            JsonObject lib = store.load("lib");
+            JsonObject me = store.load("me");
+            JsonObject prof = J.obj(me, "profile");
+            if (prof == null) prof = J.o("id", "local", "name", "Moi", "emoji", "🎧", "color", "#8b5cf6", "hasPin", false, "online", 1);
+            if (lib.get("profile") != null) prof.put("id", lib.get("profile"));
+            JsonArray profiles = new JsonArray();
+            profiles.add(prof);
+            w.json(J.o("device", dev, "profile", prof, "profiles", profiles, "local", true, "offline", true));
+            return;
+        }
+        if (p.equals("/api/events")) { localEvents(w); return; }
+        if (p.equals("/api/state") || p.equals("/api/cmd")) { w.json(J.o("ok", true)); return; }
+        if (p.equals("/api/jam")) { w.json(null); return; }
+        if (p.equals("/api/profiles/devices")) { w.json(new JsonArray()); return; }
+        w.json(503, J.o("offline", true));
+    }
+
+    /** Flux d'événements local (sans PC) : on ferme au bout de 25 s pour que l'interface se reconnecte au PC dès qu'il revient. */
+    private void localEvents(Http.Resp w) throws IOException {
+        Map<String, String> h = new HashMap<>();
+        h.put("Content-Type", "text/event-stream");
+        w.head(200, h);
+        w.raw().write("retry: 3000\n\n".getBytes(StandardCharsets.UTF_8));
+        w.raw().flush();
+        for (int i = 0; i < 5 && !pc.online; i++) {
+            try { Thread.sleep(5000); } catch (InterruptedException e) { return; }
+            w.raw().write(": ping\n\n".getBytes(StandardCharsets.UTF_8));
+            w.raw().flush();
+        }
+    }
+
+    // ------------------------------------------------------------------ bibliothèque
+    private static long now() { return System.currentTimeMillis(); }
+
+    private void libraryGet(Http.Resp w, String dev) throws IOException {
+        JsonObject lib = store.load("lib");
+        JsonObject data = J.obj(lib, "data"); if (data == null) data = new JsonObject();
+        JsonObject ts = J.obj(lib, "ts"); if (ts == null) ts = new JsonObject();
+        JsonObject dirty = J.obj(lib, "dirty"); if (dirty == null) dirty = new JsonObject();
+        if (pc.online) {
+            try {
+                Net.Res res = Net.fetch(pc.base() + "/api/library", "GET", pc.headers(dev), null, 6000);
+                if (res.code == 409) { w.json(409, J.o("needProfile", true)); return; }
+                JsonObject remote = J.parse(res.text());
+                String prof = J.s(remote, "profile");
+                JsonObject rdata = J.obj(remote, "data"), rts = J.obj(remote, "ts");
+                boolean sameProfile = prof != null && prof.equals(J.s(lib, "profile"));
+                boolean firstLink = lib.get("profile") == null || "local".equals(J.s(lib, "profile"));
+                for (String k : SYNC) {
+                    Object rv = rdata == null ? null : rdata.get(k);
+                    double rt = num(rts == null ? null : rts.get(k));
+                    double lt = num(ts.get(k));
+                    boolean mine = (sameProfile || firstLink) && data.get(k) != null && (dirty.get(k) != null || rv == null);
+                    if (mine && (rv == null || lt > rt)) {
+                        putRemote(k, data.get(k), lt, dev);
+                        dirty.remove(k);
+                    } else if (rv != null) {
+                        data.put(k, rv); ts.put(k, rt); dirty.remove(k);
+                    } else if (!sameProfile && !firstLink) data.remove(k);
+                }
+                lib.put("profile", prof);
+                lib.put("data", data); lib.put("ts", ts); lib.put("dirty", dirty);
+                store.save("lib", lib);
+                try { store.save("me", J.parse(Net.get(pc.base() + "/api/me", pc.headers(dev)))); } catch (Exception ignored) {}
+                w.json(J.o("rev", 0, "data", data, "profile", prof));
+                return;
+            } catch (Exception e) { pf.log("lib sync " + e); }
+        }
+        w.json(J.o("rev", 0, "data", data, "profile", lib.get("profile") == null ? "local" : lib.get("profile")));
+    }
+
+    private static double num(Object o) { return o instanceof Number ? ((Number) o).doubleValue() : 0; }
+
+    private boolean putRemote(String key, Object value, double ts, String dev) {
+        try {
+            Map<String, String> h = pc.headers(dev);
+            h.put("Content-Type", "application/json");
+            Net.Res r = Net.fetch(pc.base() + "/api/library/" + key, "PUT", h, J.str(J.o("value", value, "ts", ts, "device", dev)).getBytes(StandardCharsets.UTF_8), 8000);
+            return r.code == 200;
+        } catch (Exception e) { return false; }
+    }
+
+    private void libraryPut(Http.Req r, Http.Resp w, String key, String dev) throws IOException {
+        JsonObject body = J.parse(r.bodyText());
+        JsonObject lib = store.load("lib");
+        JsonObject data = J.obj(lib, "data"); if (data == null) { data = new JsonObject(); lib.put("data", data); }
+        JsonObject ts = J.obj(lib, "ts"); if (ts == null) { ts = new JsonObject(); lib.put("ts", ts); }
+        JsonObject dirty = J.obj(lib, "dirty"); if (dirty == null) { dirty = new JsonObject(); lib.put("dirty", dirty); }
+        long t = now();
+        data.put(key, body.get("value"));
+        ts.put(key, t);
+        dirty.put(key, true);
+        if (pc.online && putRemote(key, body.get("value"), t, dev)) dirty.remove(key);
+        store.save("lib", lib);
+        w.json(J.o("rev", 0));
+    }
+
+    /** Au retour du PC : on envoie ce qui a été modifié hors connexion. */
+    private void pushDirty(String dev) {
+        JsonObject lib = store.load("lib");
+        JsonObject dirty = J.obj(lib, "dirty");
+        if (dirty == null || dirty.isEmpty() || lib.get("profile") == null || "local".equals(J.s(lib, "profile"))) return;
+        String device = dev != null ? dev : J.s(store.load("me"), "device");
+        if (device == null) return;
+        JsonObject data = J.obj(lib, "data"), ts = J.obj(lib, "ts");
+        for (String k : dirty.keySet().toArray(new String[0])) if (putRemote(k, data.get(k), num(ts.get(k)), device)) dirty.remove(k);
+        store.save("lib", lib);
+    }
+
+    // ------------------------------------------------------------------ flux audio / vidéo
+    private void stream(Http.Req r, Http.Resp w, String id, boolean video) throws Exception {
+        if (!VID.matcher(id).matches()) { w.error(400); return; }
+        if (!video) {
+            String ref = localRef(id);
+            if (ref != null) { serveLocal(r, w, ref, pf.savedSize(ref), J.s(J.obj(store.load("downloads"), id), "mime")); return; }
+        }
+        if (Engine.isExt(id) && !video) {
+            Engine.Streams es = Engine.extStreams(id);
+            if (es.local != null) { serveLocal(r, w, es.local, new File(es.local).length(), es.audioType); return; }
+        }
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Engine.Streams s = Engine.isExt(id) ? Engine.extStreams(id) : Engine.streams(id);
+            String url = video ? s.video : s.audio;
+            if (url == null) { w.error(404); return; }
+            Map<String, String> h = new HashMap<>();
+            String range = r.header("range");
+            if (range != null) h.put("Range", range);
+            HttpURLConnection c = Net.open(url, "GET", h, 15000);
+            int code = c.getResponseCode();
+            if (code == 403 && attempt == 0) { Engine.forget(id); c.disconnect(); continue; }
+            Map<String, String> out = new HashMap<>();
+            out.put("Content-Type", video ? "video/mp4" : (s.audioType == null ? "audio/mp4" : s.audioType));
+            out.put("Accept-Ranges", "bytes");
+            for (String k : new String[]{"Content-Length", "Content-Range"}) if (c.getHeaderField(k) != null) out.put(k, c.getHeaderField(k));
+            w.pipe(code, out, code >= 400 ? c.getErrorStream() : c.getInputStream());
+            return;
+        }
+    }
+
+    /** Fichier audio de ce titre déjà enregistré dans le téléphone (null sinon). */
+    private JsonObject dlCache; private long dlCacheAt;
+    private synchronized JsonObject downloadsIndex() {      // relu au plus toutes les 3 s (la file en demande beaucoup d'un coup)
+        long now = System.currentTimeMillis();
+        if (dlCache == null || now - dlCacheAt > 3000) { dlCache = store.load("downloads"); dlCacheAt = now; }
+        return dlCache;
+    }
+
+    private String localRef(String id) {
+        JsonObject d = J.obj(downloadsIndex(), id);
+        if (d == null) return null;
+        String ref = J.s(d, "ref");
+        return ref != null && pf.savedSize(ref) > 0 ? ref : null;
+    }
+
+    private void serveLocal(Http.Req r, Http.Resp w, String ref, long len, String mime) throws IOException {
+        long start = 0, end = len - 1;
+        String range = r.header("range");
+        int code = 200;
+        if (range != null && range.startsWith("bytes=")) {
+            String[] se = range.substring(6).split("-", 2);
+            try {
+                if (!se[0].isEmpty()) start = Long.parseLong(se[0]);
+                if (se.length > 1 && !se[1].isEmpty()) end = Math.min(len - 1, Long.parseLong(se[1]));
+            } catch (NumberFormatException ignored) {}
+            if (start >= len) { w.error(416); return; }
+            code = 206;
+        }
+        Map<String, String> h = new HashMap<>();
+        h.put("Content-Type", mime == null ? "audio/mp4" : mime);
+        h.put("Accept-Ranges", "bytes");
+        h.put("Content-Length", String.valueOf(end - start + 1));
+        if (code == 206) h.put("Content-Range", "bytes " + start + "-" + end + "/" + len);
+        InputStream in = pf.openSaved(ref);
+        long skipped = 0;
+        while (skipped < start) { long k = in.skip(start - skipped); if (k <= 0) break; skipped += k; }
+        w.head(code, h);
+        byte[] buf = new byte[65536];
+        long left = end - start + 1;
+        try {
+            while (left > 0) {
+                int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                if (n < 0) break;
+                w.raw().write(buf, 0, n);
+                left -= n;
+            }
+            w.raw().flush();
+        } finally { in.close(); }
+    }
+
+    // ------------------------------------------------------------------ téléchargements
+    private void download(Http.Req r, Http.Resp w, String rest, final String dev) throws IOException {
+        String[] parts = rest.split("/");
+        final String id = parts[0];
+        if (!VID.matcher(id).matches()) { w.error(400); return; }
+        if (parts.length > 1 && parts[1].equals("status")) {
+            JsonObject st = dl.get(id);
+            if (st == null && J.obj(store.load("downloads"), id) != null) st = J.o("state", "done", "progress", 100);
+            w.json(st == null ? J.o("state", "none") : st);
+            return;
+        }
+        if (!r.method.equals("POST")) { w.error(404); return; }
+        JsonObject cur = dl.get(id);
+        if (cur != null && !"error".equals(cur.get("state"))) { w.json(cur); return; }
+        JsonObject body = J.parse(r.bodyText());
+        final String artist = nz(J.s(body, "artist")), title = nz(J.s(body, "title"));
+        final JsonObject st = J.o("state", "downloading", "progress", 0);
+        dl.put(id, st);
+        pool.execute(new Runnable() { public void run() { doDownload(id, artist, title, st, dev, null); } });
+        w.json(st);
+    }
+
+    private void doDownload(String id, String artist, String title, final JsonObject st, String dev, JsonObject meta) {
+        try {
+            String base = (artist + " - " + title).replaceAll("[\\\\/:*?\"<>|]+", "").trim();
+            if (base.length() > 120) base = base.substring(0, 120);
+            InputStream in; long len; String mime, ext, urlDl = null, localDl = null;
+            HttpURLConnection c = null;
+            if (pc.online) {     // MP3 déjà sur le PC (avec pochette et tags) ? on le récupère
+                c = Net.open(pc.base() + "/api/download/" + id + "/file", "GET", pc.headers(dev), 6000);
+                if (c.getResponseCode() != 200) { c.disconnect(); c = null; }
+            }
+            if (c != null) { mime = "audio/mpeg"; ext = ".mp3"; }
+            else {
+                Engine.Streams s = Engine.isExt(id) ? Engine.extStreams(id) : Engine.streams(id);
+                String url = s.m4a != null ? s.m4a : s.audio;
+                mime = s.m4a != null ? "audio/mp4" : s.audioType;
+                ext = s.m4a != null ? ".m4a" : "audio/mpeg".equals(mime) ? ".mp3" : "audio/ogg".equals(mime) ? ".ogg" : "audio/mp4".equals(mime) ? ".m4a" : ".webm";
+                urlDl = url;
+                if (s.local != null) localDl = s.local;
+            }
+            if (c != null) { in = c.getInputStream(); len = c.getContentLengthLong(); }
+            else if (localDl != null) { in = new FileInputStream(localDl); len = new File(localDl).length(); }
+            else { Chunked ch = new Chunked(urlDl); in = ch; len = ch.length(); }
+            String ref = pf.saveAudio(base + ext, title, artist, mime, in, len, new Platform.Progress() {
+                public void on(long done, long total) { if (total > 0) st.put("progress", Math.round(done * 1000.0 / total) / 10.0); }
+            });
+            JsonObject e = J.o("ref", ref, "mime", mime, "title", title, "artist", artist, "at", now());
+            if (meta != null) for (String k : new String[]{"thumb", "duration", "channel", "album", "albumId", "artistId", "sq", "vt"})
+                if (meta.get(k) != null) e.put(k, meta.get(k));
+            synchronized (dlLock) {
+                JsonObject all = store.load("downloads");
+                all.put(id, e);
+                store.save("downloads", all);
+            }
+            st.put("state", "done");
+            st.put("progress", 100);
+        } catch (Exception e) {
+            pf.log("download " + e);
+            st.put("state", "error");
+            st.put("error", String.valueOf(e.getMessage()));
+        }
+    }
+
+    // ------------------------------------------------------------------ envoi par câble (PC -> téléphone)
+    // Le PC dépose <id>.<ext> puis <id>.json (en dernier) dans le dossier privé de l'appli ; on les ajoute aux téléchargements.
+    private volatile String lastDev;
+
+    private void importUsb() throws IOException {
+        File dir = pf.usbDir();
+        File[] fs = dir == null ? null : dir.listFiles();
+        if (fs == null) return;
+        int n = 0;
+        for (File f : fs) {
+            String name = f.getName();
+            if (!name.endsWith(".json")) continue;
+            String id = name.substring(0, name.length() - 5);
+            JsonObject meta;
+            try (FileInputStream in = new FileInputStream(f)) { meta = J.parse(new String(Net.readAll(in), java.nio.charset.StandardCharsets.UTF_8)); }
+            File audio = new File(dir, nz(J.s(meta, "file")));
+            Object size = meta.get("size");
+            if (!audio.isFile() || !(size instanceof Number) || audio.length() != ((Number) size).longValue()) continue;
+            JsonObject e = J.o("ref", audio.getAbsolutePath(), "mime", J.s(meta, "mime"), "title", J.s(meta, "title"), "artist", J.s(meta, "artist"), "at", now(), "usb", true);
+            for (String k : new String[]{"thumb", "duration", "channel", "album", "albumId", "artistId", "sq", "vt", "src", "ep", "podcastId"})
+                if (meta.get(k) != null) e.put(k, meta.get(k));
+            synchronized (dlLock) {
+                JsonObject all = store.load("downloads");
+                all.put(id, e);
+                store.save("downloads", all);
+                JsonObject q = store.load("dlq");
+                JsonArray items = J.arr(q, "items");
+                if (items != null && !inFlight.contains(id)) {
+                    JsonArray keep = new JsonArray();
+                    for (Object o : items) if (!id.equals(J.s(o, "id"))) keep.add(o);
+                    if (keep.size() != items.size()) { q.put("items", keep); q.put("done", q.getInt("done", 0) + 1); store.save("dlq", q); }
+                }
+            }
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+            n++;
+        }
+        if (n > 0) { pf.log("usb : " + n + " titres importés"); reportHave(); }
+    }
+
+    /** Dit au PC ce qui est déjà sur le téléphone (l'envoi par câble ne renvoie pas ces titres). */
+    private void reportHave() {
+        if (!pc.online) return;
+        try {
+            JsonArray ids = new JsonArray();
+            for (String k : store.load("downloads").keySet()) ids.add(k);
+            Net.postJson(pc.base() + "/api/phone/have", J.str(J.o("ids", ids)), pc.headers(lastDev));
+        } catch (Exception e) { pf.log("have " + e); }
+    }
+
+    // ------------------------------------------------------------------ file de téléchargements
+    // Pour une playlist entière : 3 titres à la fois ; la file est enregistrée (reprise si l'appli
+    // est fermée) et un service garde le téléphone éveillé, avec la progression en notification.
+    private final Object dlLock = new Object();
+    private final Set<String> inFlight = Collections.synchronizedSet(new HashSet<String>());
+    private Thread qThread;
+    private volatile String qLabel = "";
+
+    private void dlQueue(Http.Req r, Http.Resp w, String rest, String dev) throws IOException {
+        if (rest.equals("/list")) {           // tout ce qui est déjà sur le téléphone (pour l'interface)
+            JsonObject all = store.load("downloads"), out = new JsonObject();
+            for (Map.Entry<String, Object> e : all.entrySet()) {
+                JsonObject d = J.obj(e.getValue());
+                if (d == null) continue;
+                JsonObject c = new JsonObject();
+                for (Map.Entry<String, Object> f : d.entrySet()) if (!f.getKey().equals("ref") && !f.getKey().equals("mime")) c.put(f.getKey(), f.getValue());
+                c.put("id", e.getKey());
+                out.put(e.getKey(), c);
+            }
+            w.json(out);
+            return;
+        }
+        if (r.method.equals("POST")) {
+            JsonArray add = J.arr(J.parse(r.bodyText()), "tracks");
+            synchronized (dlLock) {
+                JsonObject q = store.load("dlq"), have = store.load("downloads");
+                JsonArray items = J.arr(q, "items");
+                if (items == null) items = new JsonArray();
+                if (qThread == null) { q.put("done", 0); q.put("errors", 0); }
+                Set<String> seen = new HashSet<>();
+                for (Object o : items) seen.add(J.s(o, "id"));
+                if (add != null) for (Object o : add) {
+                    String id = J.s(o, "id");
+                    if (id != null && VID.matcher(id).matches() && !seen.contains(id) && have.get(id) == null) { items.add(o); seen.add(id); }
+                }
+                q.put("items", items);
+                store.save("dlq", q);
+            }
+            startQueue(dev);
+        } else if (r.method.equals("DELETE")) {
+            synchronized (dlLock) {
+                JsonObject q = store.load("dlq");
+                q.put("items", new JsonArray());
+                store.save("dlq", q);
+            }
+        }
+        w.json(queueStatus());
+    }
+
+    private JsonObject queueStatus() {
+        synchronized (dlLock) {
+            JsonObject q = store.load("dlq");
+            JsonArray items = J.arr(q, "items");
+            int pending = items == null ? 0 : items.size(), done = q.getInt("done", 0), errors = q.getInt("errors", 0);
+            return J.o("active", qThread != null, "pending", pending, "done", done, "errors", errors,
+                    "total", done + errors + pending, "label", qLabel);
+        }
+    }
+
+    private void notifyQueue(boolean active) {
+        JsonObject s = queueStatus();
+        try { pf.downloads(active, s.getInt("done", 0) + s.getInt("errors", 0), s.getInt("total", 0), qLabel); } catch (Exception e) { pf.log("dl service " + e); }
+    }
+
+    private void startQueue(final String dev) {
+        synchronized (dlLock) {
+            if (qThread != null) return;
+            qThread = new Thread(new Runnable() { public void run() { runQueue(dev); } }, "aura-dlq");
+            qThread.start();
+        }
+    }
+
+    private void runQueue(final String dev) {
+        notifyQueue(true);
+        try {
+            Thread[] ws = new Thread[3];
+            for (int i = 0; i < ws.length; i++) {
+                ws[i] = new Thread(new Runnable() { public void run() {
+                    JsonObject it;
+                    while ((it = nextItem()) != null) work(it, dev);
+                } });
+                ws[i].start();
+            }
+            for (Thread t : ws) t.join();
+        } catch (InterruptedException ignored) {
+        } finally {
+            boolean again;
+            synchronized (dlLock) {
+                qThread = null;
+                JsonArray items = J.arr(store.load("dlq"), "items");
+                again = items != null && !items.isEmpty();
+            }
+            if (again) startQueue(dev); else { qLabel = ""; notifyQueue(false); reportHave(); }
+        }
+    }
+
+    private JsonObject nextItem() {
+        synchronized (dlLock) {
+            JsonArray items = J.arr(store.load("dlq"), "items");
+            if (items != null) for (Object o : items) {
+                String id = J.s(o, "id");
+                if (id != null && !inFlight.contains(id)) { inFlight.add(id); return (JsonObject) o; }
+            }
+            return null;
+        }
+    }
+
+    private void work(JsonObject it, String dev) {
+        String id = J.s(it, "id"), artist = nz(J.s(it, "artist")), title = nz(J.s(it, "title"));
+        qLabel = artist.isEmpty() ? title : artist + " – " + title;
+        notifyQueue(true);
+        boolean ok = J.obj(store.load("downloads"), id) != null;
+        if (!ok) {
+            JsonObject st = J.o("state", "downloading", "progress", 0);
+            dl.put(id, st);
+            doDownload(id, artist, title, st, dev, it);
+            ok = "done".equals(st.get("state"));
+            if (!ok) dl.remove(id);
+        }
+        synchronized (dlLock) {
+            JsonObject q = store.load("dlq");
+            JsonArray items = J.arr(q, "items"), keep = new JsonArray();
+            int tries = it.getInt("tries", 0) + 1;
+            if (items != null) for (Object o : items) if (!id.equals(J.s(o, "id"))) keep.add(o);
+            if (!ok && tries < 2) { it.put("tries", tries); keep.add(it); }      // nouvel essai en fin de file
+            else q.put(ok ? "done" : "errors", q.getInt(ok ? "done" : "errors", 0) + 1);
+            q.put("items", keep);
+            store.save("dlq", q);
+            inFlight.remove(id);
+        }
+        notifyQueue(true);
+    }
+
+    // ------------------------------------------------------------------ paroles, images
+    private void lyrics(Http.Req r, Http.Resp w) throws IOException {
+        String artist = nz(r.param("artist")), title = nz(r.param("title")), dur = nz(r.param("duration"));
+        Map<String, String> h = Collections.singletonMap("User-Agent", "Aura-local-player/1.0");
+        try {
+            if (!artist.isEmpty() && !title.isEmpty()) {
+                try {
+                    JsonObject d = J.parse(Net.get("https://lrclib.net/api/get?artist_name=" + enc(artist) + "&track_name=" + enc(title) + "&duration=" + enc(dur), h));
+                    if (d.get("syncedLyrics") != null || d.get("plainLyrics") != null) { w.json(J.o("synced", d.get("syncedLyrics"), "plain", d.get("plainLyrics"))); return; }
+                } catch (Exception ignored) {}
+            }
+            Object any = J.parseAny(Net.get("https://lrclib.net/api/search?q=" + enc((artist + " " + title).trim()), h));
+            if (any instanceof JsonArray && !((JsonArray) any).isEmpty()) {
+                JsonObject best = null;
+                double want = parseInt(dur, 0);
+                for (Object o : (JsonArray) any) {
+                    JsonObject d = (JsonObject) o;
+                    if (best == null) best = d;
+                    boolean bs = best.get("syncedLyrics") != null, ds = d.get("syncedLyrics") != null;
+                    if (ds && !bs || ds == bs && Math.abs(num(d.get("duration")) - want) < Math.abs(num(best.get("duration")) - want)) best = d;
+                }
+                w.json(J.o("synced", best.get("syncedLyrics"), "plain", best.get("plainLyrics")));
+                return;
+            }
+        } catch (Exception e) { pf.log("lyrics " + e); }
+        w.json(J.o("synced", null, "plain", null));
+    }
+
+    private void img(Http.Req r, Http.Resp w) throws IOException {
+        String u = nz(r.param("u"));
+        if (!u.matches("^https://(i\\d?\\.ytimg\\.com|yt\\d\\.ggpht\\.com|(lh|yt)\\d\\.googleusercontent\\.com)/.*")) { w.error(400); return; }
+        byte[] b = imgCache.get(u);
+        if (b == null) {
+            try {
+                Net.Res res = Net.fetch(u, "GET", null, null, 10000);
+                if (res.code != 200) { w.error(404); return; }
+                b = res.body;
+                imgCache.put(u, b);
+            } catch (Exception e) { w.error(404); return; }
+        }
+        Map<String, String> h = new HashMap<>();
+        h.put("Content-Type", "image/jpeg");
+        h.put("Content-Length", String.valueOf(b.length));
+        h.put("Cache-Control", "public, max-age=604800");
+        w.head(200, h);
+        w.raw().write(b);
+        w.raw().flush();
+    }
+
+    // ------------------------------------------------------------------ liaison PC (écrans de l'appli)
+    private void nativeApi(Http.Req r, Http.Resp w, String sub) throws Exception {
+        if (sub.equals("pc")) { w.json(J.o("linked", pc.linked(), "online", pc.online, "name", pc.name(), "host", J.s(pc.cfg(), "host"))); return; }
+        if (sub.equals("pc/discover")) { w.json(pc.discover(1800)); return; }
+        if (sub.equals("pc/pair")) {
+            JsonObject b = J.parse(r.bodyText());
+            try { w.json(pc.pairStart(J.s(b, "host"), J.s(b, "port") == null ? "5173" : J.s(b, "port"), J.s(b, "name"))); }
+            catch (Exception e) { w.json(502, J.o("error", "PC injoignable")); }
+            return;
+        }
+        if (sub.startsWith("pc/pair/")) { w.json(pc.pairPoll(sub.substring(8))); return; }
+        if (sub.equals("update")) {      // une version plus récente de l'appli est-elle disponible sur le PC ?
+            int mine = pf.versionCode();
+            if (!pc.online) { w.json(J.o("available", false, "mine", mine)); return; }
+            try {
+                JsonObject l = J.obj(J.parseAny(Net.get(pc.base() + "/api/app/latest", pc.headers(null))));
+                int code = l == null ? 0 : (int) num(l.get("code"));
+                w.json(J.o("available", mine > 0 && code > mine, "mine", mine, "code", code, "name", l == null ? null : l.get("name"), "size", l == null ? null : l.get("size")));
+            } catch (Exception e) { w.json(J.o("available", false, "mine", mine)); }
+            return;
+        }
+        if (sub.equals("update/install")) {
+            final java.io.File f = new java.io.File(pf.cacheDir(), "aura-update.apk");
+            try {
+                HttpURLConnection c = Net.open(pc.base() + "/api/app/apk", "GET", pc.headers(null), 15000);
+                if (c.getResponseCode() != 200) { w.json(502, J.o("error", "APK introuvable sur le PC")); return; }
+                try (InputStream in = c.getInputStream(); java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                pf.installApk(f);
+                w.json(J.o("state", "installing"));
+            } catch (Exception e) { pf.log("update " + e); w.json(502, J.o("error", String.valueOf(e.getMessage()))); }
+            return;
+        }
+        if (sub.equals("pc/unlink")) {
+            pc.unlink();
+            JsonObject lib = store.load("lib");
+            lib.put("profile", "local");
+            store.save("lib", lib);
+            store.save("me", new JsonObject());
+            w.json(J.o("ok", true));
+            return;
+        }
+        w.error(404);
+    }
+
+    // ------------------------------------------------------------------ fichiers de l'interface
+    private void asset(Http.Resp w, String path) throws IOException {
+        if (path.contains("..")) { w.error(400); return; }
+        InputStream in;
+        try { in = pf.openAsset(path); } catch (IOException e) { w.error(404); return; }
+        byte[] b = Net.readAll(in);
+        w.send(200, mime(path), b);
+    }
+
+    static String mime(String p) {
+        if (p.endsWith(".html")) return "text/html; charset=utf-8";
+        if (p.endsWith(".css")) return "text/css; charset=utf-8";
+        if (p.endsWith(".js")) return "application/javascript; charset=utf-8";
+        if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".svg")) return "image/svg+xml";
+        if (p.endsWith(".webmanifest")) return "application/manifest+json";
+        if (p.endsWith(".json")) return "application/json";
+        return "application/octet-stream";
+    }
+
+    private static String nz(String s) { return s == null ? "" : s; }
+
+    private static int parseInt(String s, int d) { try { return (int) Double.parseDouble(s); } catch (Exception e) { return d; } }
+
+    private static String enc(String s) { try { return URLEncoder.encode(s, "UTF-8"); } catch (Exception e) { return s; } }
+}

@@ -1,0 +1,21 @@
+# données personnelles (bibliothèque, profils, jeton d'appairage, téléchargements)
+data/
+cache/
+python.txt
+# fichiers générés
+__pycache__/
+*.pyc
+*.log
+android/build/
+android/assets/www/
+android/Aura.apk
+android/Aura.apk.idsig
+# clé de signature et chemin local des outils de build
+android/aura.keystore
+android/outils.txt
+android/outils/
+# outils téléchargés par le script Android
+outils/platform-tools/
+# divers
+.claude/
+exemple-story-*.png

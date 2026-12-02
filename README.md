@@ -1,0 +1,75 @@
+# Aura
+
+Un lecteur de musique personnel façon Spotify, pour **PC Windows**, **Android** et **iPhone**.
+Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, clips, Jam entre amis.
+
+> Projet personnel et non commercial. La musique vient de sources publiques (YouTube / YouTube Music) via `yt-dlp` et `ytmusicapi` : respecte les droits des artistes et les conditions des services.
+
+## Fonctionnalités
+
+- **Recherche** classée selon tes goûts (artistes écoutés, likes, abonnements), et **recherche hors ligne** dans tes sons téléchargés
+- **Bibliothèque** : titres likés, playlists, artistes suivis, historique, synchronisés entre le PC et le téléphone
+- **Téléchargements** : un son téléchargé est toujours lu depuis la mémoire, sans réseau
+- **Mode hors ligne automatique** : l'appli détecte la coupure, grise ce qui n'est pas téléchargé et bloque ce qui a besoin d'Internet
+- **Aléatoire intelligent** : suggestions ciblées à partir de plusieurs titres de la liste en cours
+- **Lecture en cours** : pochette, paroles synchronisées, clip
+- **Jam** : tes amis rejoignent ta session par QR code depuis leur navigateur, ajoutent des sons, votent, discutent ; tu choisis qui peut contrôler la lecture
+- **Android** : appli autonome (fonctionne sans le PC), notification et contrôles casque, widget
+
+## Installer sur le PC (Windows)
+
+1. Télécharge le projet : bouton vert **Code > Download ZIP**, puis décompresse-le (par exemple dans Documents). Ne déplace plus le dossier ensuite.
+2. Double-clique sur **`Installer Aura (PC).bat`**. Il installe Python et FFmpeg si besoin (via winget), les modules Python, et crée les raccourcis Bureau / menu Démarrer.
+3. Lance **Aura** depuis le Bureau. Au premier lancement, autorise Python sur les **réseaux privés** (nécessaire pour le téléphone et la Jam).
+
+Pour arrêter Aura : tape « Quitter Aura » dans la recherche Windows.
+
+## Installer sur Android (depuis le PC)
+
+1. Sur le téléphone, active le **débogage USB** : *Paramètres > À propos du téléphone > Informations sur le logiciel*, touche 7 fois « Numéro de version », puis *Options de développement > Débogage USB*.
+2. Branche le téléphone au PC en USB.
+3. Double-clique sur **`Installer sur Android.bat`**.
+
+Le script récupère `adb` (les outils officiels de Google) s'il n'est pas déjà sur le PC, prend la dernière version d'Aura publiée dans les [Releases](../../releases/latest), attend le téléphone, installe l'appli et la lance. Pour mettre à jour, relance-le : tes données sont gardées.
+Android 14 ou plus récent est nécessaire.
+
+Options : `outils\installer-android.ps1 -Apk chemin\vers\Aura.apk` pour installer un APK précis, `-Adb chemin\vers\adb.exe` pour utiliser un adb existant.
+
+Sans PC : télécharge `Aura.apk` depuis les [Releases](../../releases/latest) directement sur le téléphone et ouvre-le (autorise l'installation depuis cette source).
+
+## Utiliser sur iPhone
+
+L'iPhone passe par Aura sur le PC (même Wi-Fi) :
+
+1. Sur le PC, dans Aura : *Réglages > Connecter un téléphone*.
+2. Sur l'iPhone, scanne le QR code : Aura s'ouvre dans Safari.
+3. *Partager > Sur l'écran d'accueil* pour l'avoir comme une appli.
+
+## Fabriquer l'APK soi-même
+
+L'appli Android est en Java, construite sans Gradle ni Android Studio par `android/build.py`.
+Il faut un JDK 17, les build-tools Android (d8, aapt2, zipalign, apksigner) et `android.jar` de la plateforme 36, rangés ainsi :
+
+```
+<outils>/jdk/jdk-17…/
+<outils>/bt/android-16/
+<outils>/plat/android-36/android.jar
+```
+
+Indique ce dossier avec la variable `AURA_OUTILS`, ou écris son chemin dans `android/outils.txt`, ou place-le dans `android/outils`. Puis :
+
+```
+python android/build.py
+```
+
+L'APK sort dans `android/Aura.apk` (une clé de signature locale est créée au premier build ; garde-la pour pouvoir mettre à jour l'appli sans la désinstaller).
+
+## Organisation
+
+| Dossier / fichier | Rôle |
+|---|---|
+| `server.py`, `music.py`, `sources.py`, `usb.py` | serveur Flask du PC (port 5173) |
+| `static/` | interface (partagée par le PC, l'appli Android et l'iPhone) |
+| `android/` | appli Android (Java) et son script de build |
+| `outils/` | scripts d'installation PC et Android |
+| `data/` | tes données (bibliothèque, réglages) : créé au lancement, jamais publié |
