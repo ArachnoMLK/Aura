@@ -86,6 +86,45 @@ def sc_search(q, n=12):
     return [t for t in (sc_track(e) for e in r.get("entries") or []) if t]
 
 
+# ------------------------------------------------------------------ Internet Archive (netlabels, concerts : écoute libre)
+IA_COLL = "(netlabels OR etree OR freemusicarchive)"
+
+
+def _ia_item(d):
+    iid = d["identifier"]
+    files = [f for f in get_json("https://archive.org/metadata/" + urllib.parse.quote(iid)).get("files") or []
+             if str(f.get("name", "")).lower().endswith(".mp3") and not re.search(r"(_64kb|_vbr)\.mp3$", f["name"], re.I)]
+    artist = d.get("creator") or "Internet Archive"
+    artist = artist[0] if isinstance(artist, list) else artist
+    out = []
+    for f in files:
+        url = f"https://archive.org/download/{urllib.parse.quote(iid)}/{urllib.parse.quote(f['name'])}"
+        dur = _dur(f.get("length"))
+        if 40 <= dur <= 20 * 60:
+            out.append({"id": "rs_" + b64(url), "title": f.get("title") or re.sub(r"\.mp3$", "", f["name"], flags=re.I), "artist": f.get("artist") or f.get("creator") or artist,
+                        "album": str(d.get("title") or "")[:100], "duration": dur, "thumb": f"https://archive.org/services/img/{urllib.parse.quote(iid)}",
+                        "channel": "Internet Archive", "src": "ia", "sq": True})
+    return out
+
+
+@cached(3600)
+def ia_search(q, n=12):
+    words = re.findall(r"\w+", q.lower())[:6]
+    if not words:
+        return []
+    cond = " AND ".join(f"(title:{w} OR creator:{w})" for w in words)
+    url = "https://archive.org/advancedsearch.php?" + urllib.parse.urlencode(
+        [("q", f"{cond} AND collection:{IA_COLL}"), ("rows", 5), ("output", "json"), ("sort[]", "downloads desc"),
+         ("fl[]", "identifier"), ("fl[]", "title"), ("fl[]", "creator")])
+    out = []
+    for f in [pool.submit(_ia_item, d) for d in get_json(url)["response"]["docs"]]:
+        try:
+            out += f.result(timeout=15)[:4]
+        except Exception as ex:
+            print("archive", ex)
+    return [t for t in out if is_ext(t["id"])][:n]
+
+
 # ------------------------------------------------------------------ Podcasts RSS (Apple)
 def _itunes_card(x):
     if not x.get("feedUrl"):

@@ -148,7 +148,8 @@ public final class Api implements Http.Handler {
         if (p.equals("/api/sc/search")) {
             final String q = nz(r.param("q")).trim();
             if (q.isEmpty()) { w.json(new JsonArray()); return; }
-            try { w.json(cached("sc|" + q, 1800000, new Supplier() { public Object get() throws Exception { return Engine.scSearch(q, 12); } })); }
+            final boolean ia = "ia".equals(r.param("src"));      // Internet Archive, sinon SoundCloud
+            try { w.json(cached((ia ? "ia|" : "sc|") + q, 1800000, new Supplier() { public Object get() throws Exception { return ia ? Rss.iaSearch(q, 12) : Engine.scSearch(q, 12); } })); }
             catch (Exception e) { pf.log("soundcloud " + e); w.json(new JsonArray()); }
             return;
         }

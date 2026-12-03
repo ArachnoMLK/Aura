@@ -13,16 +13,20 @@ Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, clip
 - **Mode hors ligne automatique** : l'appli détecte la coupure, grise ce qui n'est pas téléchargé et bloque ce qui a besoin d'Internet
 - **Aléatoire intelligent** : suggestions ciblées à partir de plusieurs titres de la liste en cours
 - **Lecture en cours** : pochette, paroles synchronisées, clip
-- **Jam** : tes amis rejoignent ta session par QR code depuis leur navigateur, ajoutent des sons, votent, discutent ; tu choisis qui peut contrôler la lecture
+- **Jam** : tes amis rejoignent ta session par QR code depuis leur navigateur, ajoutent des sons, votent, discutent ; tu choisis qui peut contrôler la lecture. Vote pour passer, file triée par les votes, limite par personne, dédicaces, sondages, mode grand écran et récap de fin
+- **Jeux musicaux**, seul ou en Jam : blind test, voix d'écureuil, pochette floue, paroles à trou, le plus écouté, qui l'a ajouté, tournoi de sons
+- **Télés et enceintes** : celles du Wi-Fi compatibles DLNA apparaissent dans *Appareils*, rien à installer dessus (Aura doit tourner sur le PC)
 - **Android** : appli autonome (fonctionne sans le PC), notification et contrôles casque, widget
 
 ## Installer sur le PC (Windows)
 
 1. Télécharge le projet : bouton vert **Code > Download ZIP**, puis décompresse-le (par exemple dans Documents). Ne déplace plus le dossier ensuite.
-2. Double-clique sur **`Installer Aura (PC).bat`**. Il installe Python et FFmpeg si besoin (via winget), les modules Python, et crée les raccourcis Bureau / menu Démarrer.
+2. Double-clique sur **`Installer Aura (PC).bat`**. S'il manque Python, il propose de l'installer. Il ajoute aussi FFmpeg et les modules Python, fabrique `Aura.exe` et crée les raccourcis Bureau / menu Démarrer.
 3. Lance **Aura** depuis le Bureau. Au premier lancement, autorise Python sur les **réseaux privés** (nécessaire pour le téléphone et la Jam).
 
-Pour arrêter Aura : tape « Quitter Aura » dans la recherche Windows.
+Une icône près de l'horloge permet de rouvrir la fenêtre, mettre en pause, changer de titre ou masquer la fenêtre sans couper la musique.
+
+Pour arrêter Aura : clic droit sur cette icône > *Quitter Aura*, ou tape « Quitter Aura » dans la recherche Windows.
 
 ## Installer sur Android (depuis le PC)
 
@@ -76,8 +80,8 @@ L'APK sort dans `android/Aura.apk` (une clé de signature locale est créée au 
 
 | Dossier / fichier | Rôle |
 |---|---|
-| `server.py`, `music.py`, `sources.py`, `usb.py`, `maj.py` | serveur Flask du PC (port 5173) |
+| `server.py`, `music.py`, `sources.py`, `usb.py`, `maj.py`, `jamplus.py`, `tv.py` | serveur Flask du PC (port 5173) |
 | `static/` | interface (partagée par le PC, l'appli Android et l'iPhone) |
 | `android/` | appli Android (Java) et son script de build |
-| `outils/` | scripts d'installation PC et Android |
+| `outils/` | scripts d'installation PC et Android, source d'`Aura.exe` |
 | `data/` | tes données (bibliothèque, réglages) : créé au lancement, jamais publié |

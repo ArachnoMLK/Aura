@@ -95,12 +95,15 @@ try {
     }
     Write-Host "OK"
 
+    Write-Step "Aura.exe (icône près de l'horloge)"
+    & (Join-Path $dir 'outils\creer-exe.ps1')
+
     Write-Host "`nAura est installé !" -ForegroundColor Green
     Write-Host "Lance-le avec l'icône Aura du Bureau, ou tape « Aura » dans la recherche Windows."
     Write-Host "Au premier lancement, Windows peut demander d'autoriser Python sur le réseau :"
     Write-Host "coche « Réseaux privés » et clique Autoriser (sinon l'iPhone ne pourra pas se connecter)."
     $r = Read-Host "`nLancer Aura maintenant ? (O/N)"
-    if ($r -match '^[oOyY]') { Start-Process $wscript -ArgumentList ('"' + (Join-Path $dir 'Aura.vbs') + '"') }
+    if ($r -match '^[oOyY]') { Start-Process "$startMenu\Aura.lnk" }
 }
 catch {
     Write-Host "`nErreur : $($_.Exception.Message)" -ForegroundColor Red

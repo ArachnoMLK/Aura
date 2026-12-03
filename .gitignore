@@ -19,3 +19,5 @@ outils/platform-tools/
 # divers
 .claude/
 exemple-story-*.png
+# fabriqué sur chaque PC par outils/creer-exe.ps1
+Aura.exe

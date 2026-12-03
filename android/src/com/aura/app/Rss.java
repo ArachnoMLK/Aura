@@ -40,6 +40,45 @@ final class Rss {
         return out;
     }
 
+    private static String enc(String s) throws Exception { return URLEncoder.encode(s, "UTF-8").replace("+", "%20"); }
+
+    /** Internet Archive : concerts, netlabels et raretés en écoute libre (MP3 directs). */
+    static JsonArray iaSearch(String q, int n) throws Exception {
+        StringBuilder c = new StringBuilder();
+        int k = 0;
+        for (String w : q.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+            if (w.isEmpty() || k++ >= 6) continue;
+            c.append("(title:").append(w).append(" OR creator:").append(w).append(") AND ");
+        }
+        JsonArray out = new JsonArray();
+        if (k == 0) return out;
+        String j = Net.get("https://archive.org/advancedsearch.php?rows=5&output=json&sort%5B%5D=downloads+desc&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&q="
+                + enc(c + "collection:(netlabels OR etree OR freemusicarchive)"), null);
+        JsonArray docs = J.arr(J.parse(j), "response", "docs");
+        if (docs != null) for (Object d : docs) {
+            if (out.size() >= n) break;
+            try {
+                String iid = J.s(d, "identifier"), base = "https://archive.org/download/" + enc(iid) + "/";
+                Object cr = ((JsonObject) d).get("creator");
+                if (cr instanceof JsonArray) cr = ((JsonArray) cr).isEmpty() ? null : ((JsonArray) cr).get(0);
+                JsonArray files = J.arr(J.parse(Net.get("https://archive.org/metadata/" + enc(iid), null)), "files");
+                int got = 0;
+                if (files != null) for (Object f : files) {
+                    String name = J.s(f, "name"), low = name == null ? "" : name.toLowerCase(Locale.ROOT);
+                    if (!low.endsWith(".mp3") || low.endsWith("_64kb.mp3") || low.endsWith("_vbr.mp3")) continue;
+                    int dur = dur(J.s(f, "length"));
+                    if (dur < 40 || dur > 1200) continue;
+                    String id = "rs_" + Engine.b64enc(base + enc(name)), t = J.s(f, "title"), a = J.s(f, "artist");
+                    if (id.length() > 900) continue;
+                    out.add(J.o("id", id, "title", t != null ? t : name.substring(0, name.length() - 4), "artist", a != null ? a : cr == null ? "Internet Archive" : String.valueOf(cr),
+                            "album", J.s(d, "title"), "duration", dur, "thumb", "https://archive.org/services/img/" + enc(iid), "channel", "Internet Archive", "src", "ia", "sq", true));
+                    if (++got >= 4 || out.size() >= n) break;
+                }
+            } catch (Exception e) { /* un album illisible n'empêche pas les autres */ }
+        }
+        return out;
+    }
+
     /** Podcasts YouTube + Apple sans doublons. */
     static JsonArray merge(JsonArray yt, JsonArray apple) {
         JsonArray all = new JsonArray(), out = new JsonArray();

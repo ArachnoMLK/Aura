@@ -200,18 +200,45 @@ function warm(tracks, n = 4) {
 /* registre des listes affichées (pour savoir quoi jouer quand on clique) */
 const lists = {};
 const srcBadge = t => t.sugg ? '<span class="badge-v sugg" title="Suggestion de l\'aléatoire intelligent">✦ SUGGESTION</span>' : t.src === 'sc' || /^s[cp]_/.test(t.id || '') ? '<span class="badge-v src-sc" title="Trouvé sur SoundCloud">SOUNDCLOUD</span>' : '';
-function trackRows(tracks, ctx, { start = 0, playlist = null, compact = false } = {}) {
-  lists[ctx.key] = { tracks, ctx };
-  return tracks.map((t, i) => {
+/* Longues listes : seules les lignes proches de l'écran existent dans la page (les autres sont créées en défilant). */
+const VROW = 60, VMIN = 80;                                   // hauteur d'une ligne ; taille à partir de laquelle on découpe
+function trackRows(tracks, ctx, o = {}) {
+  const l = lists[ctx.key] = { tracks, ctx, o };
+  if (o.compact || tracks.length <= VMIN) return rowsHTML(l, 0, tracks.length);
+  return `<div class="vrows" data-vk="${esc(ctx.key)}" style="height:${tracks.length * VROW}px"><div class="vin" data-a="0" data-b="40">${rowsHTML(l, 0, 40)}</div></div>`;
+}
+function vTick() {
+  const sc = $('#view-wrap'), top = sc.getBoundingClientRect().top, h = sc.clientHeight;
+  for (const v of $$('.vrows', sc)) {
+    const l = lists[v.dataset.vk], el = v.firstElementChild; if (!l) continue;
+    const n = l.tracks.length, y = top - v.getBoundingClientRect().top;
+    let a = clamp(Math.floor(y / VROW) - 15, 0, Math.max(0, n - 30)), b = clamp(Math.ceil((y + h) / VROW) + 15, Math.min(n, 30), n);
+    const A = +el.dataset.a, B = +el.dataset.b;
+    if (a === A && b === B || a && b < n && Math.abs(a - A) < 6 && Math.abs(b - B) < 6) continue;
+    if (el.querySelector('.dragging')) { a = Math.min(a, A); b = Math.max(b, B); }      // la ligne qu'on déplace doit rester
+    if (a >= B || b <= A) el.innerHTML = rowsHTML(l, a, b);
+    else {                                                                             // on garde les lignes déjà là : pas de clignotement
+      for (let i = A; i < a; i++) el.firstElementChild.remove();
+      for (let i = b; i < B; i++) el.lastElementChild.remove();
+      if (a < A) el.insertAdjacentHTML('afterbegin', rowsHTML(l, a, A));
+      if (b > B) el.insertAdjacentHTML('beforeend', rowsHTML(l, B, b));
+    }
+    el.dataset.a = a; el.dataset.b = b; el.style.top = a * VROW + 'px';
+  }
+}
+function rowsHTML({ tracks, ctx, o: { start = 0, playlist = null, compact = false } }, from, to) {
+  const cur = P.track?.id;
+  return tracks.slice(from, to).map((t, k) => {
+    const i = from + k;
     const dl = S.downloads[t.id];
     if (compact) return `
-      <div class="trow ${S.downloads?.[t.id] ? '' : 'nodl'}" data-ctx="${ctx.key}" data-i="${i}" data-id="${t.id}" draggable="true" style="--i:${i}">
+      <div class="trow ${S.downloads?.[t.id] ? '' : 'nodl'}${t.id === cur ? ' current' : ''}" data-ctx="${ctx.key}" data-i="${i}" data-id="${t.id}" draggable="true" style="--i:${i}">
         <div class="info">${coverHTML(t)}<div style="min-width:0"><div class="tt">${esc(t.title)}</div><div class="ta">${srcBadge(t)}${artLink(t)}</div></div></div>
         <div class="acts"><button class="icon-btn like-btn ${isLiked(t.id) ? 'liked' : ''}" data-act="like">${icon(isLiked(t.id) ? 'heart-f' : 'heart')}</button></div>
         <div class="dur">${t.duration ? fmt(t.duration) : ''}</div>
       </div>`;
     return `
-    <div class="trow ${S.downloads?.[t.id] ? '' : 'nodl'}" data-ctx="${ctx.key}" data-i="${i}" data-id="${t.id}" draggable="true" ${playlist ? `data-pl="${playlist}"` : ''} style="--i:${Math.min(i, 20)}">
+    <div class="trow ${S.downloads?.[t.id] ? '' : 'nodl'}${t.id === cur ? ' current' : ''}" data-ctx="${ctx.key}" data-i="${i}" data-id="${t.id}" draggable="true" ${playlist ? `data-pl="${playlist}"` : ''} style="--i:${Math.min(i, 20)}">
       <div class="num"><span>${start + i + 1}</span>${icon('play', 'p')}<div class="eq"><i></i><i></i><i></i><i></i></div></div>
       <div class="info">${coverHTML(t)}<div style="min-width:0"><div class="tt">${esc(t.title)}</div><div class="ta">${t.vt === 'OMV' ? '<span class="badge-v">CLIP</span>' : ''}${srcBadge(t)}${artLink(t)}</div></div></div>
       <div class="ch">${albLink(t)}</div>
@@ -526,6 +553,7 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   if (videoActive()) loadVideo(t);
 }
 function next({ auto = false } = {}) {
+  if (gameBusy()) return;
   if (!auto && viaRemote('next')) return;
   if (!P.track) return;
   const fade = auto ? S.settings.crossfade : Math.min(1.2, S.settings.crossfade || .3);
@@ -540,6 +568,7 @@ function next({ auto = false } = {}) {
   if (auto) { setPaused(true); E.pause(); }
 }
 function prev() {
+  if (gameBusy()) return;
   if (viaRemote('prev')) return;
   if (!P.track) return;
   const fade = Math.min(.8, S.settings.crossfade || .3);
@@ -609,6 +638,7 @@ function onAudioError() {
   else { setPaused(true); toast(`Plusieurs titres d'affilée n'ont pas pu être lus : lecture arrêtée. Vérifie ta connexion.`, 'close'); }
 }
 function togglePlay() {
+  if (gameBusy()) return;
   if (viaRemote('toggle')) { if (M) { M.t = remoteTime(); M.rx = performance.now(); M.paused = !M.paused; setPaused(M.paused, { silent: true }); } return; }
   E.ensure();
   if (!P.track) { const r = S.recents[0]; if (r) playList(S.recents, 0, 'Écoutés récemment'); return; }
@@ -1068,9 +1098,19 @@ function syncRPButtons() {
   $('#btn-queue').classList.toggle('on', open && rpTab === 'queue');
   $('#btn-lyrics').classList.toggle('on', open && rpTab === 'lyrics');
 }
+let rpN = 60;                                                 // la file s'allonge en défilant, au lieu de tout créer d'un coup
+function queueRows(up, a, b) {
+  const rd = remoteDev();
+  return up.slice(a, b).map((x, k) => { const i = a + k; return (!rd && i === P.user.length && up.length > P.user.length ? `<div class="rp-sub">Ensuite${P.ctxName ? ` · <small>${esc(P.ctxName)}</small>` : ''}</div>` : '') + miniRow(x, i); }).join('');
+}
+function moreQueue() {
+  const el = $('#rp-q'), up = lists.rpq?.tracks; if (!el || !up || rpN >= up.length) return;
+  el.insertAdjacentHTML('beforeend', queueRows(up, rpN, rpN + 60)); rpN += 60;
+}
 function refreshRightPanel(anim) {
   if (!document.body.classList.contains('rp-open')) return;
   const b = $('#rp-body'), t = P.track;
+  if (b.scrollTop < 1500) rpN = 60;
   if (rpTab === 'lyrics') {
     b.innerHTML = `<div class="lyrics" id="rp-lyrics"></div>`; renderLyrics(); tickLyrics(E.a.currentTime || 0);
   } else if (rpTab === 'queue') {
@@ -1078,7 +1118,7 @@ function refreshRightPanel(anim) {
     lists.rpq = { tracks: up, ctx: { key: 'rpq' } };
     b.innerHTML = `${t ? `<div class="rp-sub">En cours</div>${miniRow(t, -1, true)}` : ''}
       ${rd ? `<div class="rp-sub">Ensuite sur ${esc(rd.name)}</div>` : P.user.length ? `<div class="rp-sub">File d'attente <small>${P.user.length}</small></div>` : ''}
-      ${up.map((x, i) => (!rd && i === P.user.length && up.length > P.user.length ? `<div class="rp-sub">Ensuite${P.ctxName ? ` · <small>${esc(P.ctxName)}</small>` : ''}</div>` : '') + miniRow(x, i)).join('')}
+      <div id="rp-q">${queueRows(up, 0, rpN)}</div>
       ${!up.length ? `<div class="empty-state" style="padding:40px 10px"><p>La file est vide.<br>La radio auto prendra le relais ✨</p></div>` : ''}`;
   } else {
     if (!t) { b.innerHTML = `<div class="empty-state"><div class="big-ic">${icon('music')}</div><h3>Rien en lecture</h3><p>Choisis un titre pour commencer.</p></div>`; return; }
@@ -2199,6 +2239,9 @@ function bind() {
   document.addEventListener('pointerdown', () => { clearTimeout(tipT); tip.classList.remove('show'); });
 
   // topbar au scroll
+  let vRaf = 0; const vSoon = () => { vRaf ||= requestAnimationFrame(() => { vRaf = 0; vTick(); }); };
+  $('#view-wrap').addEventListener('scroll', vSoon, { passive: true }); window.addEventListener('resize', vSoon);
+  $('#rp-body').addEventListener('scroll', e => { const b = e.target; if (rpTab === 'queue' && b.scrollTop + b.clientHeight > b.scrollHeight - 600) moreQueue(); }, { passive: true });
   $('#view-wrap').addEventListener('scroll', e => $('#topbar').classList.toggle('scrolled', e.target.scrollTop > 30), { passive: true });
 
   // lecteur
@@ -2543,7 +2586,12 @@ function onEvent(m) {
   if (m.type === 'jam') return onJam(m.jam);
   if (m.type === 'jam-chat') return onJamChat(m.msg);
   if (m.type === 'react') return floatEmoji(m.emoji, m.by);
+  if (m.type === 'jam-recap') return onJamRecap(m.recap);
+  if (m.type === 'jam-game') return onJamGame(m);
+  if (m.type === 'jam-game-answer') return gameVote(m.gid, m.n, m.i, m);
+  if (m.type === 'tv-error') toast(`${m.name} n'a pas pu lire ce son. Vérifie qu'elle est allumée.`, 'close');
   if (m.type === 'jam-event') {
+    onJamPlusEvent(m);
     if (m.kind === 'join') toast(`${m.by.emoji} ${m.by.name} a rejoint la Jam`, 'users');
     if (m.kind === 'add' && GUEST && m.by.name !== store.get('jamName')) toast(`${m.by.name} a ajouté « ${m.track.title} »`, 'users', m.track);
   }
@@ -2555,7 +2603,7 @@ function onDevices(m) {
   devices = m.devices.filter(d => d.id !== DEV.id);
   const before = activeId; activeId = m.active;
   // un nouvel appareil vient de se connecter
-  devices.forEach(d => { if (!known.has(d.id) && booted) { toast(`${d.name} est connecté`, d.kind === 'phone' ? 'phone' : 'devices'); $('#pair-wait')?.classList.add('ok'); } });
+  devices.forEach(d => { if (!known.has(d.id) && booted && d.kind !== 'tv') { toast(`${d.name} est connecté`, d.kind === 'phone' ? 'phone' : 'devices'); $('#pair-wait')?.classList.add('ok'); } });
   // un autre appareil a pris la main -> on se tait ici
   if (S.settings.linked && activeId && activeId !== DEV.id && before !== activeId && E.a.src && !E.a.paused) {
     S._resumeAt = E.a.currentTime; E.pause();
@@ -2601,9 +2649,10 @@ async function handleCmd(m) {
       case 'repeat': cycleRepeat(); break;
       case 'play-list': playList(d.list, d.idx, d.ctxName, d.ctxRoute); break;
       case 'queue':
-        if (d.jam) { P.user.push(slim(d.track)); reportState(); refreshRightPanel(); toast(`${m.fromName} a ajouté « ${d.track.title} »`, 'users', d.track); if (!P.track) next(); }
+        if (d.jam) { P.user.push(slim(d.track)); reportState(); refreshRightPanel(); toast(`${m.fromName} a ajouté « ${d.track.title} »`, 'users', d.track); jamSort(); if (!P.track) next(); }
         else d.now ? playNow(d.track) : addToQueue(d.track, d.front);
         break;
+      case 'jam-front': jamFront(d.track); break;
       case 'queue-play': playFromQueue(d.i); break;
       case 'queue-remove': removeFromQueue(d.i); break;
       case 'radio': startRadio(d.track); break;
@@ -2637,7 +2686,7 @@ function listenHere() {
 }
 
 /* ---- fenêtre « Appareils » ---- */
-function devIcon(kind) { return icon(kind === 'phone' ? 'phone' : 'laptop'); }
+function devIcon(kind) { return icon(kind === 'phone' ? 'phone' : kind === 'tv' ? 'tv' : 'laptop'); }
 function devicesHTML() {
   const meActive = !remoteDev() && P.track;
   const me = `<div class="dev-row me ${meActive ? 'active' : ''}"><div class="dev-ic">${devIcon(DEV.kind)}</div><div class="dev-txt"><b>${esc(DEV.name)} <small>· cet appareil</small></b>
@@ -2645,7 +2694,7 @@ function devicesHTML() {
   const others = devices.map(d => {
     const st = d.state, isAct = d.id === activeId;
     return `<div class="dev-row ${isAct ? 'active' : ''}" data-dev="${d.id}"><div class="dev-ic">${devIcon(d.kind)}</div>
-      <div class="dev-txt"><b>${esc(d.name)}</b><span>${st?.track ? `${st.paused ? 'En pause' : '▶ En lecture'} · ${esc(st.track.title)}` : 'Connecté'}</span></div>
+      <div class="dev-txt"><b>${esc(d.name)}</b><span>${st?.track ? `${st.paused ? 'En pause' : '▶ En lecture'} · ${esc(st.track.title)}` : d.kind === 'tv' ? 'Télé ou enceinte du réseau' : 'Connecté'}</span></div>
       <div class="dev-acts">
         ${st?.track ? `<button class="icon-btn sm" data-dcmd="prev" data-tip="Précédent">${icon('prev')}</button><button class="icon-btn sm" data-dcmd="toggle" data-tip="${st.paused ? 'Lecture' : 'Pause'}">${icon(st.paused ? 'play' : 'pause')}</button><button class="icon-btn sm" data-dcmd="next" data-tip="Suivant">${icon('next')}</button>` : ''}
         ${st?.track ? `<button class="btn small" data-dpull>Écouter ici</button>` : ''}
@@ -2655,6 +2704,7 @@ function devicesHTML() {
   return me + (others || `<div class="dev-empty">Aucun autre appareil connecté.<br>Ouvre Aura sur ton téléphone (même Wi-Fi) pour le voir ici.</div>`);
 }
 function devicesModal() {
+  if (!GUEST) fetch('/api/tv/scan', { method: 'POST' }).catch(() => { });   // cherche les télés allumées
   modal(`<h2 style="display:flex;align-items:center;gap:10px">${icon('devices')} Appareils</h2>
     <div id="dev-list" class="dev-list">${devicesHTML()}</div>
     <div class="set-row" style="padding:16px 4px 0"><div class="lab"><b>Contrôle partagé</b><small>Un seul appareil joue ; les boutons des autres le pilotent (pause, suivant…).</small></div><button class="switch ${S.settings.linked ? 'on' : ''}" id="dev-linked"></button></div>
@@ -2694,7 +2744,8 @@ function guestAction(cmd, d = {}) {
   if (['play-list', 'queue', 'radio'].includes(cmd)) {
     const t = cmd === 'play-list' ? d.list[Math.max(0, d.idx)] : d.track;
     if (!t) return true;
-    jamPost('add', { track: slim(t) }).then(() => toast(`« ${t.title} » ajouté à la Jam`, 'users', t)).catch(() => toast('Impossible d\'ajouter ce titre', 'close'));
+    jamPost('add', { track: slim(t) }).then(() => toast(`« ${t.title} » ajouté à la Jam`, 'users', t, { label: '💌 Dédicace', fn: () => jamNoteModal(t) }))
+      .catch(r => toast(r?.status === 429 ? `Attends qu'un de tes sons passe (${JAMS?.limit} en attente maximum)` : 'Impossible d\'ajouter ce titre', 'close'));
     return true;
   }
   if (['toggle', 'next', 'prev', 'seek'].includes(cmd)) {
@@ -2714,17 +2765,19 @@ function onJam(j) {
   if (j?.chat) JCHAT = j.chat;
   if (!j) { JCHAT = []; JAM_SVG = null; }
   JAMS = j;
+  if (j?.game !== undefined) { const gm = j.game; delete j.game; if (gm) onJamGame(gm); }
   document.body.classList.toggle('jam-on', !!j);
   const pill = $('#btn-jam');
-  pill.querySelector('span').textContent = j ? `Jam · ${j.guests.length + 1}` : 'Jam';
+  pill.querySelector('span').innerHTML = j ? `<i>Jam · </i>${j.guests.length + 1}` : 'Jam';
   pill.classList.toggle('live', !!j);
   if (GUEST) {
-    if (!j) { if (had) { E.pause(); setPaused(true, { silent: true }); modal(`<h2>La Jam est terminée 👋</h2><p style="color:var(--sub)">Merci d'avoir mis l'ambiance !</p><div class="row"><a class="btn solid" href="/jam/leave">OK</a></div>`); } return; }
+    if (!j) { if (had) { E.pause(); setPaused(true, { silent: true }); $('#game')?.remove(); modal(JRECAP ? recapHTML(JRECAP) : `<h2>La Jam est terminée 👋</h2><p style="color:var(--sub)">Merci d'avoir mis l'ambiance !</p><div class="row"><a class="btn solid" href="/jam/leave">OK</a></div>`); } jamPlusOn(null); return; }
     const rd = remoteDev();
     if (rd) applyRemoteState(rd); else { M = null; setPaused(true, { silent: true }); }
     updateRemoteUI();
   }
   if ($('#jam-body')) updateJam();
+  jamPlusOn(j);
 }
 async function jamModal() {
   if (OFFLINE && !JAMS) return offlineToast('La Jam');
@@ -2741,7 +2794,7 @@ function voteHTML(t) {
 }
 function jamRowHTML(t, cls = '') {
   jamTrack(t); const by = jamBy(t);
-  return `<div class="jam-row ${cls}">${coverHTML(t)}<div class="jr-t"><div class="tt">${esc(t.title)}</div><div class="ta">${esc(t.artist || '')}${by ? ` · <span class="jr-by">ajouté par ${esc(by)}</span>` : ''}</div></div>${voteHTML(t)}</div>`;
+  return `<div class="jam-row ${cls}">${coverHTML(t)}<div class="jr-t"><div class="tt">${esc(t.title)}</div><div class="ta">${esc(t.artist || '')}${by ? ` · <span class="jr-by">ajouté par ${esc(by)}</span>` : ''}</div>${jamNoteHTML(t)}</div>${cls !== 'past' && jamCanNote(t) ? `<button class="jnote" data-jnote="${esc(t.id)}" title="Dédicace">💌</button>` : ''}${voteHTML(t)}</div>`;
 }
 function renderJamBody() {
   const b = $('#jam-body'); if (!b) return;
@@ -2751,7 +2804,7 @@ function renderJamBody() {
     md.classList.remove('jam-wide');
     if (GUEST) { b.innerHTML = '<h2>Jam terminée</h2><div class="row"><button class="btn solid" data-close>Fermer</button></div>'; closeBtns(); return; }
     b.innerHTML = `<div class="jam-intro"><div class="jam-orb">${icon('users')}</div><h2>Lance une Jam</h2>
-      <p>Tes amis scannent un QR code avec leur téléphone (même Wi-Fi) et ajoutent leurs sons à la file. Ils votent pour les sons, discutent dans le chat et un classement désigne le meilleur DJ de la soirée.</p>
+      <p>Tes amis scannent un QR code avec leur téléphone (même Wi-Fi) et ajoutent leurs sons à la file. Ils votent pour les sons, discutent, jouent au blind test et un classement désigne le meilleur DJ de la soirée.</p>
       <button class="btn solid big" id="jam-start">${icon('sparkle')}Démarrer la Jam</button></div><div class="row"><button class="btn ghost" data-close>Fermer</button></div>`;
     closeBtns();
     $('#jam-start', b).onclick = async () => { try { const r = await (await fetch('/api/jam/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device: DEV.id }) })).json(); onJam(r); renderJamBody(); toast('Jam lancée 🎉 Fais scanner le QR code !', 'users'); } catch { toast('Impossible de lancer la Jam', 'close'); } };
@@ -2761,7 +2814,7 @@ function renderJamBody() {
   if (bd) delete bd.dataset.lock;
   md.classList.add('jam-wide');
   b.innerHTML = `<div class="jam-head"><h2 class="jam-title">${icon('users')} ${GUEST ? `Jam de ${esc(JAMS.hostName)}` : 'Ta Jam'} <span class="live-dot">EN DIRECT</span></h2>
-      <div class="jam-head-act">${GUEST ? `<button class="btn ghost sm" id="jam-rename">${esc(jamMe().emoji)} ${esc(jamMe().name)} · modifier</button><a class="btn ghost sm" href="/jam/leave">Quitter</a>` : `<button class="btn ghost sm" id="jam-stop">${icon('close')}Terminer la Jam</button>`}<button class="icon-btn jam-x" data-close aria-label="Fermer">${icon('close')}</button></div></div>
+      <div class="jam-head-act">${GUEST ? `<button class="btn ghost sm" id="jam-rename">${esc(jamMe().emoji)} ${esc(jamMe().name)} · modifier</button><a class="btn ghost sm" href="/jam/leave">Quitter</a>` : `<button class="btn ghost sm" id="jam-tv-btn">📺 Grand écran</button><button class="btn ghost sm" id="jam-stop">${icon('close')}Terminer la Jam</button>`}<button class="icon-btn jam-x" data-close aria-label="Fermer">${icon('close')}</button></div></div>
     <div class="jam-cols">
       <section class="jam-col jam-left">
         ${GUEST ? `<div class="set-row jam-follow-row"><div class="lab"><b>Écouter aussi sur ce téléphone</b><small>Le son est synchronisé avec l'hôte.</small></div><button class="switch ${jamFollow ? 'on' : ''}" id="jam-follow"></button></div>
@@ -2770,6 +2823,7 @@ function renderJamBody() {
           <p class="jam-hint">Scanne avec l'appareil photo (même Wi-Fi), ou ouvre :<br><code>${esc(JAMS.url)}</code></p></div>`}
         <div class="jam-sec-h"><b>Participants</b>${GUEST ? '' : `<label class="jam-all"><small>Tous contrôlent</small><button class="switch sm ${JAMS.control ? 'on' : ''}" id="jam-ctl" title="Donner ou retirer le contrôle de la lecture à tout le monde"></button></label>`}</div>
         <div id="jam-people" class="jam-plist"></div>
+        ${GUEST ? '' : jamOptsHTML()}
       </section>
       <section class="jam-col jam-mid">
         <div id="jam-now"></div>
@@ -2778,16 +2832,18 @@ function renderJamBody() {
         <details class="jam-played"><summary>Déjà joués</summary><div id="jam-played"></div></details>
       </section>
       <section class="jam-col jam-right">
-        <div class="jam-tabs"><button class="on" data-jtab="chat">💬 Chat</button><button data-jtab="board">🏆 Classement</button></div>
+        <div class="jam-tabs"><button class="on" data-jtab="chat">Chat</button><button data-jtab="games">Jeux</button><button data-jtab="poll">Votes</button><button data-jtab="board">Top DJ</button></div>
         <div class="jam-pane" id="jam-chat-pane"><div id="jam-chat" class="jam-chat"></div>${reactBarHTML()}
           <form id="jam-chat-f" class="jam-chat-f"><input type="text" id="jam-msg" placeholder="Écris un message…" maxlength="300" autocomplete="off" enterkeyhint="send"><button class="btn solid sm" type="submit">Envoyer</button></form></div>
         <div class="jam-pane" id="jam-board-pane" hidden><div id="jam-board"></div></div>
+        <div class="jam-pane" id="jam-games-pane" hidden><div id="jam-games"></div></div>
+        <div class="jam-pane" id="jam-poll-pane" hidden>${pollFormHTML()}</div>
       </section>
     </div>`;
   closeBtns();
   $$('[data-jtab]', b).forEach(x => x.onclick = () => {
     $$('[data-jtab]', b).forEach(y => y.classList.toggle('on', y === x));
-    $('#jam-chat-pane', b).hidden = x.dataset.jtab !== 'chat'; $('#jam-board-pane', b).hidden = x.dataset.jtab !== 'board';
+    for (const k of ['chat', 'board', 'games', 'poll']) $(`#jam-${k}-pane`, b).hidden = x.dataset.jtab !== k;
   });
   $('#jam-chat-f', b).onsubmit = e => {
     e.preventDefault(); const inp = $('#jam-msg', b), text = inp.value.trim(); if (!text) return;
@@ -2801,6 +2857,7 @@ function renderJamBody() {
     $('#jam-stop', b).onclick = () => { fetch('/api/jam/stop', { method: 'POST' }); onJam(null); closeModal(); toast('Jam terminée', 'users'); };
     if (!JAM_SVG) api('/api/jam').then(r => { if (r?.svg) { JAM_SVG = r.svg; const q = $('#jam-qr'); if (q) q.innerHTML = r.svg; } }).catch(() => { });
   }
+  bindJamPlus(b);
   updateJam(); renderChat();
 }
 function updateJam() {
@@ -2814,7 +2871,7 @@ function updateJam() {
   const ctl = $('#jam-ctl', b); if (ctl) ctl.classList.toggle('on', !!JAMS.control);
   const q = $('#jam-qr', b); if (q && !q.innerHTML && JAM_SVG) q.innerHTML = JAM_SVG;
   // en cours
-  $('#jam-now', b).innerHTML = st?.track ? `<div class="jam-now">${coverHTML(jamTrack(st.track))}<div class="jn-t"><small>${st.paused ? 'En pause' : 'En cours'}${jamBy(st.track) ? ` · ajouté par ${esc(jamBy(st.track))}` : ''}</small><div class="tt">${esc(st.track.title)}</div><div class="ta">${esc(st.track.artist || '')}</div>${voteHTML(st.track)}</div></div>`
+  $('#jam-now', b).innerHTML = st?.track ? `<div class="jam-now">${coverHTML(jamTrack(st.track))}<div class="jn-t"><small>${st.paused ? 'En pause' : 'En cours'}${jamBy(st.track) ? ` · ajouté par ${esc(jamBy(st.track))}` : ''}</small><div class="tt">${esc(st.track.title)}</div><div class="ta">${esc(st.track.artist || '')}</div>${jamNoteHTML(st.track)}<div class="jn-act">${voteHTML(st.track)}${skipHTML()}</div></div></div>`
     : `<div class="jam-now empty"><p class="jam-hint">${GUEST ? 'L\'hôte n\'a encore rien lancé.' : 'Lance un son pour démarrer la Jam.'}</p></div>`;
   // à suivre
   const up = (st?.up || []).slice(0, 12);
@@ -2828,7 +2885,8 @@ function updateJam() {
   $('#jam-board', b).innerHTML = `<div class="jam-sec-h"><b>Meilleurs DJ</b><small>selon vos votes</small></div>`
     + (board.length ? board.map((e, i) => `<div class="jam-br ${i < 3 ? 'podium' : ''}"><span class="rk">${['🥇', '🥈', '🥉'][i] || i + 1}</span><span class="jam-av sm">${esc(e.emoji)}</span><div class="jp-n"><b>${esc(e.name)}</b><small>${e.adds} ajout${e.adds > 1 ? 's' : ''} · 👍 ${e.up} · 👎 ${e.down}</small></div><span class="sc ${e.score < 0 ? 'neg' : ''}">${e.score > 0 ? '+' : ''}${e.score}</span></div>`).join('')
       : '<p class="jam-hint">Votez 👍 ou 👎 sur les sons pour lancer le classement.</p>')
-    + (tops.length ? `<div class="jam-sec-h" style="margin-top:16px"><b>Sons préférés</b></div>` + tops.map(x => jamRowHTML(x.t)).join('') : '');
+    + (tops.length ? `<div class="jam-sec-h" style="margin-top:16px"><b>Sons préférés</b></div>` + tops.map(x => jamRowHTML(x.t, 'past')).join('') : '');
+  updateJamPlus(b);
 }
 function chatMsgHTML(m) {
   const tm = new Date(m.at * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -2842,6 +2900,7 @@ function renderChat() {
 function onJamChat(m) {
   JCHAT.push(m); if (JCHAT.length > 150) JCHAT.shift();
   const c = $('#jam-chat');
+  updateTV();
   if (c) {
     $('.jam-chat-empty', c)?.remove();
     const near = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
@@ -3037,14 +3096,18 @@ async function checkPhoneUpdates() {
 
 /* ============================ SOUNDCLOUD DANS LA RECHERCHE ============================ */
 async function addScRow(v, q, alive) {
-  const res = await mapi(`/api/sc/search?q=${encodeURIComponent(q)}`).catch(() => []);
+  addRareRow(v, q, alive, '', 'sc', 'Aussi sur SoundCloud', 'Sons rares, remixes, artistes indépendants');
+  addRareRow(v, q, alive, '&src=ia', 'ia', 'Aussi sur Internet Archive', 'Concerts, netlabels et raretés en écoute libre');
+}
+async function addRareRow(v, q, alive, param, key, name, sub) {
+  const res = await mapi(`/api/sc/search?q=${encodeURIComponent(q)}${param}`).catch(() => []);
   if (!res?.length || !alive()) return;
   for (let i = 0; i < 60 && alive() && !v.querySelector('.view-anim, .empty-state'); i++) await sleep(250);   // attend les résultats YouTube
-  if (!alive() || v.querySelector('#sc-row')) return;
-  const ctx = { key: 'search-sc', name: `SoundCloud « ${q} »` };
-  lists['search-sc'] = { tracks: res, ctx };
+  if (!alive() || v.querySelector(`#${key}-row`)) return;
+  const ctx = { key: 'search-' + key, name: `${name} : « ${q} »` };
+  lists['search-' + key] = { tracks: res, ctx };
   const empty = v.querySelector('.empty-state');
-  const html = `<section class="section" id="sc-row"><div class="section-head"><h2>Aussi sur SoundCloud</h2><span class="more" style="cursor:default">Sons rares, remixes, artistes indépendants</span></div><div class="tracks">${trackRows(res.slice(0, 8), ctx, { compact: true })}</div></section>`;
+  const html = `<section class="section" id="${key}-row"><div class="section-head"><h2>${name}</h2><span class="more" style="cursor:default">${sub}</span></div><div class="tracks">${trackRows(res.slice(0, 8), ctx, { compact: true })}</div></section>`;
   if (empty) empty.outerHTML = html; else v.insertAdjacentHTML('beforeend', html);
   syncPlayingMarks();
 }
@@ -3300,6 +3363,7 @@ async function boot() {
   $('#btn-devices').onclick = devicesModal;
   $('#remote-listen').onclick = listenHere;
   $('#btn-jam').onclick = jamModal;
+  $('#btn-games').onclick = gamesModal;
   try { const w = await api('/api/whoami'); GUEST = !!w.guest; STANDALONE = !!w.standalone; if (w.jam) onJam(w.jam); } catch { }
   if (GUEST) USER = store.get('jamName', '') || 'toi';
   document.body.classList.toggle('standalone', STANDALONE);

@@ -3,11 +3,13 @@
 Aura — lecteur de musique perso (yt-dlp + Flask).
 Lance : python server.py   puis ouvre http://127.0.0.1:5173
 """
-import os, re, json, time, threading, urllib.request, urllib.parse, glob, mimetypes, webbrowser
+import os, re, json, time, threading, types, urllib.request, urllib.parse, glob, mimetypes, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, request, jsonify, Response, send_file, send_from_directory, abort, stream_with_context
 import yt_dlp
 import maj                # mises à jour depuis GitHub
+import tv                 # télés et enceintes du réseau (DLNA)
+import jamplus            # Jam : votes, sondages, jeux, récap
 try:
     import music          # catalogue YouTube Music (artistes, albums…)
 except Exception as _ex:
@@ -172,7 +174,7 @@ def public_profile(x):
 def devices_list(pid=None):
     with clients_lock:
         return [{"id": k, "name": v["name"], "kind": v["kind"], "state": v.get("state")} for k, v in clients.items()
-                if v["kind"] != "guest" and (pid is None or v.get("profile") == pid)]
+                if v["kind"] != "guest" and (pid is None or v.get("profile") == pid or v["kind"] == "tv" and tv.TVS[k].owner in (None, pid))]
 
 
 def push(msg, only=None, exclude=None, profile=None, local_only=False):
@@ -194,7 +196,7 @@ def broadcast_devices():
 
 
 JAM = {"code": None, "host": None, "guests": {}, "control": True, "started": 0, "profile": None,
-       "chat": [], "votes": {}, "tracks": {}, "played": []}
+       "chat": [], "votes": {}, "tracks": {}, "played": [], **jamplus.fresh()}
 GUEST_API = ("/api/music/", "/api/search", "/api/img", "/api/stream/", "/api/video/", "/api/lyrics", "/api/prepare/",
              "/api/radio/", "/api/events", "/api/jam", "/api/whoami")
 
@@ -218,7 +220,7 @@ def jam_info():
     return {"code": JAM["code"], "host": hid, "hostName": hname, "hostEmoji": hemoji, "hostDevice": host.get("name", ""),
             "hostOnline": hid in clients, "state": host.get("state"), "control": JAM["control"],
             "guests": [{"id": k, **v} for k, v in JAM["guests"].items()], "url": f"http://{lan_ip()}:{PORT}/jam/{JAM['code']}",
-            "votes": JAM["votes"], "tracks": JAM["tracks"], "played": JAM["played"][-12:], "board": jam_board()}
+            "votes": JAM["votes"], "tracks": JAM["tracks"], "played": JAM["played"][-12:], "board": jam_board(), **jamplus.public()}
 
 
 def jam_host_label():
@@ -282,7 +284,7 @@ LOCKED_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content=
 @app.before_request
 def guard():
     """Le PC (localhost) a tous les droits ; les autres appareils doivent être appairés."""
-    if is_local() or request.path.startswith("/pair/") or request.path.startswith("/jam/") or request.path.startswith("/api/pair/request") or request.path in ("/static/manifest.webmanifest",) or request.path.startswith("/static/icons/"):
+    if is_local() or tv.allowed(request.path) or request.path.startswith("/pair/") or request.path.startswith("/jam/") or request.path.startswith("/api/pair/request") or request.path in ("/static/manifest.webmanifest",) or request.path.startswith("/static/icons/"):
         return
     if is_paired():
         return
@@ -675,30 +677,42 @@ def api_events():
 @app.route("/api/state", methods=["POST"])
 def api_state():
     j = request.get_json(silent=True) or {}
+    if j.get("device") not in tv.TVS:
+        set_state(j.get("device"), j.get("state"))
+    return jsonify(ok=True)
+
+
+def set_state(dev, st, owner=None):
+    """Enregistre ce que joue un appareil et prévient les autres (owner : profil qui utilise la télé)."""
     with clients_lock:
-        c = clients.get(j.get("device"))
+        c = clients.get(dev)
         if c:
-            st = j.get("state")
             c["state"] = st
-            if st and st.get("track") and not st.get("paused") and c.get("profile"):
-                ACTIVE[c["profile"]] = j.get("device")
+            p = c.get("profile") or owner
+            if st and st.get("track") and not st.get("paused") and p:
+                ACTIVE[p] = dev
     broadcast_devices()
     if JAM["code"]:
-        st = j.get("state") or {}
-        if j.get("device") == jam_host() and st.get("track") and not st.get("paused"):
+        st = st or {}
+        if dev == jam_host() and st.get("track") and not st.get("paused"):
             t = st["track"]
             if not JAM["played"] or JAM["played"][-1]["id"] != t.get("id"):
                 JAM["played"].append({k: t.get(k) for k in ("id", "title", "artist", "thumb", "by")})
                 JAM["played"] = JAM["played"][-30:]
+                JAM["nplayed"] += 1
         broadcast_jam()
-    return jsonify(ok=True)
 
 
 @app.route("/api/cmd", methods=["POST"])
 def api_cmd():
     j = request.get_json(silent=True) or {}
     frm, to = j.get("from"), j.get("to")
-    if clients.get(frm, {}).get("profile") != clients.get(to, {}).get("profile") or not clients.get(to, {}).get("profile"):
+    if to in tv.TVS and to in clients:
+        p = clients.get(frm, {}).get("profile")
+        if not p or tv.TVS[to].owner not in (None, p):
+            abort(403)
+        tv.TVS[to].owner = p
+    elif clients.get(frm, {}).get("profile") != clients.get(to, {}).get("profile") or not clients.get(to, {}).get("profile"):
         abort(403)                     # on ne pilote que ses propres appareils
     push({"type": "cmd", "cmd": j.get("cmd"), "data": j.get("data"), "from": frm,
           "fromName": clients.get(frm, {}).get("name", "un appareil")}, only=j.get("to"))
@@ -879,6 +893,7 @@ def api_jam():
     info = jam_info()
     if info:
         info["chat"] = JAM["chat"][-80:]
+        info["game"] = jamplus.current_game()
         if is_local() or is_paired():
             info["svg"] = _qr(info["url"])
     return jsonify(info)
@@ -892,7 +907,7 @@ def api_jam_start():
     if not JAM["code"]:
         alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         JAM.update(code="".join(secrets.choice(alphabet) for _ in range(6)), guests={}, started=time.time(), control=True,
-                   chat=[], votes={}, tracks={}, played=[])
+                   chat=[], votes={}, tracks={}, played=[], **jamplus.fresh())
     JAM["host"] = j.get("device")
     JAM["profile"] = clients.get(j.get("device"), {}).get("profile") or current_profile()
     broadcast_jam()
@@ -903,7 +918,9 @@ def api_jam_start():
 def api_jam_stop():
     if not (is_local() or is_paired()):
         abort(403)
-    JAM.update(code=None, host=None, guests={}, chat=[], votes={}, tracks={}, played=[])
+    if JAM["code"]:
+        push({"type": "jam-recap", "recap": jamplus.recap()})
+    JAM.update(code=None, host=None, guests={}, chat=[], votes={}, tracks={}, played=[], **jamplus.fresh())
     push({"type": "jam", "jam": None})
     return jsonify(ok=True)
 
@@ -914,7 +931,11 @@ def api_jam_settings():
         abort(403)
     j = request.get_json(silent=True) or {}
     on = bool(j.get("control"))
-    if j.get("gid"):                                   # un invité en particulier
+    if "sort" in j:                                    # file triée par les votes
+        JAM["sort"] = bool(j["sort"])
+    elif "limit" in j:                                 # sons en attente par personne (0 = illimité)
+        JAM["limit"] = min(10, max(0, int(j["limit"] or 0)))
+    elif j.get("gid"):                                   # un invité en particulier
         g = JAM["guests"].get(j["gid"])
         if g:
             g["control"] = on
@@ -948,6 +969,7 @@ def api_jam_join():
         old = JAM["guests"].get(gid, {})
         JAM["guests"][gid] = {"name": str(j.get("name") or "").strip()[:24] or "Un ami", "emoji": str(j.get("emoji") or "🎧")[:4],
                               "control": old.get("control", JAM["control"])}
+        JAM["names"][gid] = JAM["guests"][gid]["name"]
         push({"type": "jam-event", "kind": "join", "by": JAM["guests"][gid]})
         broadcast_jam()
     return jsonify(jam_info())
@@ -959,8 +981,14 @@ def api_jam_add():
     t = j.get("track") or {}
     if not VALID_ID.match(str(t.get("id", ""))) and not sources.is_ext(str(t.get("id", ""))):
         abort(400)
+    gid = str(j.get("gid", ""))[:64]
+    if gid in JAM["guests"] and jamplus.over_limit(gid):
+        return jsonify(error="limit", limit=JAM["limit"]), 429
     t["by"] = g["name"]
-    jam_track_meta(t, g["name"], g.get("emoji"), added=True)
+    m = jam_track_meta(t, g["name"], g.get("emoji"), added=True)
+    if not m.get("gid") and gid in JAM["guests"] and m.get("by") == g["name"]:
+        m["gid"] = gid
+    m["addedAt"] = time.time()
     broadcast_jam()
     push({"type": "cmd", "cmd": "queue", "data": {"track": t, "front": False, "jam": True}, "from": j.get("gid"), "fromName": g["name"]}, only=jam_host())
     push({"type": "jam-event", "kind": "add", "by": g, "track": t}, exclude=jam_host())
@@ -986,6 +1014,7 @@ def api_jam_chat():
     m = {"id": secrets.token_hex(4), "gid": str(j.get("gid", ""))[:64], "name": g["name"], "emoji": g.get("emoji", "🎧"),
          "host": bool(g.get("host")), "text": text, "at": time.time()}
     JAM["chat"].append(m)
+    JAM["msgs"][g["name"]] = JAM["msgs"].get(g["name"], 0) + 1
     JAM["chat"] = JAM["chat"][-150:]
     push({"type": "jam-chat", "msg": m})
     return jsonify(ok=True)
@@ -1011,8 +1040,46 @@ def api_jam_vote():
 @app.route("/api/jam/react", methods=["POST"])
 def api_jam_react():
     j, g = _guest()
+    JAM["reacts"][g["name"]] = JAM["reacts"].get(g["name"], 0) + 1
     push({"type": "react", "emoji": str(j.get("emoji", "🔥"))[:4], "by": g})
     return jsonify(ok=True)
+
+
+jamplus.init(app, types.SimpleNamespace(
+    JAM=JAM, push=push, clients=clients, guest=_guest, admin=lambda: is_local() or is_paired(), jam_host=jam_host, jam_host_label=jam_host_label,
+    jam_board=jam_board, jam_track_meta=jam_track_meta, broadcast_jam=broadcast_jam,
+    valid_track=lambda t: isinstance(t, dict) and bool(VALID_ID.match(str(t.get("id", ""))) or sources.is_ext(str(t.get("id", ""))))))
+
+
+tv.init(app, types.SimpleNamespace(
+    PORT=PORT, CACHE=CACHE, ACTIVE=ACTIVE, clients=clients, clients_lock=clients_lock, push=push, set_state=set_state, broadcast_devices=broadcast_devices, lan_ip=lan_ip,
+    check_id=check_id, downloaded_file=downloaded_file, cached_audio=cached_audio, prefetch=prefetch,
+    radio=lambda vid: music.radio(vid) if music and not sources.is_ext(vid) else [], stream=lambda vid: api_stream(vid), img=lambda: api_img()))
+
+
+# ---------------------------------------------------------------- Aura.exe (icône près de l'horloge)
+def _tray_target():
+    """L'appareil à piloter : la fenêtre d'Aura de ce PC, de préférence celle qui joue."""
+    with clients_lock:
+        loc = [(k, v) for k, v in clients.items() if v.get("local") and v.get("kind") == "pc"]
+    loc.sort(key=lambda kv: (bool((kv[1].get("state") or {}).get("track")), kv[0] in ACTIVE.values()), reverse=True)
+    return loc[0] if loc else (None, {})
+
+
+@app.route("/api/tray", methods=["GET", "POST"])
+def api_tray():
+    if not is_local() or request.headers.get("Origin") not in (None, request.host_url.rstrip("/")):
+        abort(403)
+    dev, c = _tray_target()
+    if request.method == "POST":
+        cmd = request.args.get("cmd")
+        if not dev or cmd not in ("toggle", "next", "prev"):
+            abort(409)
+        push({"type": "cmd", "cmd": cmd, "data": {}, "from": None, "fromName": "Aura"}, only=dev)
+    st = c.get("state") or {}
+    t = st.get("track") or {}
+    # une ligne par info : l'exe n'a pas besoin de lire du JSON
+    return Response("\n".join([t.get("title", ""), t.get("artist", ""), "pause" if st.get("paused", True) else "play"]), mimetype="text/plain")
 
 
 # ---------------------------------------------------------------- routes
@@ -1184,7 +1251,7 @@ def api_sc_search():
     if not q:
         return jsonify([])
     try:
-        return jsonify(sources.sc_search(q, min(int(request.args.get("n", 12)), 30)))
+        return jsonify((sources.ia_search if request.args.get("src") == "ia" else sources.sc_search)(q, min(int(request.args.get("n", 12)), 30)))
     except Exception as ex:
         print("soundcloud", ex)
         return jsonify([])
@@ -1445,6 +1512,7 @@ def discovery_responder():
 if __name__ == "__main__":
     if os.environ.get("AURA_LOCAL_ONLY") != "1":
         threading.Thread(target=discovery_responder, daemon=True).start()
+        threading.Thread(target=tv.watch, daemon=True).start()
     port = PORT
     print(f"\n  ♪  Aura tourne sur http://127.0.0.1:{port}")
     print(f"     Téléphone (même Wi-Fi) : appairage par QR code depuis Aura sur le PC")
