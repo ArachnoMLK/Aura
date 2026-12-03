@@ -31,7 +31,7 @@ function Find-Python {
     $cands += Get-ChildItem "$env:ProgramFiles\Python3*\python.exe" -ErrorAction SilentlyContinue | ForEach-Object FullName
     try { $cands += (Get-Command python -ErrorAction Stop).Source } catch { }
     foreach ($c in $cands) {
-        if ($c -and $c -notlike '*\Microsoft\WindowsApps\*' -and (Test-Path $c)) {
+        if ($c -and (Test-Path $c)) {
             # le faux « python » de Windows (sans Python installé) ne répond pas « True »
             $v = & $c -c "import sys; print(sys.version_info >= (3, 9), sys.executable)" 2>$null
             if ("$v" -like 'True *') { return ("$v".Substring(5)).Trim() }
