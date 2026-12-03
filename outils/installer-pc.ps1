@@ -5,14 +5,33 @@ Set-Location $dir
 
 function Write-Step($t) { Write-Host "`n>> $t" -ForegroundColor Cyan }
 
+function Install-Python {
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        winget install --id Python.Python.3.12 -e --scope user --silent --accept-package-agreements --accept-source-agreements | Out-Host
+        if (Find-Python) { return }
+    }
+    # pas de winget (ou échec) : installateur officiel de python.org
+    Write-Host "Téléchargement depuis python.org..."
+    $exe = Join-Path $env:TEMP 'python-aura.exe'
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $ProgressPreference = 'SilentlyContinue'
+    Invoke-WebRequest "https://www.python.org/ftp/python/3.12.10/python-3.12.10-$arch.exe" -OutFile $exe -UseBasicParsing
+    $sig = Get-AuthenticodeSignature $exe
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*Python Software Foundation*') { throw "Le fichier téléchargé n'est pas l'installateur officiel de Python." }
+    Start-Process $exe -ArgumentList '/quiet InstallAllUsers=0 PrependPath=1 Include_launcher=0 Include_test=0' -Wait
+}
+
 function Find-Python {
+    # sans Python, Windows a un faux « python » qui répond par une erreur : elle ne doit pas arrêter l'installation
+    $ErrorActionPreference = 'SilentlyContinue'
     $cands = @()
     try { $cands += (& py -3 -c "import sys; print(sys.executable)" 2>$null) } catch { }
     $cands += Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object FullName
     $cands += Get-ChildItem "$env:ProgramFiles\Python3*\python.exe" -ErrorAction SilentlyContinue | ForEach-Object FullName
     try { $cands += (Get-Command python -ErrorAction Stop).Source } catch { }
     foreach ($c in $cands) {
-        if ($c -and (Test-Path $c)) {
+        if ($c -and $c -notlike '*\Microsoft\WindowsApps\*' -and (Test-Path $c)) {
             # le faux « python » de Windows (sans Python installé) ne répond pas « True »
             $v = & $c -c "import sys; print(sys.version_info >= (3, 9), sys.executable)" 2>$null
             if ("$v" -like 'True *') { return ("$v".Substring(5)).Trim() }
@@ -27,8 +46,11 @@ try {
     Write-Step "Python"
     $py = Find-Python
     if (-not $py) {
-        Write-Host "Python absent : installation (1 à 2 minutes)..."
-        winget install --id Python.Python.3.12 -e --scope user --silent --accept-package-agreements --accept-source-agreements
+        Write-Host "Aura a besoin de Python (gratuit), et il n'est pas installé sur ce PC."
+        $r = Read-Host "L'installer maintenant ? (O/N)"
+        if ($r -notmatch '^\s*([oOyY]|$)') { throw "Installation annulée : Aura ne peut pas fonctionner sans Python." }
+        Write-Host "Installation de Python (1 à 2 minutes)..."
+        Install-Python
         $py = Find-Python
         if (-not $py) { throw "Python n'a pas pu être installé. Installe-le depuis python.org puis relance." }
     }
@@ -36,10 +58,11 @@ try {
 
     Write-Step "FFmpeg (pour télécharger en MP3)"
     if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { Write-Host "OK : déjà présent" }
-    else {
+    elseif (Get-Command winget -ErrorAction SilentlyContinue) {
         winget install --id yt-dlp.FFmpeg -e --silent --accept-package-agreements --accept-source-agreements
         Write-Host "OK"
     }
+    else { Write-Host "Non installé (winget absent). Aura marche sans, mais ne pourra pas enregistrer en MP3." -ForegroundColor Yellow }
 
     Write-Step "Modules Python"
     & $py -m pip install --upgrade --quiet pip
