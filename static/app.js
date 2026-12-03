@@ -1685,7 +1685,10 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Dossier</b><small>${STANDALONE ? 'Son uniquement (jamais les clips vidéo), en qualité max, dans Musique/Aura du téléphone : écoute hors connexion.' : 'Son uniquement (jamais les clips vidéo) : MP3 qualité max, pochette et tags inclus, dans Musique\\Aura.'}</small></div>${STANDALONE ? '' : `<button class="btn" id="open-dl">${icon('folder')}Ouvrir</button>`}</div>
       ${!STANDALONE && !IS_LAN ? `<div class="set-row"><div class="lab"><b>Envoyer sur le téléphone par câble</b><small>Branche ton téléphone en USB : le PC télécharge vite et copie les titres dans Aura du téléphone (beaucoup plus rapide que le Wi-Fi). Depuis une playlist : ⋯ → « Envoyer sur le téléphone ».</small></div><button class="btn" id="set-usb">${icon('phone')}Titres likés</button></div>` : ''}
       <div class="set-row"><div class="lab"><b>Données locales</b><small>${S.liked.length} likés · ${S.playlists.length} playlists · ${Object.keys(S.downloads).length} téléchargés</small></div><button class="btn" id="export">Exporter</button><button class="btn" id="import">Importer</button></div>
-    </div></div>`;
+    </div>
+    ${GUEST || (IS_LAN && !STANDALONE) ? '' : `<div class="set-group"><h2>Mises à jour</h2>
+      <div class="set-row"><div class="lab"><b>Version d'Aura</b><small>Aura vérifie tout seul sur GitHub s'il existe une version plus récente.${STANDALONE ? '' : ' Pour mettre à jour le téléphone par câble : « Installer sur Android.bat », dans le dossier Aura.'}</small></div><button class="btn" id="set-upd">${icon('download')}Vérifier</button></div>
+    </div>`}</div>`;
   makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); return st.crossfade / 12; } });
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
   bindAlarmSettings(v);
@@ -1696,6 +1699,7 @@ function viewSettings(v) {
   $$('[data-sleep]', v).forEach(b => b.onclick = () => { setSleep(b.dataset.sleep); rerender(); });
   $('#dev-name', v).onchange = e => { DEV.name = e.target.value.trim() || DEV.name; store.set('device', DEV); connectEvents(); toast('Nom enregistré', 'check'); };
   $('#set-devices', v).onclick = devicesModal;
+  $('#set-upd', v)?.addEventListener('click', () => STANDALONE ? checkNativeUpdate(true) : checkPcUpdate(true));
   $('#set-prof-edit', v)?.addEventListener('click', editProfileModal);
   $('#set-prof-switch', v)?.addEventListener('click', switchProfile);
   if (ME?.profile) api('/api/profiles/devices').then(ds => { const el = $('#set-prof-devs'); if (!el) return; el.innerHTML = ds.map(d => `<span class="dev-chip ${d.online ? 'on' : ''}">${icon(d.kind === 'phone' ? 'phone' : 'laptop')}${esc(d.name)}${d.me ? ' (cet appareil)' : `<button class="x" data-unlink="${esc(d.id)}" data-tip="Retirer">${icon('close')}</button>`}</span>`).join('') || 'Aucun';
@@ -2975,22 +2979,47 @@ window.auraBack = () => {
 };
 
 /* ============================ MISES À JOUR ============================ */
-/* Téléphone : au démarrage, si le PC a une version plus récente de l'appli, on propose de l'installer. */
+/* Téléphone : au démarrage, si GitHub ou le PC a une version plus récente de l'appli, on propose de l'installer. */
 let updAsked = false;
-async function checkNativeUpdate() {
-  if (!STANDALONE || updAsked) return;
-  const u = await api('/api/native/update').catch(() => null);
-  if (!u?.available || updAsked) return;
+async function checkNativeUpdate(manual = false) {
+  if (!STANDALONE || (updAsked && !manual)) return;
+  const u = await api('/api/native/update' + (manual ? '?force=1' : '')).catch(() => null);
+  if (!u?.available) { if (manual) updNone(u); return; }
+  if (updAsked && !manual) return;
   updAsked = true;
+  const src = u.from === 'github' ? 'GitHub' : 'ton PC';
+  updModal(u, `Elle se télécharge depuis ${src}, puis Android te demande de confirmer l'installation.`, async () => {
+    const r = await fetch('/api/native/update/install', { method: 'POST' }).then(x => x.json()).catch(() => ({ error: 'réseau' }));
+    closeModal();
+    toast(r.state === 'installing' ? 'Confirme l\'installation dans la fenêtre d\'Android' : `Mise à jour impossible : ${r.error || 'erreur'}`, r.state === 'installing' ? 'download' : 'close');
+  });
+}
+function updNone(u) { toast(!u || u.error ? 'Impossible de vérifier les mises à jour pour le moment' : `Aura est à jour (1.${u.mine}) ✓`, !u || u.error ? 'close' : 'check'); }
+function updModal(u, how, run) {
   modal(`<div class="upd"><div class="jam-orb">${icon('download')}</div><h2>Mise à jour disponible</h2>
-    <p style="color:var(--sub);line-height:1.6">La version <b>${esc(u.name)}</b> d'Aura est prête sur ton PC (tu as la 1.${u.mine}).<br>Elle se télécharge depuis le PC, puis Android te demande de confirmer l'installation. Ta musique et tes playlists sont conservées.</p>
+    <p style="color:var(--sub);line-height:1.6">Aura <b>${esc(u.name)}</b> est sortie${u.mine ? ` (tu as la 1.${u.mine})` : ''}.<br>${how} Ta musique et tes playlists sont conservées.</p>
     <div class="row"><button class="btn ghost" data-close>Plus tard</button><button class="btn solid" id="upd-go">${icon('download')}Mettre à jour</button></div></div>`, m => {
-    $('#upd-go', m).onclick = async () => {
-      const b = $('#upd-go', m); b.disabled = true; b.innerHTML = '<span class="pulse-txt">Téléchargement…</span>';
-      const r = await fetch('/api/native/update/install', { method: 'POST' }).then(x => x.json()).catch(() => ({ error: 'réseau' }));
-      closeModal();
-      toast(r.state === 'installing' ? 'Confirme l\'installation dans la fenêtre d\'Android' : `Mise à jour impossible : ${r.error || 'erreur'}`, r.state === 'installing' ? 'download' : 'close');
-    };
+    $('#upd-go', m).onclick = () => { const b = $('#upd-go', m); b.disabled = true; b.innerHTML = '<span class="pulse-txt">Téléchargement…</span>'; run(); };
+  });
+}
+/* PC : même chose, depuis GitHub. Aura remplace ses fichiers, redémarre, et la page se recharge. */
+async function checkPcUpdate(manual = false) {
+  if (STANDALONE || GUEST || IS_LAN) return;
+  const u = await api('/api/update' + (manual ? '?force=1' : '')).catch(() => null);
+  if (!u?.available) { if (manual) updNone(u); return; }
+  if (u.dev) { if (manual) toast(`Aura ${u.name} est sur GitHub : ce dossier est une copie Git, fais « git pull »`, 'download'); return; }
+  if (!manual && (store.get('updPc', 0) === u.code || $('#modal-root .backdrop'))) return;   // proposée une seule fois par version
+  store.set('updPc', u.code);
+  updModal(u, 'Elle se télécharge depuis GitHub, puis Aura redémarre tout seul (la musique s\'arrête quelques secondes).', async () => {
+    const r = await fetch('/api/update/install', { method: 'POST' }).then(x => x.json()).catch(() => ({ error: 'réseau' }));
+    if (!r.ok) { closeModal(); return toast(`Mise à jour impossible : ${r.error || 'erreur'}`, 'close'); }
+    const b = $('#upd-go'); if (b) b.innerHTML = '<span class="pulse-txt">Redémarrage…</span>';
+    for (let i = 0; i < 60; i++) {
+      await sleep(1500);
+      const n = await fetch('/api/update', { cache: 'no-store' }).then(x => x.json()).catch(() => null);
+      if (n?.mine >= r.code && i > 1) return location.reload();
+    }
+    closeModal(); toast('Aura ne répond pas : relance-le depuis le Bureau', 'close');
   });
 }
 /* PC : si un téléphone de mon profil a une appli plus ancienne, on prévient. */
@@ -3285,12 +3314,12 @@ async function boot() {
   connectEvents();
   if (GUEST) setTimeout(guestJoin, 900);
   if (STANDALONE) {
-    setTimeout(checkNativeUpdate, 3000); setTimeout(checkNativeUpdate, 20000); mergePhoneDl(); setTimeout(dlWatch, 1500);
+    setTimeout(checkNativeUpdate, 3000); setTimeout(checkNativeUpdate, 20000); setInterval(checkNativeUpdate, 6 * 3600000); mergePhoneDl(); setTimeout(dlWatch, 1500);
     setInterval(mergePhoneDl, 20000);                       // titres arrivés par câble USB
     setTimeout(() => { fetch('/api/native/have').catch(() => { }); syncOffline(); }, 6000);
     setInterval(syncOffline, 10 * 60000);
   }
-  else { setTimeout(checkPhoneUpdates, 4000); setInterval(checkPhoneUpdates, 5 * 60000); if (!IS_LAN) setTimeout(usbWatch, 2500); }
+  else { setTimeout(checkPcUpdate, 8000); setInterval(checkPcUpdate, 6 * 3600000); setTimeout(checkPhoneUpdates, 4000); setInterval(checkPhoneUpdates, 5 * 60000); if (!IS_LAN) setTimeout(usbWatch, 2500); }
   L.trOn = !!S.settings.lyricsTr;
   watchAudioOut();
   if (STANDALONE) { alarmSchedule(true); setTimeout(pushBrowse, 4000); setInterval(pushBrowse, 5 * 60000); }

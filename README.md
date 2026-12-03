@@ -37,6 +37,14 @@ Options : `outils\installer-android.ps1 -Apk chemin\vers\Aura.apk` pour installe
 
 Sans PC : télécharge `Aura.apk` depuis les [Releases](../../releases/latest) directement sur le téléphone et ouvre-le (autorise l'installation depuis cette source).
 
+## Mises à jour
+
+Aura vérifie au démarrage si une version plus récente est publiée dans les [Releases](../../releases/latest), et propose de l'installer. Tu peux aussi vérifier dans *Réglages > Mises à jour*.
+
+- **PC** : Aura remplace ses fichiers puis redémarre. `data/` n'est pas touché, et l'ancienne version est gardée dans `data/version-precedente`. Un dossier cloné avec Git n'est jamais modifié : utilise `git pull`.
+- **Android** : l'appli prend la version la plus récente, sur GitHub ou sur ton PC, puis Android demande de confirmer.
+- **Android par câble** : relance `Installer sur Android.bat`.
+
 ## Utiliser sur iPhone
 
 L'iPhone passe par Aura sur le PC (même Wi-Fi) :
@@ -68,7 +76,7 @@ L'APK sort dans `android/Aura.apk` (une clé de signature locale est créée au 
 
 | Dossier / fichier | Rôle |
 |---|---|
-| `server.py`, `music.py`, `sources.py`, `usb.py` | serveur Flask du PC (port 5173) |
+| `server.py`, `music.py`, `sources.py`, `usb.py`, `maj.py` | serveur Flask du PC (port 5173) |
 | `static/` | interface (partagée par le PC, l'appli Android et l'iPhone) |
 | `android/` | appli Android (Java) et son script de build |
 | `outils/` | scripts d'installation PC et Android |

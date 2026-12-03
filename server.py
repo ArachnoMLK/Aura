@@ -7,6 +7,7 @@ import os, re, json, time, threading, urllib.request, urllib.parse, glob, mimety
 from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, request, jsonify, Response, send_file, send_from_directory, abort, stream_with_context
 import yt_dlp
+import maj                # mises à jour depuis GitHub
 try:
     import music          # catalogue YouTube Music (artistes, albums…)
 except Exception as _ex:
@@ -41,6 +42,7 @@ LIB_PATH = os.path.join(DATA, "library.json")
 DLMAP_PATH = os.path.join(DATA, "downloads.json")
 SYNC_KEYS = {"liked", "playlists", "downloads", "recents", "plays", "searches", "follows", "albums", "inbox", "podcasts", "epPos", "hist", "offline"}
 _io_lock = threading.Lock()
+_maj_lock = threading.Lock()
 
 
 def load_json(p, d):
@@ -501,6 +503,34 @@ def api_app_apk():
         abort(404)
     return send_file(os.path.join(APK_DIR, "Aura.apk"), mimetype="application/vnd.android.package-archive",
                      as_attachment=True, download_name="Aura.apk")
+
+
+@app.route("/api/update")
+def api_update():
+    """Une version plus récente d'Aura (PC) est-elle publiée sur GitHub ?"""
+    if not is_local():
+        abort(403)
+    try:
+        return jsonify(maj.check(force=request.args.get("force") == "1"))
+    except Exception as ex:
+        return jsonify(available=False, mine=maj.mine(), error=str(ex))
+
+
+@app.route("/api/update/install", methods=["POST"])
+def api_update_install():
+    # seulement depuis la fenêtre d'Aura sur ce PC (pas depuis un autre site ouvert dans le navigateur)
+    if not is_local() or request.headers.get("Origin") not in (None, request.host_url.rstrip("/")):
+        abort(403)
+    if not _maj_lock.acquire(blocking=False):
+        return jsonify(error="mise à jour déjà en cours"), 409
+    try:
+        st = maj.install()
+        maj.restart()
+    except Exception as ex:
+        _maj_lock.release()
+        return jsonify(error=str(ex)), 502
+    threading.Timer(1, lambda: os._exit(0)).start()
+    return jsonify(ok=True, code=st["code"])
 
 
 @app.route("/api/app/status")

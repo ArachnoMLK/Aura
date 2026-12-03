@@ -705,6 +705,7 @@ public final class Api implements Http.Handler {
     }
 
     // ------------------------------------------------------------------ liaison PC (écrans de l'appli)
+    private volatile String updateUrl;   // APK à prendre sur GitHub (null = sur le PC)
     private void nativeApi(Http.Req r, Http.Resp w, String sub) throws Exception {
         if (sub.equals("pc")) { w.json(J.o("linked", pc.linked(), "online", pc.online, "name", pc.name(), "host", J.s(pc.cfg(), "host"))); return; }
         if (sub.equals("pc/discover")) { w.json(pc.discover(1800)); return; }
@@ -715,21 +716,24 @@ public final class Api implements Http.Handler {
             return;
         }
         if (sub.startsWith("pc/pair/")) { w.json(pc.pairPoll(sub.substring(8))); return; }
-        if (sub.equals("update")) {      // une version plus récente de l'appli est-elle disponible sur le PC ?
+        if (sub.equals("update")) {      // une version plus récente de l'appli est-elle disponible, sur le PC ou sur GitHub ?
             int mine = pf.versionCode();
-            if (!pc.online) { w.json(J.o("available", false, "mine", mine)); return; }
-            try {
-                JsonObject l = J.obj(J.parseAny(Net.get(pc.base() + "/api/app/latest", pc.headers(null))));
-                int code = l == null ? 0 : (int) num(l.get("code"));
-                w.json(J.o("available", mine > 0 && code > mine, "mine", mine, "code", code, "name", l == null ? null : l.get("name"), "size", l == null ? null : l.get("size")));
-            } catch (Exception e) { w.json(J.o("available", false, "mine", mine)); }
+            JsonObject l = null, g = GitHub.latest("1".equals(r.param("force")));
+            if (pc.online) try { l = J.obj(J.parseAny(Net.get(pc.base() + "/api/app/latest", pc.headers(null)))); } catch (Exception e) { /* PC hors de portée */ }
+            int pcCode = l == null ? 0 : (int) num(l.get("code")), ghCode = g == null ? 0 : (int) num(g.get("code"));
+            boolean gh = ghCode > pcCode;      // à version égale, le PC (même Wi-Fi, plus rapide)
+            updateUrl = gh ? g.getString("url") : null;
+            JsonObject b = gh ? g : l;
+            w.json(J.o("available", mine > 0 && Math.max(pcCode, ghCode) > mine, "mine", mine, "code", Math.max(pcCode, ghCode), "name", b == null ? null : b.get("name"),
+                    "size", b == null ? null : b.get("size"), "from", gh ? "github" : "pc", "error", b == null ? "injoignable" : null));
             return;
         }
         if (sub.equals("update/install")) {
             final java.io.File f = new java.io.File(pf.cacheDir(), "aura-update.apk");
             try {
-                HttpURLConnection c = Net.open(pc.base() + "/api/app/apk", "GET", pc.headers(null), 15000);
-                if (c.getResponseCode() != 200) { w.json(502, J.o("error", "APK introuvable sur le PC")); return; }
+                String url = updateUrl;        // GitHub, sinon le PC (le jeton du PC n'est envoyé qu'au PC)
+                HttpURLConnection c = url != null ? Net.open(url, "GET", null, 15000) : Net.open(pc.base() + "/api/app/apk", "GET", pc.headers(null), 15000);
+                if (c.getResponseCode() != 200) { w.json(502, J.o("error", "APK introuvable")); return; }
                 try (InputStream in = c.getInputStream(); java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
                     byte[] buf = new byte[65536];
                     int n;
