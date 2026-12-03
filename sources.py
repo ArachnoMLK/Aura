@@ -226,3 +226,41 @@ def translate(text, to="fr"):
 
 
 pool = ThreadPoolExecutor(4)
+
+
+# ------------------------------------------------------------------ import de playlists (pages publiques, sans compte)
+def _import_get(url):
+    r = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"}), timeout=15)
+    return r.geturl(), r.read().decode("utf-8", "replace")
+
+
+def import_list(url):
+    """Lien Spotify ou Deezer -> {name, items}. Lien YouTube -> {yt: id}. None si le lien n'est pas reconnu."""
+    if re.match(r"https://(link\.deezer\.com|deezer\.page\.link|spotify\.link|spotify\.app\.link)/", url):     # liens courts de partage
+        final, page = _import_get(url)
+        m = re.search(r"https://(?:open\.spotify\.com|www\.deezer\.com)/[\w/-]*(?:playlist|album)/\w+", final + " " + page)
+        url = m[0] if m else ""
+    m = re.match(r"https?://open\.spotify\.com/(?:intl-\w+/)?(playlist|album)/(\w+)", url)
+    if m:
+        _, page = _import_get(f"https://open.spotify.com/embed/{m[1]}/{m[2]}")
+        d = json.loads(re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', page, re.S)[1])
+        e = d["props"]["pageProps"]["state"]["data"]["entity"]
+        items = [{"title": t.get("title") or "", "artist": (t.get("subtitle") or "").replace("\u00a0", " "), "duration": round((t.get("duration") or 0) / 1000)} for t in e.get("trackList") or []]
+        note = "Spotify ne montre que les 100 premiers titres. Pour tout récupérer, exporte la playlist en CSV (exportify.net) et choisis ce fichier ici." if len(items) >= 100 else None
+        return {"name": e.get("name") or "Playlist Spotify", "items": items, "note": note}
+    m = re.match(r"https?://(?:www\.)?deezer\.com/(?:\w\w/)?(playlist|album)/(\d+)", url)
+    if m:
+        base = f"https://api.deezer.com/{m[1]}/{m[2]}"
+        d = json.loads(_import_get(base)[1])
+        if d.get("error"):
+            raise ValueError("playlist Deezer illisible")
+        items = []
+        while len(items) < 5000:
+            p = json.loads(_import_get(f"{base}/tracks?limit=100&index={len(items)}")[1])
+            new = p.get("data") or []
+            items += [{"title": t["title"], "artist": t["artist"]["name"], "duration": t.get("duration") or 0} for t in new]
+            if not new or not p.get("next"):
+                break
+        return {"name": d.get("title") or "Playlist Deezer", "items": items}
+    m = re.match(r"https?://(?:(?:www|music|m)\.)?(?:youtube\.com|youtu\.be)/.*[?&]list=([\w-]+)", url)
+    return {"yt": m[1]} if m else None

@@ -699,6 +699,7 @@ body.rp-open #rightpanel { opacity: 1; }
 
 .glass-menu {
   position: fixed; z-index: 250; min-width: 230px; padding: 6px; border-radius: 14px;
+  max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain;
   background: rgba(28,28,34,.97); border: 1px solid rgba(255,255,255,.1);
   box-shadow: 0 24px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(0,0,0,.3);
   opacity: 0; transform: scale(.92); transform-origin: var(--ox, 0) var(--oy, 0); pointer-events: none;
@@ -1548,3 +1549,13 @@ body.guest #btn-games { display: none; }
 /* longues listes découpées */
 .vrows { position: relative; } .vin { position: absolute; left: 0; right: 0; top: 0; }
 .vin .trow { content-visibility: visible; }
+
+/* transfert de playlists */
+.tr-box { display: grid; gap: 22px; max-height: min(64vh, calc(100vh - 210px)); overflow-y: auto; margin: 0 -6px; padding: 0 6px; } .tr-box h3 { margin: 0 0 4px; font-size: 16px; } .tr-box p { margin: 0 0 10px; color: var(--sub); font-size: 13.5px; line-height: 1.45; }
+#tr-in { width: 100%; box-sizing: border-box; resize: vertical; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.06); color: var(--txt); font: 500 14px/1.4 inherit; font-family: inherit; outline: 0; } #tr-in:focus { border-color: var(--accent); }
+.tr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tr-list { max-height: 190px; overflow-y: auto; border-radius: 12px; background: rgba(255,255,255,.04); padding: 4px; } .tr-list label { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 14px; } .tr-list label:hover { background: rgba(255,255,255,.06); }
+.tr-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tr-list small { color: var(--dim); } .tr-list input { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; }
+#tr-prog:not(:empty) { display: grid; gap: 8px; justify-items: start; margin-top: 14px; font-size: 14px; } #tr-prog small { color: var(--sub); line-height: 1.5; } #tr-prog summary { cursor: pointer; color: var(--sub); } #tr-prog details small { display: block; max-height: 130px; overflow-y: auto; margin-top: 6px; }
+.tr-bar { width: 100%; height: 6px; border-radius: 6px; background: rgba(255,255,255,.12); overflow: hidden; } .tr-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; } .tr-err { color: #ff8a8a; }
+@media (max-width: 768px) { .lib-tabs { flex-wrap: wrap; } }

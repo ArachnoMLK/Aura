@@ -1257,6 +1257,21 @@ def api_sc_search():
         return jsonify([])
 
 
+@app.route("/api/import")
+def api_import():
+    """Lit une playlist publique Spotify, Deezer ou YouTube."""
+    try:
+        r = sources.import_list((request.args.get("url") or "").strip())
+        if r and r.get("yt"):
+            r = music.playlist_all(r["yt"])
+    except Exception as ex:
+        print("import", ex)
+        return jsonify(error="Playlist illisible. Vérifie qu'elle est publique."), 502
+    if not r:
+        return jsonify(error="Lien non reconnu. Aura lit les playlists Spotify, Deezer et YouTube."), 400
+    return jsonify(r)
+
+
 @app.route("/api/translate", methods=["POST"])
 def api_translate():
     j = request.get_json(silent=True) or {}

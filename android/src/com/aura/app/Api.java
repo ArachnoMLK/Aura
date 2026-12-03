@@ -153,6 +153,14 @@ public final class Api implements Http.Handler {
             catch (Exception e) { pf.log("soundcloud " + e); w.json(new JsonArray()); }
             return;
         }
+        if (p.equals("/api/import")) {
+            try {
+                JsonObject o = Importer.read(nz(r.param("url")).trim());
+                if (o != null) { w.json(o); return; }
+                w.json(400, J.o("error", "Lien non reconnu. Aura lit les playlists Spotify, Deezer et YouTube."));
+            } catch (Exception e) { pf.log("import " + e); w.json(502, J.o("error", "Playlist illisible. Vérifie qu'elle est publique.")); }
+            return;
+        }
         if (p.equals("/api/translate")) {
             JsonObject b = J.parse(r.bodyText());
             final String text = nz(J.s(b, "text")), to = J.s(b, "to") == null ? "fr" : J.s(b, "to");

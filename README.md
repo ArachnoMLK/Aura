@@ -14,6 +14,7 @@ Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, clip
 - **Aléatoire intelligent** : suggestions ciblées à partir de plusieurs titres de la liste en cours
 - **Lecture en cours** : pochette, paroles synchronisées, clip
 - **Jam** : tes amis rejoignent ta session par QR code depuis leur navigateur, ajoutent des sons, votent, discutent ; tu choisis qui peut contrôler la lecture. Vote pour passer, file triée par les votes, limite par personne, dédicaces, sondages, mode grand écran et récap de fin
+- **Transfert de playlists** : depuis un lien Spotify, Deezer ou YouTube, un fichier CSV / M3U ou une simple liste, et d'un Aura à un autre avec un code à copier-coller
 - **Jeux musicaux**, seul ou en Jam : blind test, voix d'écureuil, pochette floue, paroles à trou, le plus écouté, qui l'a ajouté, tournoi de sons
 - **Télés et enceintes** : celles du Wi-Fi compatibles DLNA apparaissent dans *Appareils*, rien à installer dessus (Aura doit tourner sur le PC)
 - **Android** : appli autonome (fonctionne sans le PC), notification et contrôles casque, widget

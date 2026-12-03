@@ -476,6 +476,25 @@ public final class YtMusic {
         return J.o("id", id.startsWith("VL") ? id.substring(2) : id, "title", title, "author", author, "thumb", thumb, "description", desc, "count", "", "tracks", tracks);
     }
 
+    /** Playlist entière (YouTube la donne par pages de 100), pour l'importer. */
+    public static JsonObject playlistAll(String id) throws Exception {
+        JsonObject res = call("browse", J.o("browseId", id.startsWith("VL") ? id : "VL" + id));
+        String title = J.text(J.nav(header(res), "title"));
+        JsonArray tracks = new JsonArray();
+        Object part = J.findFirst(res, "musicPlaylistShelfRenderer");
+        for (int page = 0; part != null && page < 50; page++) {
+            for (JsonObject r : J.findAll(part, "musicResponsiveListItemRenderer", 200)) {
+                JsonObject x = listItem(r, null);
+                if (x != null && "track".equals(x.get("_kind"))) tracks.add(clean(x));
+            }
+            JsonObject c = J.findFirst(part, "continuationCommand");
+            String tok = c == null ? null : J.s(c, "token");
+            if (tok == null) break;
+            part = J.findFirst(call("browse", J.o("continuation", tok)), "appendContinuationItemsAction");
+        }
+        return J.o("name", title.isEmpty() ? "Playlist YouTube" : title, "tracks", tracks);
+    }
+
     // ------------------------------------------------------------------ podcasts
     private static JsonArray listOf(JsonObject res, String kind, boolean episodes) {
         JsonArray out = new JsonArray();

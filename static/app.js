@@ -1396,10 +1396,10 @@ function viewLibrary(v) {
     return `<div class="inbox-it" style="--i:${i}">${th ? sqCover(th, it.kind === 'artist' ? 'round' : '') : `<div class="cover empty">${icon('music')}</div>`}<div class="ib-txt"><b>${esc(title)}</b><span>${esc(what)} · de ${esc(it.emoji || '')} ${esc(it.from)}</span>${it.note ? `<em>« ${esc(it.note)} »</em>` : ''}</div>
       <button class="icon-btn" data-ib="open" data-k="${it.id}" data-tip="Écouter / voir">${icon('play')}</button><button class="btn small" data-ib="keep" data-k="${it.id}">${it.kind === 'playlist' ? 'Ajouter' : it.kind === 'artist' ? 'Suivre' : 'Garder'}</button><button class="icon-btn sm" data-ib="drop" data-k="${it.id}" data-tip="Retirer">${icon('close')}</button></div>`;
   }).join('')}</div></section>` : '';
-  v.innerHTML = `<div class="lib-tabs view-anim"><h1>Ta bibliothèque</h1><button class="btn" id="lib-new">${icon('plus')}Nouvelle playlist</button></div>${inboxHTML}
+  v.innerHTML = `<div class="lib-tabs view-anim"><h1>Ta bibliothèque</h1><button class="btn" id="lib-new">${icon('plus')}Nouvelle playlist</button><button class="btn" id="lib-tr">${icon('share')}Transférer</button></div>${inboxHTML}
     <section class="section"><div class="grid stagger">${cards.join('')}</div></section>
     ${!S.playlists.length ? `<div class="empty-state" style="padding-top:30px"><p>Crée ta première playlist, ou glisse un titre sur la barre de gauche ✨</p></div>` : ''}`;
-  $('#lib-new', v).onclick = () => newPlaylistModal();
+  $('#lib-new', v).onclick = () => newPlaylistModal(); $('#lib-tr', v).onclick = () => transferModal();
   $$('[data-ib]', v).forEach(b => b.onclick = () => { const it = S.inbox.find(x => x.id === b.dataset.k); if (!it) return; ({ open: inboxOpen, keep: inboxKeep, drop: inboxDrop })[b.dataset.ib](it); });
 }
 
@@ -1446,7 +1446,8 @@ function viewCollection(v, alive) {
     $('#col-more', v)?.addEventListener('click', e => openMenu(e, [
       { ic: 'gear', t: 'Renommer', fn: () => renamePlaylist(d.pl) },
       { ic: 'radio', t: 'Lancer une radio', fn: () => tracks[0] && startRadio(tracks[0]) },
-      { ic: 'users', t: 'Envoyer à…', fn: () => shareTo('playlist', { name: d.pl.name, tracks: d.pl.tracks.map(slim) }) },
+      { ic: 'share', t: 'Envoyer à un ami (autre PC ou téléphone)', fn: () => transferModal(d.pl.id) },
+      { ic: 'users', t: 'Envoyer à un profil…', fn: () => shareTo('playlist', { name: d.pl.name, tracks: d.pl.tracks.map(slim) }) },
       { ic: d.pl.offline ? 'downloaded' : 'download', t: d.pl.offline ? 'Ne plus garder hors ligne' : 'Toujours dispo hors ligne (téléphone)', fn: () => { d.pl.offline = !d.pl.offline; save('playlists'); toast(d.pl.offline ? 'Les nouveaux titres se téléchargeront tout seuls sur ton téléphone, en Wi-Fi' : 'Hors ligne automatique désactivé', d.pl.offline ? 'downloaded' : 'close'); syncOffline(true); rerender(); } },
       ...(!STANDALONE && !IS_LAN ? [{ ic: 'phone', t: 'Envoyer sur le téléphone (câble USB)', fn: () => usbSend(d.pl.tracks, d.pl.name) }] : []),
       { ic: 'trash', t: 'Supprimer la playlist', fn: () => deletePlaylist(d.pl) },
@@ -1856,7 +1857,8 @@ function openMenu(e, items) {
   m.classList.toggle('sheet', isMobile());
   if (isMobile()) { m.style.left = m.style.top = ''; requestAnimationFrame(() => m.classList.add('show')); return; }
   m.style.left = '0px'; m.style.top = '0px';
-  const r = m.getBoundingClientRect();
+  const r = { width: m.offsetWidth, height: m.offsetHeight };     // vraie taille : le menu fermé est affiché un peu réduit
+  m.scrollTop = 0;
   let x = e.clientX, y = e.clientY;
   if (x + r.width > innerWidth - 8) x = innerWidth - r.width - 8;
   if (y + r.height > innerHeight - 8) y = Math.max(8, innerHeight - r.height - 8);

@@ -262,6 +262,12 @@ def playlist(pid):
             "tracks": clean(track(d) for d in pl.get("tracks") or [])}
 
 
+def playlist_all(pid):
+    """Playlist entière (pour l'importer)."""
+    pl = _yt().get_playlist(pid, limit=None)
+    return {"name": pl.get("title") or "Playlist YouTube", "tracks": clean(track(d) for d in pl.get("tracks") or [])}
+
+
 @cached(1800)
 def radio(vid):
     wp = _yt().get_watch_playlist(videoId=vid, radio=True, limit=40)
