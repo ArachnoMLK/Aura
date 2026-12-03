@@ -49,6 +49,9 @@ public class MainActivity extends Activity {
             } catch (Exception e) { throw new RuntimeException(e); }
         }
 
+        // l'écran suit la rotation (mode paysage), sauf sur tablette ; le verrou de rotation d'Android est respecté
+        if (phone()) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER);
+
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(6, 6, 8));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -92,6 +95,26 @@ public class MainActivity extends Activity {
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+    }
+
+    private boolean phone() { return getResources().getConfiguration().smallestScreenWidthDp < 600; }
+    private android.view.OrientationEventListener upright;
+
+    /** on : force le paysage. off : repasse en portrait, puis rend la rotation libre une fois le téléphone redressé. */
+    private void landscape(boolean on) {
+        if (!phone()) return;
+        if (upright != null) { upright.disable(); upright = null; }
+        setRequestedOrientation(on ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        if (on) return;
+        upright = new android.view.OrientationEventListener(this) {
+            @Override public void onOrientationChanged(int deg) {
+                if (deg == ORIENTATION_UNKNOWN || (deg > 25 && deg < 335)) return;
+                disable();
+                if (upright == this) upright = null;
+                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER);
+            }
+        };
+        upright.enable();
     }
 
     private void outChanged() {
@@ -148,6 +171,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (web != null && isFinishing()) {
+            if (upright != null) upright.disable();
             web.destroy();
             web = null;
             stopService(new Intent(this, MediaService.class));
@@ -210,6 +234,18 @@ public class MainActivity extends Activity {
                     c.hide(android.view.WindowInsets.Type.systemBars());
                     c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 } else c.show(android.view.WindowInsets.Type.systemBars());
+            } });
+        }
+
+        @JavascriptInterface public void landscape(final boolean on) {
+            runOnUiThread(new Runnable() { public void run() { MainActivity.this.landscape(on); } });
+        }
+
+        /** Garde l'écran allumé (mode paysage, clip). */
+        @JavascriptInterface public void awake(final boolean on) {
+            runOnUiThread(new Runnable() { public void run() {
+                int f = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+                if (on) getWindow().addFlags(f); else getWindow().clearFlags(f);
             } });
         }
 

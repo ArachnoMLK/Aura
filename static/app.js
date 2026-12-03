@@ -453,7 +453,12 @@ function buildOrder(keepIdx) {
 }
 function playList(tracks, idx = 0, ctxName = '', ctxRoute = null) {
   if (!tracks.length) return;
-  if (viaRemote('play-list', { list: tracks.slice(0, 300).map(slim), idx, ctxName, ctxRoute })) return;
+  if (remoteDev() || GUEST) {                                     // 300 titres maximum envoyés : on garde ceux autour du titre choisi
+    let list = tracks, i = idx;
+    if (list.length > 300 && idx >= 0) { const a = clamp(idx - 20, 0, list.length - 300); list = list.slice(a, a + 300); i = idx - a; }
+    else if (list.length > 300) { if (M?.shuffle) { list = [...list]; for (let k = 0; k < 300; k++) { const j = k + Math.floor(Math.random() * (list.length - k)); [list[k], list[j]] = [list[j], list[k]]; } } list = list.slice(0, 300); }
+    if (viaRemote('play-list', { list: list.map(slim), idx: i, ctxName, ctxRoute })) return;
+  }
   pushBack(); P.cur = 'list';
   P.list = tracks.map(slim); P.ctxName = ctxName; P.ctxRoute = ctxRoute; P.sugg = []; P.smartN = 0;
   loadSmart();
@@ -2353,7 +2358,9 @@ let repT;
 function reportState() {
   if (remoteDev()) return;
   clearTimeout(repT);
+  const forced = FORCE_LOCAL;
   repT = setTimeout(() => {
+    if (!forced && remoteDev()) return;      // entre-temps on a appris que c'est un autre appareil qui joue : ne pas lui prendre la main
     const st = P.track ? {
       track: slim(P.track), paused: P.paused, t: E.a.src ? E.a.currentTime : (S._resumeAt || 0), duration: duration(), ctxName: P.ctxName,
       up: upcoming().slice(0, 30).map(slim), shuffle: S.settings.shuffle, repeat: S.settings.repeat, volume: S.settings.volume,
@@ -2710,8 +2717,9 @@ function devicesModal() {
   modal(`<h2 style="display:flex;align-items:center;gap:10px">${icon('devices')} Appareils</h2>
     <div id="dev-list" class="dev-list">${devicesHTML()}</div>
     <div class="set-row" style="padding:16px 4px 0"><div class="lab"><b>Contrôle partagé</b><small>Un seul appareil joue ; les boutons des autres le pilotent (pause, suivant…).</small></div><button class="switch ${S.settings.linked ? 'on' : ''}" id="dev-linked"></button></div>
-    <div class="row" style="justify-content:space-between">${!IS_LAN && !STANDALONE ? `<button class="btn" id="dev-pair">${icon('phone')}Connecter un téléphone</button>` : '<span></span>'}<button class="btn solid" data-close>Fermer</button></div>`, m => {
+    <div class="row" style="justify-content:space-between">${!IS_LAN && !STANDALONE ? `<button class="btn" id="dev-pair">${icon('phone')}Connecter un téléphone</button>` : isMobile() ? `<button class="btn" id="dev-deck">${icon('phone')}Mode paysage</button>` : '<span></span>'}<button class="btn solid" data-close>Fermer</button></div>`, m => {
     $('#dev-pair', m)?.addEventListener('click', pairModal);
+    $('#dev-deck', m)?.addEventListener('click', () => { closeModal(); deckOpen(); });
     $('#dev-linked', m).onclick = e => { S.settings.linked = !S.settings.linked; e.currentTarget.classList.toggle('on'); save('settings'); onDevices({ devices: [...devices], active: activeId }); };
     m.addEventListener('click', e => {
       const row = e.target.closest('[data-dev]'); if (!row) return;
@@ -3033,6 +3041,7 @@ window.auraBack = () => {
   if ($('#who')) return true;
   if ($('#modal-root .backdrop')) { closeModal(); return true; }
   if ($('#ctx-menu.show')) { closeMenu(); return true; }
+  if (deckBack()) return true;
   if (document.body.classList.contains('rp-open') && isMobile()) { toggleRP(); return true; }
   if ($('#np.open')) { closeNP(); return true; }
   if (hist.length) { back(); return true; }
@@ -3338,6 +3347,8 @@ function bindMobile() {
   swipe($('#np .np-head'), { down: closeNP });
   $('#rp-close').onclick = () => toggleRP();
   $('#np-devices').onclick = devicesModal;
+  $('#np-deck').onclick = deckOpen;
+  DK_LAND.addEventListener?.('change', deckTick); setInterval(deckTick, 250);
   $('#np-queue').onclick = () => toggleRP('queue');
   // débloque l'audio au premier contact
   document.addEventListener('pointerdown', () => { if (E.ctx?.state === 'suspended') E.ctx.resume(); }, { capture: true });

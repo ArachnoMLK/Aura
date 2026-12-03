@@ -17,6 +17,7 @@ Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, clip
 - **Transfert de playlists** : depuis un lien Spotify, Deezer ou YouTube, un fichier CSV / M3U ou une simple liste, et d'un Aura à un autre avec un code à copier-coller
 - **Jeux musicaux**, seul ou en Jam : blind test, voix d'écureuil, pochette floue, paroles à trou, le plus écouté, qui l'a ajouté, tournoi de sons
 - **Télés et enceintes** : celles du Wi-Fi compatibles DLNA apparaissent dans *Appareils*, rien à installer dessus (Aura doit tourner sur le PC)
+- **Mode paysage** : tourne ton téléphone à l'horizontale, il devient une télécommande à gros boutons pour le PC (ou l'appareil qui joue)
 - **Android** : appli autonome (fonctionne sans le PC), notification et contrôles casque, widget
 
 ## Installer sur le PC (Windows)
