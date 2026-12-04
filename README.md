@@ -3,6 +3,16 @@
 Un lecteur de musique personnel façon Spotify, pour **PC Windows**, **Android** et **iPhone**.
 Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, Jam entre amis, jeux et succès.
 
+[![Version](https://img.shields.io/github/v/release/ArachnoMLK/Aura?label=version&color=8b5cf6)](https://github.com/ArachnoMLK/Aura/releases/latest)
+[![Téléchargements Android](https://img.shields.io/github/downloads/ArachnoMLK/Aura/total?label=t%C3%A9l%C3%A9chargements%20Android&color=ec4899)](https://github.com/ArachnoMLK/Aura/releases)
+[![Étoiles](https://img.shields.io/github/stars/ArachnoMLK/Aura?label=%C3%A9toiles&color=eab308)](https://github.com/ArachnoMLK/Aura/stargazers)
+
+![Page d'accueil d'Aura](captures/accueil.jpg)
+
+| Jeux musicaux | Succès |
+| --- | --- |
+| ![Blind test](captures/jeu.jpg) | ![Page des succès](captures/succes.jpg) |
+
 > Projet personnel et non commercial. La musique vient de sources publiques (YouTube / YouTube Music) via `yt-dlp` et `ytmusicapi` : respecte les droits des artistes et les conditions des services.
 
 ## Fonctionnalités
