@@ -42,7 +42,7 @@ os.makedirs(DATA, exist_ok=True)
 CFG_PATH = os.path.join(DATA, "config.json")
 LIB_PATH = os.path.join(DATA, "library.json")
 DLMAP_PATH = os.path.join(DATA, "downloads.json")
-SYNC_KEYS = {"liked", "playlists", "downloads", "recents", "plays", "searches", "follows", "albums", "inbox", "podcasts", "epPos", "hist", "offline"}
+SYNC_KEYS = {"liked", "playlists", "downloads", "recents", "plays", "searches", "follows", "albums", "inbox", "podcasts", "epPos", "hist", "offline", "stats"}
 _io_lock = threading.Lock()
 _maj_lock = threading.Lock()
 
@@ -105,7 +105,7 @@ ACTIVE = {}              # profil -> appareil qui a la main sur la lecture (faç
 
 
 def is_local():
-    return request.remote_addr in ("127.0.0.1", "::1")
+    return request.remote_addr in ("127.0.0.1", "::1") and "jk" not in request.args      # jk : invité d'une Jam, même depuis ce PC
 
 
 def lan_ip():
@@ -196,19 +196,35 @@ def broadcast_devices():
 
 
 JAM = {"code": None, "host": None, "guests": {}, "control": True, "started": 0, "profile": None,
-       "chat": [], "votes": {}, "tracks": {}, "played": [], **jamplus.fresh()}
-GUEST_API = ("/api/music/", "/api/search", "/api/img", "/api/stream/", "/api/video/", "/api/lyrics", "/api/prepare/",
+       "chat": [], "votes": {}, "tracks": {}, "played": [], "pwd": "", "card": None, **jamplus.fresh()}
+GUEST_API = ("/api/music/", "/api/search", "/api/img", "/api/stream/", "/api/lyrics", "/api/prepare/",
              "/api/radio/", "/api/events", "/api/jam", "/api/whoami")
 
 
 def is_paired():
+    if "jk" in request.args:
+        return False
     tok = request.cookies.get("aura_token") or request.headers.get("X-Aura-Token") or ""
     return secrets.compare_digest(tok, CFG["token"])
 
 
 def is_guest():
-    c = request.cookies.get("aura_jam", "")
-    return bool(JAM["code"]) and secrets.compare_digest(c, JAM["code"])
+    c = request.args.get("jk") or request.cookies.get("aura_jam", "")
+    return bool(JAM["code"]) and same(c, JAM["code"])
+
+
+def same(a, b):
+    return secrets.compare_digest(str(a).encode(), str(b).encode())
+
+
+def clean_card(c):
+    """Carte de joueur (niveau, victoires…) envoyée par un participant : on ne garde que le prévu."""
+    if not isinstance(c, dict):
+        return None
+    n = lambda k: min(10 ** 8, max(0, int(c[k]))) if isinstance(c.get(k), (int, float)) else 0
+    t = lambda k, m: re.sub(r"[<>\"&]", "", str(c.get(k) or ""))[:m]
+    return {"lvl": n("lvl"), "xp": n("xp"), "wins": n("wins"), "games": n("games"), "ach": n("ach"), "sec": n("sec"),
+            "title": t("title", 30), "frame": re.sub(r"[^a-z]", "", t("frame", 12)), "pid": re.sub(r"[^\w-]", "", t("pid", 40))}
 
 
 def jam_info():
@@ -219,6 +235,7 @@ def jam_info():
     hname, hemoji = jam_host_label()
     return {"code": JAM["code"], "host": hid, "hostName": hname, "hostEmoji": hemoji, "hostDevice": host.get("name", ""),
             "hostOnline": hid in clients, "state": host.get("state"), "control": JAM["control"],
+            "profile": JAM["profile"], "lock": bool(JAM["pwd"]), "hostCard": JAM["card"],
             "guests": [{"id": k, **v} for k, v in JAM["guests"].items()], "url": f"http://{lan_ip()}:{PORT}/jam/{JAM['code']}",
             "votes": JAM["votes"], "tracks": JAM["tracks"], "played": JAM["played"][-12:], "board": jam_board(), **jamplus.public()}
 
@@ -284,6 +301,8 @@ LOCKED_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content=
 @app.before_request
 def guard():
     """Le PC (localhost) a tous les droits ; les autres appareils doivent être appairés."""
+    if request.method == "OPTIONS" or request.path == "/api/jam/enter":
+        return
     if is_local() or tv.allowed(request.path) or request.path.startswith("/pair/") or request.path.startswith("/jam/") or request.path.startswith("/api/pair/request") or request.path in ("/static/manifest.webmanifest",) or request.path.startswith("/static/icons/"):
         return
     if is_paired():
@@ -293,6 +312,21 @@ def guard():
     if request.path.startswith("/api/"):
         abort(401)
     return Response(LOCKED_PAGE, status=401, mimetype="text/html")
+
+
+LAN_ORIGIN = re.compile(r"^http://(localhost|127\.0\.0\.1|10\.[\d.]+|192\.168\.[\d.]+|172\.(1[6-9]|2\d|3[01])\.[\d.]+|100\.[\d.]+)(:\d+)?$")
+
+
+@app.after_request
+def jam_cors(r):
+    """Une autre appli Aura du réseau peut parler à la Jam d'ici (seulement la Jam, et seulement en invité)."""
+    o = request.headers.get("Origin", "")
+    if LAN_ORIGIN.match(o) and (request.path == "/api/jam/enter" or "jk" in request.args and request.path.startswith(("/api/jam", "/api/events"))):
+        r.headers["Access-Control-Allow-Origin"] = o
+        r.headers["Access-Control-Allow-Headers"] = "Content-Type"
+        r.headers["Access-Control-Allow-Private-Network"] = "true"
+        r.headers["Vary"] = "Origin"
+    return r
 
 
 @app.route("/pair/<tok>")
@@ -651,6 +685,9 @@ def api_events():
     broadcast_devices()
     if JAM["code"]:
         q.put({"type": "jam", "jam": jam_info()})
+    if is_local() and time.time() - JOINLINK["t"] < 90:      # lien de Jam ouvert dans le navigateur avant le lancement d'Aura
+        q.put({"type": "jam-link", "url": JOINLINK["url"]})
+        JOINLINK["t"] = 0
 
     def gen():
         try:
@@ -872,13 +909,109 @@ def _qr(url):
         return None
 
 
+JOINLINK = {"url": "", "t": 0}
+OPEN_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Jam · Aura</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#060608;color:#f5f5f7;font-family:system-ui;text-align:center;padding:24px;box-sizing:border-box}
+i{display:block;width:90px;height:90px;margin:0 auto 24px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#8b5cf6 45%,#ec4899);box-shadow:0 0 60px #8b5cf6}
+h1{font-weight:800;letter-spacing:-.03em;margin:0 0 8px}p{opacity:.7;margin:0 0 26px;line-height:1.5}
+a{display:block;max-width:320px;margin:0 auto 12px;padding:16px 22px;border-radius:99px;font-weight:700;text-decoration:none;color:#fff;background:rgba(255,255,255,.1)}a.p{background:#fff;color:#000}</style>
+<div><i></i><h1>Jam de @@NAME@@</h1><p>Rejoins avec ton compte dans l'appli Aura,<br>ou directement ici.</p>
+<a class=p href="@@APP@@">Ouvrir dans Aura</a><a href="@@WEB@@">Continuer dans le navigateur</a></div>
+<script>setTimeout(function(){location.href=document.querySelector('a.p').href},400);
+if(!/Android/.test(navigator.userAgent)){var t=setTimeout(function(){if(document.hasFocus())location.replace("@@WEB@@")},6000);addEventListener('blur',function(){clearTimeout(t)});addEventListener('click',function(){clearTimeout(t)})}</script>"""
+
+
 @app.route("/jam/<code>")
 def jam_join_page(code):
-    if not JAM["code"] or not secrets.compare_digest(code.upper(), JAM["code"]):
+    if not JAM["code"] or not same(code.upper(), JAM["code"]):
         return Response(LOCKED_PAGE.replace("Appareil non connecté", "Cette Jam est terminée"), status=404, mimetype="text/html")
+    ua = request.headers.get("User-Agent", "")
+    if request.args.get("web") != "1" and ("Android" in ua or "Windows" in ua):      # appli installée : elle s'ouvre, sinon le navigateur prend le relais
+        host = f"{lan_ip()}:{PORT}"
+        web = f"http://{host}/jam/{JAM['code']}?web=1"
+        path = f"jam/{host}/{JAM['code']}"
+        to = f"intent://{path}#Intent;scheme=aura;package=com.aura.app;S.browser_fallback_url={urllib.parse.quote(web, safe='')};end" if "Android" in ua else f"aura://{path}"
+        name = re.sub(r"[<>&\"]", "", jam_host_label()[0])
+        return Response(OPEN_PAGE.replace("@@NAME@@", name).replace("@@APP@@", to).replace("@@WEB@@", web), mimetype="text/html")
     r = redirect("/?jam=1")
     r.set_cookie("aura_jam", JAM["code"], max_age=12 * 3600, httponly=True, samesite="Lax")
     return r
+
+
+JAM_LINK = re.compile(r"^http://[\d.]{7,15}:\d{2,5}/jam/[A-Z0-9]{6}$")
+
+
+@app.route("/api/jam/open", methods=["POST"])
+def api_jam_open():
+    """Lien aura:// cliqué sur ce PC : la fenêtre Aura ouverte propose de rejoindre."""
+    u = str((request.get_json(silent=True) or {}).get("url") or "")
+    if not is_local() or not JAM_LINK.match(u):
+        abort(403)
+    with clients_lock:
+        there = any(v.get("local") for v in clients.values())
+    if there:
+        push({"type": "jam-link", "url": u}, local_only=True)
+    else:
+        JOINLINK.update(url=u, t=time.time())
+    return jsonify(ok=True)
+
+
+TRIES = {}
+
+
+@app.route("/api/jam/enter", methods=["POST"])
+def api_jam_enter():
+    """Une autre appli Aura veut rejoindre : Jam publique, mot de passe, ou code (lien / QR)."""
+    if not JAM["code"]:
+        abort(404)
+    j, ip, now = request.get_json(silent=True) or {}, request.remote_addr, time.time()
+    if len(TRIES) > 500:
+        TRIES.clear()
+    bad = TRIES[ip] = [t for t in TRIES.get(ip, []) if now - t < 60]
+    if len(bad) >= 6:
+        return jsonify(error="wait"), 429
+    code, pwd = str(j.get("code") or "").upper(), str(j.get("pwd") or "")
+    if same(code, JAM["code"]) if code else not JAM["pwd"] or same(pwd, JAM["pwd"]):
+        return jsonify(key=JAM["code"], name=jam_host_label()[0])
+    if code or pwd:
+        bad.append(now)
+    return jsonify(error="code" if code else "pwd"), 403
+
+
+def near_info():
+    """Ce que les autres Aura du réseau voient de la Jam d'ici."""
+    return {"name": jam_host_label()[0], "n": len(JAM["guests"]) + 1, "lock": bool(JAM["pwd"])} if JAM["code"] else None
+
+
+@app.route("/api/jam/near")
+def api_jam_near():
+    """Jams ouvertes sur le réseau."""
+    if not (is_local() or is_paired()):
+        abort(403)
+    out, sk = {}, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if JAM["code"]:
+        out[lan_ip(), str(PORT)] = {"host": lan_ip(), "port": str(PORT), "jam": near_info()}
+    try:
+        sk.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sk.settimeout(.3)
+        ip = lan_ip()
+        for t in {"255.255.255.255", ip.rsplit(".", 1)[0] + ".255"}:
+            try:
+                sk.sendto(b"AURA?", (t, 5174))
+            except OSError:
+                pass
+        end = time.time() + 1.4
+        while time.time() < end:
+            try:
+                data, addr = sk.recvfrom(1024)
+                r = json.loads(data)
+            except (socket.timeout, ValueError, OSError):
+                continue
+            if isinstance(r, dict) and isinstance(r.get("jam"), dict):
+                out.setdefault((addr[0], str(r.get("port"))), {"host": addr[0], "port": str(r.get("port")), "jam": r["jam"]})
+    finally:
+        sk.close()
+    return jsonify(list(out.values()))
 
 
 @app.route("/jam/leave")
@@ -904,10 +1037,13 @@ def api_jam_start():
     if not (is_local() or is_paired()):
         abort(403)
     j = request.get_json(silent=True) or {}
+    if JAM["code"] and JAM["profile"] and JAM["profile"] != (clients.get(j.get("device"), {}).get("profile") or current_profile()):
+        return jsonify(error="busy", name=jam_host_label()[0]), 409        # un autre profil de ce PC a déjà sa Jam
     if not JAM["code"]:
         alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
         JAM.update(code="".join(secrets.choice(alphabet) for _ in range(6)), guests={}, started=time.time(), control=True,
-                   chat=[], votes={}, tracks={}, played=[], **jamplus.fresh())
+                   chat=[], votes={}, tracks={}, played=[], pwd=str(j.get("pwd") or "").strip()[:30], **jamplus.fresh())
+    JAM["card"] = clean_card(j.get("card"))
     JAM["host"] = j.get("device")
     JAM["profile"] = clients.get(j.get("device"), {}).get("profile") or current_profile()
     broadcast_jam()
@@ -920,7 +1056,7 @@ def api_jam_stop():
         abort(403)
     if JAM["code"]:
         push({"type": "jam-recap", "recap": jamplus.recap()})
-    JAM.update(code=None, host=None, guests={}, chat=[], votes={}, tracks={}, played=[], **jamplus.fresh())
+    JAM.update(code=None, host=None, profile=None, pwd="", card=None, guests={}, chat=[], votes={}, tracks={}, played=[], **jamplus.fresh())
     push({"type": "jam", "jam": None})
     return jsonify(ok=True)
 
@@ -931,7 +1067,11 @@ def api_jam_settings():
         abort(403)
     j = request.get_json(silent=True) or {}
     on = bool(j.get("control"))
-    if "sort" in j:                                    # file triée par les votes
+    if "pwd" in j:                                     # Jam privée (mot de passe) ou publique
+        JAM["pwd"] = str(j["pwd"] or "").strip()[:30]
+    elif "card" in j:
+        JAM["card"] = clean_card(j["card"])
+    elif "sort" in j:                                  # file triée par les votes
         JAM["sort"] = bool(j["sort"])
     elif "limit" in j:                                 # sons en attente par personne (0 = illimité)
         JAM["limit"] = min(10, max(0, int(j["limit"] or 0)))
@@ -968,7 +1108,7 @@ def api_jam_join():
     if gid:
         old = JAM["guests"].get(gid, {})
         JAM["guests"][gid] = {"name": str(j.get("name") or "").strip()[:24] or "Un ami", "emoji": str(j.get("emoji") or "🎧")[:4],
-                              "control": old.get("control", JAM["control"])}
+                              "control": old.get("control", JAM["control"]), "card": clean_card(j.get("card"))}
         JAM["names"][gid] = JAM["guests"][gid]["name"]
         push({"type": "jam-event", "kind": "join", "by": JAM["guests"][gid]})
         broadcast_jam()
@@ -1285,12 +1425,6 @@ def api_translate():
         abort(502)
 
 
-@app.route("/api/music/clip")
-def api_music_clip():
-    a, t = request.args.get("artist", ""), request.args.get("title", "")
-    return _music(lambda x, y: {"id": music.clip_for(x, y)}, a, t)
-
-
 @app.route("/api/radio/<vid>")
 def api_radio(vid):
     """Mix YouTube (RD) = morceaux similaires -> autoplay façon radio."""
@@ -1333,22 +1467,6 @@ def api_stream(vid):
             _info_cache.pop(vid, None)
             info = get_info(vid)
             return proxy(info["audio_url"], info["audio_headers"], "audio/mp4")
-        raise
-
-
-@app.route("/api/video/<vid>")
-def api_video(vid):
-    check_id(vid)
-    info = get_info(vid)
-    if not info.get("video_url"):
-        abort(404)
-    try:
-        return proxy(info["video_url"], info["video_headers"], "video/mp4")
-    except urllib.error.HTTPError as ex:
-        if ex.code == 403:
-            _info_cache.pop(vid, None)
-            info = get_info(vid)
-            return proxy(info["video_url"], info["video_headers"], "video/mp4")
         raise
 
 
@@ -1519,13 +1637,29 @@ def discovery_responder():
         try:
             data, addr = sk.recvfrom(256)
             if data.startswith(b"AURA?"):
-                sk.sendto(json.dumps({"aura": 1, "name": socket.gethostname(), "port": PORT}).encode(), addr)
+                sk.sendto(json.dumps({"aura": 1, "name": socket.gethostname(), "port": PORT, **({"jam": near_info()} if JAM["code"] else {})}).encode(), addr)
         except Exception:
             time.sleep(1)
 
 
+def register_links():
+    """Windows : les liens aura:// (invitation à une Jam) ouvrent l'appli."""
+    if os.name != "nt":
+        return
+    try:
+        import winreg
+        py = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        cmd = f'"{py if os.path.isfile(py) else sys.executable}" "{os.path.join(ROOT, "outils", "lien.py")}" "%1"'
+        for path, name, val in ((r"Software\Classes\aura", "", "URL:Aura"), (r"Software\Classes\aura", "URL Protocol", ""), (r"Software\Classes\aura\shell\open\command", "", cmd)):
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as k:
+                winreg.SetValueEx(k, name, 0, winreg.REG_SZ, val)
+    except Exception as ex:
+        print("liens aura:// indisponibles :", ex)
+
+
 if __name__ == "__main__":
     if os.environ.get("AURA_LOCAL_ONLY") != "1":
+        register_links()
         threading.Thread(target=discovery_responder, daemon=True).start()
         threading.Thread(target=tv.watch, daemon=True).start()
     port = PORT

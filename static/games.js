@@ -31,11 +31,11 @@ function themeHTML() {
   return `<div class="gthemes">${Object.entries(THEMES).filter(([k]) => k !== 'jam' || JAMS).map(([k, l]) => `<button class="chip ${k === cur ? 'on' : ''}" data-gtheme="${k}">${l}</button>`).join('')}</div>`;
 }
 function gamesModal() {
-  if (GUEST) return jamModal();
-  modal(`<h2>🎮 Jeux</h2><p class="jam-hint" style="text-align:left">${JAMS?.guests.length ? `${JAMS.guests.length + 1} joueurs : tes amis répondent sur leur téléphone.` : 'Joue seul, ou lance une Jam pour jouer avec tes amis.'}</p>${themeHTML()}<div class="gcards">${gameCards()}</div><div class="row"><button class="btn ghost" data-close>Fermer</button></div>`);
+  if (jamGuest()) return jamModal();
+  modal(`<h2>🎮 Jeux</h2><p class="jam-hint" style="text-align:left">${JAMS?.guests.length ? `${JAMS.guests.length + 1} joueurs : tes amis répondent sur leur téléphone.` : 'Joue seul, ou avec tes amis dans une Jam.'}</p>${JAMS ? '' : `<button class="btn jam-wide-btn" data-jjoin>${icon('users')}Rejoindre une Jam</button>`}${themeHTML()}<div class="gcards">${gameCards()}</div><div class="row"><button class="btn ghost" data-close>Fermer</button></div>`);
 }
 function jamGamesHTML() {
-  if (GUEST) return GX.state && GX.state.phase !== 'end' ? '<button class="btn solid jam-wide-btn" data-gresume>🎮 Rejoindre la partie en cours</button>' : '<p class="jam-hint">L\'hôte lance les jeux. Ils s\'ouvriront tout seuls sur ton écran.</p>';
+  if (jamGuest()) return GX.state && GX.state.phase !== 'end' ? '<button class="btn solid jam-wide-btn" data-gresume>🎮 Rejoindre la partie en cours</button>' : '<p class="jam-hint">L\'hôte lance les jeux. Ils s\'ouvriront tout seuls sur ton écran.</p>';
   return themeHTML() + `<div class="gcards">${gameCards()}</div>`;
 }
 document.addEventListener('click', e => {
@@ -139,7 +139,7 @@ async function gameRounds(g) {
 /* ---------- déroulement d'une partie ---------- */
 async function startGame(id) {
   const g = GAMES.find(x => x.id === id); if (!g || GX.run) return;
-  const G = GX.run = { g, audio: !!g.audio, jam: !!JAMS && !GUEST, players: {}, ans: {}, i: -1, dead: false, el: new Audio(), wasPlaying: !P.paused && !!P.track };
+  const G = GX.run = { g, audio: !!g.audio, jam: !!JAMS && !jamGuest(), players: {}, ans: {}, i: -1, dead: false, el: new Audio(), wasPlaying: !P.paused && !!P.track, uid: uid() + uid() };
   E.ensure();
   G.players[DEV.id] = { name: USER, emoji: G.jam ? JAMS.hostEmoji || '👑' : '🎧', score: 0, streak: 0 };
   if (G.jam) JAMS.guests.forEach(x => G.players[x.id] = { name: x.name, emoji: x.emoji, score: 0, streak: 0 });
@@ -235,9 +235,10 @@ function finishGame(G) {
 function show(st) {
   const G = GX.run; if (!G) return;
   const scores = G.g.vote ? [] : Object.entries(G.players).map(([id, p]) => ({ id, name: p.name, emoji: p.emoji, score: p.score, gain: p.gain || 0 })).sort((a, b) => b.score - a.score);
-  GX.state = { kind: G.g.id, title: G.g.name, e: G.g.e, vote: !!G.g.vote, solo: !G.jam || !JAMS?.guests.length, answered: Object.keys(G.ans), scores, ...st };
+  GX.state = { uid: G.uid, kind: G.g.id, title: G.g.name, e: G.g.e, vote: !!G.g.vote, solo: !G.jam || !JAMS?.guests.length, answered: Object.keys(G.ans), scores, ...st };
   GX.gotAt = performance.now();
   gSend(GX.state);
+  awardsGame(GX.state);
   renderGame();
 }
 function gSend(game) { if (GX.run?.jam && JAMS) fetch('/api/jam/game', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device: DEV.id, game }) }).catch(() => { }); }
@@ -259,13 +260,14 @@ function gameVote(id, n, i, who) {
 }
 /* ---------- côté invités ---------- */
 function onJamGame(m) {
-  if (GX.run || !GUEST) return;
+  if (GX.run || !jamGuest()) return;
   GX.state = m.game;
   if (!m.game) { $('#game')?.remove(); GX.hidden = false; GX.pick = null; return; }
   if (m.game.phase === 'load') GX.hidden = false;                                      // nouvelle partie : elle s'ouvre chez tout le monde
   if (m.game.phase === 'q' && m.game.n !== GX.guestN) { GX.guestN = m.game.n; GX.pick = null; }
   if (m.game.phase === 'load' || m.game.phase === 'end') GX.guestN = -1;
   GX.gotAt = performance.now();
+  awardsGame(m.game);
   renderGame();
 }
 function gameQuit() {
@@ -287,7 +289,7 @@ function gameClose() {
 const gWaitText = () => { const s = GX.state; return s.solo || !GX.run ? '' : `${s.answered.length} réponse${s.answered.length > 1 ? 's' : ''}`; };
 function markPick() { $$('#game [data-opt]').forEach((b, i) => { b.classList.toggle('on', i === GX.pick); b.classList.toggle('off', GX.pick != null && i !== GX.pick); }); }
 function scoreHTML(s, big) {
-  return s.scores.slice(0, big ? 10 : 6).map((p, i) => `<div class="gs ${p.id === DEV.id ? 'me' : ''}"><span class="rk">${big ? ['🥇', '🥈', '🥉'][i] || i + 1 : i + 1}</span><span>${esc(p.emoji)}</span><b>${esc(p.name)}</b>${p.gain && !big ? `<em>+${p.gain}</em>` : ''}<strong>${p.score}</strong></div>`).join('');
+  return s.scores.slice(0, big ? 10 : 6).map((p, i) => `<div class="gs ${p.id === JID() ? 'me' : ''}"><span class="rk">${big ? ['🥇', '🥈', '🥉'][i] || i + 1 : i + 1}</span><span>${esc(p.emoji)}</span><b>${esc(p.name)}</b>${p.gain && !big ? `<em>+${p.gain}</em>` : ''}<strong>${p.score}</strong></div>`).join('');
 }
 function renderGame() {
   const s = GX.state; if (!s || GX.hidden) return;
@@ -298,11 +300,11 @@ function renderGame() {
   let h = '';
   if (s.phase === 'load') h = `<div class="gmid"><div class="gload">${s.e}</div><p>Préparation de la partie…</p></div>`;
   else if (s.phase === 'end') {
-    const me = s.scores.find(p => p.id === DEV.id), w = s.scores[0];
+    const me = s.scores.find(p => p.id === JID()), w = s.scores[0];
     h = `<div class="gmid gend">${s.champion ? `<div class="gimg">${coverHTML(s.champion)}</div><h1>🏆 ${esc(s.champion.title)}</h1><p>${esc(s.champion.artist)}${s.champion.next ? ' · passe juste après !' : ''}</p>`
       : s.solo ? `<div class="gload">${me?.score >= 5000 ? '🤩' : me?.score >= 2500 ? '😎' : '🙂'}</div><h1>${me?.score || 0} points</h1><p>${s.record ? 'Nouveau record ! 🎉' : `Record : ${store.get('gameBest', {})[s.kind] || 0}`}</p>`
         : `<h1>${w?.score ? `${esc(w.emoji)} ${esc(w.name)} gagne !` : 'Partie terminée'}</h1><div class="gscores">${scoreHTML(s, true)}</div>`}
-      <div class="row">${GX.run ? `${s.champion && !s.champion.next ? `<button class="btn" data-playwin>${icon('play')}Écouter</button>` : ''}<button class="btn" data-again>Rejouer</button><button class="btn solid" data-done>Terminer</button>` : '<button class="btn solid gx">Fermer</button>'}</div></div>`;
+      ${GX.award || ''}<div class="row">${GX.run ? `${s.champion && !s.champion.next ? `<button class="btn" data-playwin>${icon('play')}Écouter</button>` : ''}<button class="btn" data-again>Rejouer</button><button class="btn solid" data-done>Terminer</button>` : '<button class="btn solid gx">Fermer</button>'}</div></div>`;
   } else {
     const r = s.phase === 'r', ok = r && !s.vote && GX.pick === s.reveal;
     h = `${s.phase === 'q' ? `<div class="gtime"><i style="animation-duration:${s.secs}s;animation-delay:-${(s.secs - left).toFixed(2)}s"></i></div>` : ''}

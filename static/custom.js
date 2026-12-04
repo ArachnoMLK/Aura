@@ -1,0 +1,99 @@
+/* =====================================================================
+   AURA — personnalisation : couleurs, fond, formes, visualiseur, accueil.
+   Réglages propres à cet appareil (S.settings). (Chargé avant app.js.)
+   ===================================================================== */
+'use strict';
+const CU_COLORS = [['#8b5cf6', 'Violet'], ['#ec4899', 'Rose'], ['#ef4444', 'Rouge'], ['#f97316', 'Orange'], ['#eab308', 'Jaune'], ['#22c55e', 'Vert'], ['#14b8a6', 'Turquoise'], ['#3b82f6', 'Bleu'], ['#e4e4e7', 'Argent']];
+const CU = {                                               // clé : [titre, aide, [valeur, nom, niveau requis]…]
+  bg: ['Fond', 'L\'ambiance derrière toute l\'appli.', [['', 'Lumières'], ['soft', 'Dégradé'], ['stars', 'Étoiles'], ['black', 'Noir total']]],
+  vizStyle: ['Visualiseur plein écran', 'L\'animation qui suit la musique.', [['', 'Barres'], ['wave', 'Vague'], ['dots', 'Points'], ['mirror', 'Miroir', 3], ['sun', 'Soleil', 6]]],
+  coverShape: ['Pochette plein écran', 'Le vinyle tourne pendant la lecture.', [['', 'Arrondie'], ['square', 'Carrée'], ['vinyl', 'Vinyle']]],
+  corners: ['Coins', 'Forme des pochettes et des cartes.', [['', 'Doux'], ['sharp', 'Droits'], ['round', 'Très ronds']]],
+  font: ['Police', 'Écriture de toute l\'appli.', [['', 'Aura'], ['system', 'Système'], ['serif', 'Élégante'], ['mono', 'Machine']]],
+  size: ['Taille du contenu', 'Agrandit ou réduit les pages.', [['s', 'Petite'], ['', 'Normale'], ['l', 'Grande'], ['xl', 'Très grande']]],
+  lyr: ['Taille des paroles', 'En plein écran.', [['s', 'Petite'], ['', 'Normale'], ['l', 'Grande']]],
+};
+const HOME_SECS = ['Tes mix du jour', 'Nouveautés de tes artistes', 'Écoutés récemment', 'Inspiré de', 'Reprendre l\'écoute', 'Tes podcasts', 'Tes artistes', 'Tes mixes', 'Tendances du moment', 'Ton top', 'Nouveautés rap FR'];
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+
+/** Couleur choisie par l'utilisateur à la place de celle de la pochette. */
+function themeColors() {
+  const t = S.settings.theme; if (!/^#[0-9a-f]{6}$/i.test(t || '')) return null;
+  const [h, s0, l0] = rgb2hsl(...hexRgb(t)), s = s0 < .12 ? s0 : clamp(s0, .5, .95), l = clamp(l0, .55, .86), h2 = (h + .11) % 1;
+  return { accent: hsl(h, s, l), accent2: hsl(h2, s, clamp(l - .04, .5, .8)), deep: hsl(h, s * .55, .13), rgb: hsl2rgb(h, s, l), rgb2: hsl2rgb(h2, s, clamp(l - .04, .5, .8)) };
+}
+function applyCustom() {
+  for (const k in CU) document.body.dataset[k] = S.settings[k] || '';
+}
+function customHTML() {
+  const st = S.settings, lv = GUEST ? 1 : myLvl(), hid = st.homeHide || [], th = /^#/.test(st.theme || '') ? st.theme : '';
+  return `<div class="set-group"><h2>Personnalisation</h2>
+    <div class="set-row"><div class="lab"><b>Couleur</b><small>Auto : elle suit la pochette du titre en cours.</small></div><div class="color-pick cu-col"><button data-th="" class="cu-auto ${th ? '' : 'on'}" aria-label="Automatique"></button>${CU_COLORS.map(([c, n]) => `<button data-th="${c}" style="--pc:${c}" class="${th === c ? 'on' : ''}" aria-label="${n}"></button>`).join('')}<label class="cu-own ${th && !CU_COLORS.some(c => c[0] === th) ? 'on' : ''}" style="--pc:${th || '#fff'}">+<input type="color" value="${th || '#8b5cf6'}" aria-label="Ma couleur"></label></div></div>
+    ${Object.entries(CU).map(([k, [t, d, o]]) => `<div class="set-row"><div class="lab"><b>${t}</b><small>${d}</small></div><div class="seg">${o.map(([v, n, need]) => `<button data-cu="${k}" data-v="${v}" class="${(st[k] || '') === v ? 'on' : ''}" ${need > lv ? `data-need="${need}"` : ''}>${need > lv ? '🔒 ' : ''}${n}</button>`).join('')}</div></div>`).join('')}
+    <div class="set-row cu-home"><div class="lab"><b>Rubriques de l'accueil</b><small>Touche une rubrique pour la masquer ou la remettre.</small></div><div class="aw-ti">${HOME_SECS.map((n, i) => `<button class="chip ${hid.includes(n) ? '' : 'on'}" data-hs="${i}">${n === 'Inspiré de' ? 'Inspiré de ton dernier titre' : n}</button>`).join('')}</div></div>
+  </div>`;
+}
+function bindCustom(v) {
+  const st = S.settings;
+  const theme = c => {
+    st.theme = c; save('settings');
+    const t = themeColors();
+    if (t) applyColors(t); else if (P.track) getColors(P.track).then(applyColors); else applyColors({ accent: '#8b5cf6', accent2: '#ec4899', deep: '#1e1236', rgb: [139, 92, 246], rgb2: [236, 72, 153] });
+  };
+  $$('[data-th]', v).forEach(b => b.onclick = () => { theme(b.dataset.th); rerender(); });
+  const own = $('.cu-own input', v); if (own) { own.oninput = () => theme(own.value); own.onchange = () => rerender(); }
+  $$('[data-cu]', v).forEach(b => b.onclick = () => {
+    if (b.dataset.need) return toast(`À débloquer au niveau ${b.dataset.need} (page Succès)`, 'trophy');
+    st[b.dataset.cu] = b.dataset.v; save('settings'); applyCustom();
+    $$(`[data-cu="${b.dataset.cu}"]`, v).forEach(x => x.classList.toggle('on', x === b));
+  });
+  $$('[data-hs]', v).forEach(b => b.onclick = () => {
+    const n = HOME_SECS[b.dataset.hs], h = st.homeHide || [];
+    st.homeHide = h.includes(n) ? h.filter(x => x !== n) : [...h, n]; save('settings'); b.classList.toggle('on', !st.homeHide.includes(n));
+  });
+}
+function homeFilter(v) {
+  const h = S.settings.homeHide; if (!h?.length) return;
+  $$('.section', v).forEach(s => { const t = $('h2', s)?.textContent.trim() || ''; if (h.some(n => t.startsWith(n))) s.hidden = true; });
+}
+
+/* ---------- visualiseurs plein écran ---------- */
+const vizVal = (f, i, n) => f[Math.floor(Math.pow(i / n, 1.5) * 300) + 2] / 255;
+const vizCol = (i, a) => `rgba(${palette[i].join(',')},${a})`;
+const VIZ = {
+  wave(x, w, h, d, f) {
+    for (const [c, k, a] of [['rgb2', .75, .28], ['rgb', 1, .45]]) {
+      x.beginPath(); x.moveTo(0, h);
+      const n = 28; let py = h, px = 0;
+      for (let i = 0; i <= n; i++) {
+        const m = Math.abs(i - n / 2) / (n / 2), X = i / n * w, Y = h - Math.pow(vizVal(f, m * n * .8, n), 1.8) * h * k;
+        if (i) x.quadraticCurveTo(px, py, (px + X) / 2, (py + Y) / 2); else x.lineTo(X, Y);
+        px = X; py = Y;
+      }
+      x.lineTo(w, py); x.lineTo(w, h); x.fillStyle = vizCol(c, a); x.fill();
+    }
+  },
+  dots(x, w, h, d, f) {
+    const n = Math.round(w / (14 * d)), s = w / n, r = s * .24;
+    for (let i = 0; i < n; i++) {
+      const m = Math.abs(i - n / 2) / (n / 2), k = Math.round(Math.pow(vizVal(f, m * n * .9, n), 2) * h / s);
+      for (let j = 0; j < k; j++) { x.fillStyle = vizCol(j > k * .6 ? 'rgb2' : 'rgb', .75 - j / k * .4); x.beginPath(); x.arc((i + .5) * s, h - (j + .5) * s, r, 0, 7); x.fill(); }
+    }
+  },
+  mirror(x, w, h, d, f) {
+    const n = 64, b = w / n;
+    for (let i = 0; i < n; i++) {
+      const m = Math.abs(i - n / 2) / (n / 2), v = Math.pow(vizVal(f, m * n * .9, n), 2) * h * .48;
+      x.fillStyle = vizCol('rgb', .6); x.fillRect(i * b + b * .25, h / 2 - v, b * .5, v);
+      x.fillStyle = vizCol('rgb2', .35); x.fillRect(i * b + b * .25, h / 2, b * .5, v);
+    }
+  },
+  sun(x, w, h, d, f) {
+    const n = 72, r0 = h * .28;
+    x.lineWidth = 3 * d; x.lineCap = 'round';
+    for (let i = 0; i <= n; i++) {
+      const a = Math.PI * (1 + i / n), m = Math.abs(i - n / 2) / (n / 2), v = Math.pow(vizVal(f, m * n * .8, n), 1.8) * h * .7, c = Math.cos(a), s = Math.sin(a);
+      x.strokeStyle = vizCol(i % 2 ? 'rgb' : 'rgb2', .7); x.beginPath(); x.moveTo(w / 2 + c * r0, h + s * r0); x.lineTo(w / 2 + c * (r0 + v), h + s * (r0 + v)); x.stroke();
+    }
+  },
+};

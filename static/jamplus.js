@@ -4,7 +4,7 @@
    ===================================================================== */
 'use strict';
 let JRECAP = null, jpLastTrack = null, jpPollAt = 0, jpRejoin = 0, jpPin = null;   // jpPin : gagnant d'un vote, il reste premier
-const jpKey = () => GUEST ? DEV.id : 'host';          // mon identifiant dans les votes « passer » et les sondages
+const jpKey = () => jamGuest() ? JID() : 'host';          // mon identifiant dans les votes « passer » et les sondages
 const jamScore = id => Object.values(JAMS?.votes?.[id] || {}).reduce((a, v) => a + v, 0);
 const jamSet = body => fetch('/api/jam/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => toast('Réglage non enregistré', 'close'));
 
@@ -13,8 +13,8 @@ function jamPlusOn(j) {
   if (!j) { jamTV(false); jpLastTrack = null; return; }
   if (j.poll) jpPollAt = performance.now() + (j.poll.left || 0) * 1000;
   // un invité dont le téléphone s'est mis en veille revient tout seul dans la Jam
-  const n = store.get('jamName', '');
-  if (GUEST && !jamMe() && n && !$('#jam-name') && !new URLSearchParams(location.search).has('jam') && Date.now() - jpRejoin > 8000) { jpRejoin = Date.now(); jamPost('join', { name: n, emoji: store.get('jamEmoji', '🎧') }).catch(() => { }); }
+  const { name: n } = jamProfile();
+  if (jamGuest() && !jamMe() && n && !$('#jam-name') && !new URLSearchParams(location.search).has('jam') && Date.now() - jpRejoin > 8000) { jpRejoin = Date.now(); jamPost('join', jamProfile()).catch(() => { }); }
   const t = j.state?.track;
   if (t && t.id !== jpLastTrack) {
     const m = j.tracks?.[t.id];
@@ -27,7 +27,7 @@ function jamPlusOn(j) {
 
 /* ---------- file triée par les votes (fait par l'appareil qui joue) ---------- */
 function jamSort() {
-  if (!JAMS?.sort || GUEST || JAMS.host !== DEV.id || remoteDev() || !P.track) return;
+  if (!JAMS?.sort || jamGuest() || JAMS.host !== DEV.id || remoteDev() || !P.track) return;
   // les sons aimés de la liste en cours passent aussi devant
   const promoted = upcoming().slice(P.user.length).filter(t => jamScore(t.id) > 0 && (t.sugg ? P.sugg.includes(t) : P.order.indexOf(P.list.indexOf(t)) > P.pos));
   const sorted = [...P.user, ...promoted].map((t, i) => ({ t, i, s: t.id === jpPin ? 1e9 : jamScore(t.id) })).sort((a, b) => b.s - a.s || a.i - b.i).map(x => x.t);
@@ -54,7 +54,7 @@ function skipHTML() {
 
 /* ---------- dédicaces ---------- */
 const jamNoteOf = t => JAMS?.tracks?.[t.id]?.note;
-function jamCanNote(t) { const m = JAMS?.tracks?.[t.id]; return GUEST ? m?.gid === DEV.id : !m?.gid; }
+function jamCanNote(t) { const m = JAMS?.tracks?.[t.id]; return jamGuest() ? m?.gid === JID() : !m?.gid; }
 function jamNoteHTML(t) {
   const n = jamNoteOf(t);
   return (n ? `<div class="jam-note">💌 ${esc(n)}</div>` : '');
@@ -179,5 +179,5 @@ function recapHTML(r) {
 }
 function onJamRecap(r) {
   JRECAP = r;
-  if (!GUEST && (r.people > 1 || r.played)) setTimeout(() => { modal(recapHTML(r)); JRECAP = null; }, 450);      // la fenêtre de la Jam se ferme d'abord
+  if (!jamGuest() && (r.people > 1 || r.played)) setTimeout(() => { modal(recapHTML(r)); JRECAP = null; }, 450);      // la fenêtre de la Jam se ferme d'abord
 }

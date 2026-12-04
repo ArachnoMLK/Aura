@@ -1,7 +1,7 @@
 # Aura
 
 Un lecteur de musique personnel façon Spotify, pour **PC Windows**, **Android** et **iPhone**.
-Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, clips, Jam entre amis.
+Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, Jam entre amis, jeux et succès.
 
 > Projet personnel et non commercial. La musique vient de sources publiques (YouTube / YouTube Music) via `yt-dlp` et `ytmusicapi` : respecte les droits des artistes et les conditions des services.
 
@@ -12,12 +12,14 @@ Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, clip
 - **Téléchargements** : un son téléchargé est toujours lu depuis la mémoire, sans réseau
 - **Mode hors ligne automatique** : l'appli détecte la coupure, grise ce qui n'est pas téléchargé et bloque ce qui a besoin d'Internet
 - **Aléatoire intelligent** : suggestions ciblées à partir de plusieurs titres de la liste en cours
-- **Lecture en cours** : pochette, paroles synchronisées, clip
-- **Jam** : tes amis rejoignent ta session par QR code depuis leur navigateur, ajoutent des sons, votent, discutent ; tu choisis qui peut contrôler la lecture. Vote pour passer, file triée par les votes, limite par personne, dédicaces, sondages, mode grand écran et récap de fin
+- **Lecture en cours** : pochette, paroles synchronisées
+- **Jam** : tes amis rejoignent ta session depuis leur appli Aura (avec leur compte) ou leur navigateur, par le réseau, un lien, un code ou un QR code. Jam publique ou protégée par mot de passe. Chacun ajoute des sons, vote, discute ; tu choisis qui peut contrôler la lecture. Vote pour passer, file triée par les votes, limite par personne, dédicaces, sondages, mode grand écran et récap de fin
 - **Transfert de playlists** : depuis un lien Spotify, Deezer ou YouTube, un fichier CSV / M3U ou une simple liste, et d'un Aura à un autre avec un code à copier-coller
 - **Jeux musicaux**, seul ou en Jam : blind test, voix d'écureuil, pochette floue, paroles à trou, le plus écouté, qui l'a ajouté, tournoi de sons
+- **Succès** : niveau, paliers et récompenses pour l'écoute et pour les parties jouées contre les autres ; tout reste sur ton profil
+- **Personnalisation** : couleur, fond, visualiseur, pochette vinyle, police, tailles, rubriques de l'accueil
 - **Télés et enceintes** : celles du Wi-Fi compatibles DLNA apparaissent dans *Appareils*, rien à installer dessus (Aura doit tourner sur le PC)
-- **Mode paysage** : tourne ton téléphone à l'horizontale, il devient une télécommande à gros boutons pour le PC (ou l'appareil qui joue)
+- **Mode paysage** (quand un deuxième appareil est connecté) : tourne ton téléphone à l'horizontale, il devient une télécommande à gros boutons pour le PC (ou l'appareil qui joue)
 - **Android** : appli autonome (fonctionne sans le PC), notification et contrôles casque, widget
 
 ## Installer sur le PC (Windows)

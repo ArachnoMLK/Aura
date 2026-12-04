@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
 public final class Api implements Http.Handler {
     private static final Pattern VID = Pattern.compile("^([A-Za-z0-9_-]{11}|sc_\\d{3,15}|sp_[A-Za-z0-9_-]{4,400}|rs_[A-Za-z0-9_-]{8,900})$");
     private static final Pattern BID = Pattern.compile("^[\\w-]{6,90}$");
-    private static final String[] SYNC = {"liked", "playlists", "downloads", "recents", "plays", "searches", "follows", "albums", "inbox", "podcasts", "epPos", "hist", "offline"};
+    private static final String[] SYNC = {"liked", "playlists", "downloads", "recents", "plays", "searches", "follows", "albums", "inbox", "podcasts", "epPos", "hist", "offline", "stats"};
 
     private final Platform pf;
     private final Store store;
@@ -168,11 +168,6 @@ public final class Api implements Http.Handler {
             w.json(cached("tr|" + to + text.hashCode(), 86400000L, new Supplier() { public Object get() throws Exception { return Rss.translate(text.length() > 4500 ? text.substring(0, 4500) : text, to); } }));
             return;
         }
-        if (p.equals("/api/music/clip")) {
-            final String a = nz(r.param("artist")), t = nz(r.param("title"));
-            w.json(J.o("id", cached("cl|" + a + t, 3600000, new Supplier() { public Object get() throws Exception { String v = YtMusic.clipFor(a, t); return v == null ? "" : v; } })));
-            return;
-        }
         if (p.startsWith("/api/radio/")) {
             final String id = p.substring(11);
             if (!VID.matcher(id).matches()) { w.error(400); return; }
@@ -188,7 +183,6 @@ public final class Api implements Http.Handler {
 
         // ---- lecture
         if (p.startsWith("/api/stream/")) { stream(r, w, p.substring(12), false); return; }
-        if (p.startsWith("/api/video/")) { stream(r, w, p.substring(11), true); return; }
         if (p.startsWith("/api/prepare/")) {
             final String id = p.substring(13);
             // déjà téléchargé dans le téléphone : rien à préparer, aucune requête Internet
@@ -216,6 +210,13 @@ public final class Api implements Http.Handler {
             if (pc.online) try { jam = J.obj(J.parseAny(Net.get(pc.base() + "/api/jam", pc.headers(dev)))); } catch (Exception ignored) {}
             w.json(J.o("local", true, "paired", true, "guest", false, "standalone", true, "jam", jam,
                     "pc", J.o("linked", pc.linked(), "online", pc.online, "name", pc.name())));
+            return;
+        }
+
+        if (p.equals("/api/jam/near")) {           // Jams ouvertes sur le réseau (même sans PC relié)
+            JsonArray out = new JsonArray();
+            for (Object o : pc.discover(1500)) if (J.obj((JsonObject) o, "jam") != null) out.add(o);
+            w.json(out);
             return;
         }
 

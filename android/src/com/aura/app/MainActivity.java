@@ -49,8 +49,8 @@ public class MainActivity extends Activity {
             } catch (Exception e) { throw new RuntimeException(e); }
         }
 
-        // l'écran suit la rotation (mode paysage), sauf sur tablette ; le verrou de rotation d'Android est respecté
-        if (phone()) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER);
+        // portrait par défaut ; l'interface autorise la rotation quand un deuxième appareil est connecté (mode paysage)
+        if (!phone()) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER);
 
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(6, 6, 8));
@@ -66,6 +66,15 @@ public class MainActivity extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " AuraApp/1.0");
         web.addJavascriptInterface(new Bridge(), "AuraNative");
         web.setWebChromeClient(new WebChromeClient() {
+            /** Caméra : seulement pour scanner le QR code d'une Jam, après accord de l'utilisateur. */
+            @Override public void onPermissionRequest(final android.webkit.PermissionRequest r) {
+                boolean cam = false;
+                for (String x : r.getResources()) if (android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(x)) cam = true;
+                if (!cam || !"127.0.0.1".equals(r.getOrigin().getHost())) { r.deny(); return; }
+                if (checkSelfPermission("android.permission.CAMERA") == PackageManager.PERMISSION_GRANTED) { r.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE}); return; }
+                camAsk = r;
+                requestPermissions(new String[]{"android.permission.CAMERA"}, 2);
+            }
             @Override public boolean onConsoleMessage(ConsoleMessage m) { android.util.Log.d("AuraJS", m.message()); return true; }
         });
         web.setWebViewClient(new WebViewClient() {
@@ -97,8 +106,18 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
     }
 
+    private android.webkit.PermissionRequest camAsk;
+
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (code != 2 || camAsk == null) return;
+        if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) camAsk.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE}); else camAsk.deny();
+        camAsk = null;
+    }
+
     private boolean phone() { return getResources().getConfiguration().smallestScreenWidthDp < 600; }
     private android.view.OrientationEventListener upright;
+    private boolean free;
+    private int idle() { return free ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT; }
 
     /** on : force le paysage. off : repasse en portrait, puis rend la rotation libre une fois le téléphone redressé. */
     private void landscape(boolean on) {
@@ -111,7 +130,7 @@ public class MainActivity extends Activity {
                 if (deg == ORIENTATION_UNKNOWN || (deg > 25 && deg < 335)) return;
                 disable();
                 if (upright == this) upright = null;
-                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER);
+                setRequestedOrientation(idle());
             }
         };
         upright.enable();
@@ -143,6 +162,15 @@ public class MainActivity extends Activity {
 
     /** Ouverture par le réveil : on s'affiche par-dessus l'écran de verrouillage et on lance la musique. */
     private void handleIntent(Intent i) {
+        if (i != null && Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null) {       // lien ou QR code d'une Jam
+            java.util.regex.Matcher l = java.util.regex.Pattern.compile("^aura://jam/([0-9.]{7,15}:[0-9]{2,5})/([A-Z0-9]{6})$").matcher(i.getData().toString());
+            if (l.matches()) {
+                String code = "window.auraJoin && auraJoin('http://" + l.group(1) + "/jam/" + l.group(2) + "')";
+                if (web != null && web.getProgress() == 100) js(code); else pendingJs = code;
+            }
+            i.setData(null);
+            return;
+        }
         if (i == null || !"aura.ALARM".equals(i.getAction())) return;
         setShowWhenLocked(true);
         setTurnScreenOn(true);
@@ -239,6 +267,20 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void landscape(final boolean on) {
             runOnUiThread(new Runnable() { public void run() { MainActivity.this.landscape(on); } });
+        }
+
+        /** Rotation libre (un deuxième appareil est connecté) ou portrait. */
+        @JavascriptInterface public void rotate(final boolean on) {
+            runOnUiThread(new Runnable() { public void run() {
+                if (!phone() || free == on) return;
+                free = on;
+                if (upright == null) setRequestedOrientation(idle());
+            } });
+        }
+
+        /** Appli appareil photo du téléphone (elle lit les QR codes). */
+        @JavascriptInterface public boolean camera() {
+            try { startActivity(new Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; } catch (Exception e) { return false; }
         }
 
         /** Garde l'écran allumé (mode paysage, clip). */

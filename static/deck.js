@@ -5,7 +5,9 @@ const DK = { el: null, off: false, hold: 0, seekHold: 0, seq: 0, lock: null };
 const dkCall = (fn, v) => { try { window.AuraNative?.[fn]?.(v); } catch { } };
 
 /* bouton « Mode paysage » : tourne l'écran même si la rotation automatique est coupée (appli Android) */
+const deckOk = () => devices.some(d => d.kind !== 'tv') || !!remoteDev();         // il faut un deuxième appareil à piloter
 function deckOpen() {
+  if (!deckOk()) return toast('Connecte un deuxième appareil pour utiliser le mode paysage', 'devices');
   DK.off = false;
   if (window.AuraNative?.landscape) dkCall('landscape', true);
   else if (!DK_LAND.matches) toast('Tourne ton téléphone à l\'horizontale (rotation automatique activée)', 'phone');
@@ -22,10 +24,10 @@ async function deckAwake(on) {
   try { if (on) DK.lock = await navigator.wakeLock?.request('screen'); else { await DK.lock?.release(); DK.lock = null; } } catch { }
 }
 function deckTick() {
-  const land = DK_LAND.matches, clip = land && videoActive();
+  const land = DK_LAND.matches, ok = deckOk();
   if (!land) DK.off = false;
-  if (clip !== document.body.classList.contains('clip-land')) { document.body.classList.toggle('clip-land', clip); deckAwake(clip); }
-  const show = land && !clip && !DK.off && !$('#game') && !$('#who') && !document.body.classList.contains('lyr-full');
+  if (ok !== DK.ok) { DK.ok = ok; document.body.classList.toggle('deck-ok', ok); dkCall('rotate', ok); }   // sans deuxième appareil, le téléphone reste en portrait
+  const show = land && ok && !DK.off && !$('#game') && !$('#who') && !document.body.classList.contains('lyr-full');
   if (show !== !!DK.el) show ? deckBuild() : deckDrop();
   if (DK.el) deckSync();
 }

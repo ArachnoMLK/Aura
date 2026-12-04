@@ -31,6 +31,7 @@ const S = {
   podcasts: store.get('podcasts', []),
   epPos: store.get('epPos', {}),
   hist: store.get('hist', []),
+  stats: store.get('stats', {}),
   settings: Object.assign({
     crossfade: 6, volume: .8, norm: true, muted: false, autoplay: true, effects: true, calm: false, cursor: true, linked: true, perf: 'auto',
     viz: true, eq: [0, 0, 0], eqPreset: 'flat', shuffle: false, repeat: 'off', autoTop: true, eqByOut: true, eqOut: {},
@@ -45,8 +46,8 @@ if (window.AuraNative?.deviceId) { try { const nid = AuraNative.deviceId(); if (
 store.set('device', DEV);
 document.cookie = `aura_dev=${DEV.id}; path=/; max-age=315360000; samesite=lax`;
 let GUEST = false, JAMS = null, STANDALONE = false, OFFLINE = false;   // STANDALONE = appli téléphone autonome   // invité d'une Jam / infos de la Jam en cours
-const SYNC_KEYS = ['liked', 'playlists', 'downloads', 'recents', 'plays', 'searches', 'follows', 'albums', 'inbox', 'podcasts', 'epPos', 'hist'];
-const EMPTY = { liked: [], playlists: [], downloads: {}, recents: [], plays: {}, searches: [], follows: [], albums: [], inbox: [], podcasts: [], epPos: {}, hist: [] };
+const SYNC_KEYS = ['liked', 'playlists', 'downloads', 'recents', 'plays', 'searches', 'follows', 'albums', 'inbox', 'podcasts', 'epPos', 'hist', 'stats'];
+const EMPTY = { liked: [], playlists: [], downloads: {}, recents: [], plays: {}, searches: [], follows: [], albums: [], inbox: [], podcasts: [], epPos: {}, hist: [], stats: {} };
 const pushT = {};
 function pushKey(k) {
   clearTimeout(pushT[k]);
@@ -133,6 +134,7 @@ function hsl2rgb(h, s, l) {
 }
 let palette = { rgb: [139, 92, 246], rgb2: [236, 72, 153] };
 function applyColors(c) {
+  c = themeColors() || c;                                          // couleur choisie dans Personnalisation
   if (!c) return;
   const prev = palette;
   palette = c;
@@ -240,7 +242,7 @@ function rowsHTML({ tracks, ctx, o: { start = 0, playlist = null, compact = fals
     return `
     <div class="trow ${S.downloads?.[t.id] ? '' : 'nodl'}${t.id === cur ? ' current' : ''}" data-ctx="${ctx.key}" data-i="${i}" data-id="${t.id}" draggable="true" ${playlist ? `data-pl="${playlist}"` : ''} style="--i:${Math.min(i, 20)}">
       <div class="num"><span>${start + i + 1}</span>${icon('play', 'p')}<div class="eq"><i></i><i></i><i></i><i></i></div></div>
-      <div class="info">${coverHTML(t)}<div style="min-width:0"><div class="tt">${esc(t.title)}</div><div class="ta">${t.vt === 'OMV' ? '<span class="badge-v">CLIP</span>' : ''}${srcBadge(t)}${artLink(t)}</div></div></div>
+      <div class="info">${coverHTML(t)}<div style="min-width:0"><div class="tt">${esc(t.title)}</div><div class="ta">${srcBadge(t)}${artLink(t)}</div></div></div>
       <div class="ch">${albLink(t)}</div>
       <div class="acts">
         <button class="icon-btn like-btn ${isLiked(t.id) ? 'liked' : ''}" data-act="like" data-tip="J'aime">${icon(isLiked(t.id) ? 'heart-f' : 'heart')}</button>
@@ -453,7 +455,7 @@ function buildOrder(keepIdx) {
 }
 function playList(tracks, idx = 0, ctxName = '', ctxRoute = null) {
   if (!tracks.length) return;
-  if (remoteDev() || GUEST) {                                     // 300 titres maximum envoyés : on garde ceux autour du titre choisi
+  if (remoteDev() || jamGuest()) {                                     // 300 titres maximum envoyés : on garde ceux autour du titre choisi
     let list = tracks, i = idx;
     if (list.length > 300 && idx >= 0) { const a = clamp(idx - 20, 0, list.length - 300); list = list.slice(a, a + 300); i = idx - a; }
     else if (list.length > 300) { if (M?.shuffle) { list = [...list]; for (let k = 0; k < 300; k++) { const j = k + Math.floor(Math.random() * (list.length - k)); [list[k], list[j]] = [list[j], list[k]]; } } list = list.slice(0, 300); }
@@ -555,12 +557,11 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   const n = peekNext(); if (n) fetch(`/api/prepare/${n.id}`).catch(() => { });
   if (!n && S.settings.autoplay) extendWithRadio();
   loadLyrics(t);
-  if (videoActive()) loadVideo(t);
 }
 function next({ auto = false } = {}) {
   if (gameBusy()) return;
   if (!auto && viaRemote('next')) return;
-  if (!P.track) return;
+  if (!P.track && !P.user.length) return;
   const fade = auto ? S.settings.crossfade : Math.min(1.2, S.settings.crossfade || .3);
   if (P.user.length) { pushBack(); P.cur = 'user'; return playTrack(P.user.shift(), { fade }); }
   if (smartOn()) {
@@ -624,14 +625,14 @@ function addToQueue(t, front = false) {
 }
 function onEnded() {
   if (P.track?.ep) { S.epPos[P.track.id] = { t: 0, d: duration(), done: true, at: Date.now() }; save('epPos'); }
-  if (P.xfading || GUEST) return;
+  if (P.xfading || jamGuest()) return;
   if (S.settings.repeat === 'one') { E.a.currentTime = 0; E.play(); return; }
   if (sleepEndOfTrack) { sleepEndOfTrack = false; setPaused(true); toast('Bonne nuit 🌙', 'moon'); return; }
   next({ auto: true });
 }
 function onAudioError() {
   setLoading(false);
-  if (GUEST) return;
+  if (jamGuest()) return;
   if (P.track && P.retryId !== P.track.id) {        // coupure passagère : on relance le même titre là où il en était
     P.retryId = P.track.id;
     const at = E.a.currentTime || 0;
@@ -663,7 +664,6 @@ function setPaused(p, { silent = false } = {}) {
   $('#btn-play').dataset.tip = p ? 'Lecture' : 'Pause';
   syncPlayingMarks();
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = p ? 'paused' : 'playing';
-  const clip = $('#clip'); if (videoActive() && clip.src) p ? clip.pause() : clip.play().catch(() => { });
 }
 function setLoading(on) { $$('#btn-play, #np-play').forEach(b => b.classList.toggle('loading', on)); }
 function seekTo(frac) { seekAbs(frac * duration()); }
@@ -687,7 +687,7 @@ function persistSession() {
   const from = Math.max(0, P.pos - 50), seq = P.order.slice(from, P.pos + 151).map(i => P.list[i]).filter(Boolean);
   store.set('session', { track: P.track, list: seq, order: seq.map((_, i) => i), pos: Math.min(P.pos - from, seq.length - 1), ctxName: P.ctxName, t: E.a.currentTime || 0 });
 }
-setInterval(() => P.track && !P.paused && !remoteDev() && persistSession(), 5000);   // un titre joué sur un autre appareil n'est pas sauvegardé ici
+setInterval(() => P.track && !P.paused && !JR && !remoteDev() && persistSession(), 5000);   // un titre joué sur un autre appareil n'est pas sauvegardé ici
 function restoreSession() {
   const s = store.get('session', null);
   if (!s?.track?.id || !s.track.title || !s.track.artist) { if (s) store.set('session', null); return; }
@@ -872,7 +872,7 @@ function downloadAll(tracks) {
   if (!todo.length) return toast('Tout est déjà téléchargé ✓', 'check');
   if (STANDALONE) {
     api('/api/dlqueue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tracks: todo.map(slim) }) })
-      .then(st => { toast(`${todo.length} titres en file · son seul, sans les clips`, 'download'); dlWatch(st); })
+      .then(st => { toast(`${todo.length} titres en file`, 'download'); dlWatch(st); })
       .catch(() => toast('Impossible de lancer les téléchargements', 'close'));
     return;
   }
@@ -1036,28 +1036,7 @@ function tickLyrics(time) {
   }
 }
 
-/* ============================ CLIP VIDÉO ============================ */
 let npMode = 'cover';
-const videoActive = () => $('#np').classList.contains('open') && npMode === 'video';
-function loadVideo(t) {
-  const v = $('#clip'), msg = $('#video-msg');
-  if (v.dataset.id === t.id) return;
-  v.dataset.id = t.id; msg.textContent = 'Chargement du clip…';
-  v.preload = 'auto';
-  const setSrc = id => { if (v.dataset.id !== t.id) return; v.src = `/api/video/${id}`; v.load(); };
-  if (t.vt === 'ATV') api(`/api/music/clip?artist=${encodeURIComponent(t.artist)}&title=${encodeURIComponent(t.title)}`).then(r => setSrc(r.id || t.id)).catch(() => setSrc(t.id));
-  else setSrc(t.id);
-  v.oncanplay = () => { msg.textContent = ''; v.currentTime = curTime(); if (!P.paused) v.play().catch(() => { }); };
-  v.onerror = () => { msg.textContent = !navigator.onLine && S.downloads[t.id] ? 'Hors connexion : seul le son est téléchargé, le clip se regarde en ligne' : 'Pas de clip disponible pour ce titre'; };
-  if (!navigator.onLine) { msg.textContent = 'Hors connexion : seul le son est téléchargé, le clip se regarde en ligne'; v.removeAttribute('src'); v.dataset.id = ''; return; }
-}
-function syncVideo() {
-  const v = $('#clip'); if (!v.src || v.readyState < 2 || !P.track || v.dataset.id !== P.track.id) return;
-  const now = curTime(), drift = v.currentTime - now;
-  if (Math.abs(drift) > .6) { v.currentTime = now + .05; v.playbackRate = 1; }
-  else v.playbackRate = clamp(1 - drift * .6, .9, 1.1);
-  if (P.paused !== v.paused) P.paused ? v.pause() : v.play().catch(() => { });
-}
 
 /* ============================ PLEIN ÉCRAN ============================ */
 function openNP(mode) {
@@ -1069,18 +1048,14 @@ function closeNP() {
   if (document.body.classList.contains('lyr-pick')) lyricsPick(false);
   if (document.body.classList.contains('lyr-full')) lyricsFull(false);
   $('#np').classList.remove('open'); $('#np').setAttribute('aria-hidden', 'true');
-  $('#clip').pause();
-  $$('#btn-video, #btn-lyrics').forEach(b => b.classList.remove('on'));
+  $$('#btn-lyrics').forEach(b => b.classList.remove('on'));
 }
 function setNPMode(m) {
-  if (m === 'video' && OFFLINE) { offlineToast('Les clips'); m = 'cover'; }
   npMode = m;
   $$('.np-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
   $$('.np-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === m));
   const b = $(`.np-mode-btn[data-mode="${m}"]`), ink = $('.np-mode-ink');
   ink.style.left = b.offsetLeft + 'px'; ink.style.width = b.offsetWidth + 'px';
-  $('#btn-video').classList.toggle('on', m === 'video' && $('#np').classList.contains('open'));
-  if (m === 'video' && P.track) { loadVideo(P.track); setTimeout(syncVideo, 50); } else $('#clip').pause();
   if (m === 'lyrics') { L.idx = -1; tickLyrics(E.a.currentTime || 0); }
 }
 
@@ -1138,7 +1113,6 @@ function refreshRightPanel(anim) {
       ${nx ? `<div class="rp-card"><h4>Ensuite</h4>${miniRow(nx, 0)}</div>` : ''}
       <div class="rp-card" style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" data-rpact="radio">${icon('radio')}Radio</button>
-        <button class="btn" data-rpact="video">${icon('video')}Clip</button>
         <button class="btn" data-rpact="dl">${icon('download')}MP3</button>
       </div></div>`;
     lists.rpq = { tracks: upcoming(), ctx: { key: 'rpq' } };
@@ -1214,8 +1188,9 @@ function render() {
   $$('.nav-item, .tab-item').forEach(n => n.classList.toggle('active', n.dataset.nav === route.v || (route.v === 'collection' && n.dataset.nav === 'library' && route.kind !== 'mix') || (route.v === 'podcast' && n.dataset.nav === 'podcasts')));
   $$('.side-pl').forEach(e => e.classList.toggle('active', e.dataset.go === JSON.stringify(route)));
   if (route.v !== 'search') $('#search-input').value = route.v === 'search' ? route.q || '' : $('#search-input').value;
-  const views = { recap: viewRecap, home: viewHome, search: viewSearch, library: viewLibrary, collection: viewCollection, settings: viewSettings, artist: viewArtist, album: viewAlbum, ytpl: viewYtPlaylist, discog: viewDiscog, podcasts: viewPodcasts, podcast: viewPodcast };
+  const views = { recap: viewRecap, home: viewHome, search: viewSearch, library: viewLibrary, collection: viewCollection, settings: viewSettings, artist: viewArtist, album: viewAlbum, ytpl: viewYtPlaylist, discog: viewDiscog, podcasts: viewPodcasts, podcast: viewPodcast, awards: viewAwards };
   (views[route.v] || viewHome)(v, () => tk === renderToken);
+  if (route.v === 'home') homeFilter(v);
   syncPlayingMarks();
 }
 
@@ -1530,7 +1505,7 @@ function drawSearchAll(v, q, songs, all) {
     ${row('Playlists', all.playlists.map(ytplCard).join(''))}
     ${row('Podcasts', (all.podcasts || []).map(podcastCard).join(''))}
     ${all.episodes?.length ? `<section class="section"><div class="section-head"><h2>Épisodes</h2></div><div class="ep-list stagger">${epRows(all.episodes.slice(0, 4), { key: 'search-ep', name: 'Épisodes' })}</div></section>` : ''}
-    ${all.videos?.length ? row('Clips', all.videos.map((t, i) => trackCard(t, { key: 'search-vid', tracks: all.videos }, i)).join('')) : ''}
+    ${all.videos?.length ? row('Autres versions', all.videos.map((t, i) => trackCard(t, { key: 'search-vid', tracks: all.videos }, i)).join('')) : ''}
     ${tracks.length > 4 ? `<section class="section"><div class="section-head"><h2>Tous les titres</h2></div></section><div class="tracks stagger">${tracksHead()}${trackRows(tracks, ctx)}</div>` : ''}`;
   if (all.videos?.length) lists['search-vid'] = { tracks: all.videos, ctx: { key: 'search-vid', name: ctx.name } };
   const tc = $('.top-card', v), th = top?.kind === 'song' ? top.item : top ? { id: 'top-' + (top.item.id), thumb: top.item.thumb, sq: true } : null;
@@ -1560,7 +1535,7 @@ function viewArtist(v, alive) {
       ${a.top.length ? `<section class="section"><div class="section-head"><h2>Populaires</h2>${a.songsId ? `<span class="more" data-ytpl="${esc(a.songsId.replace(/^VL/, ''))}">Tous les titres</span>` : ''}</div></section><div class="tracks stagger">${trackRows(a.top, { key, name: a.name })}</div>` : ''}
       ${row('Albums', a.albums.map(albumCard).join(''), a.albumsParams ? more('albums') : '')}
       ${row('Singles et EP', a.singles.map(albumCard).join(''), a.singlesParams ? more('singles') : '')}
-      ${row('Clips', a.videos.map((t, i) => trackCard(t, { key: key + '-v', tracks: a.videos }, i)).join(''))}
+      ${row('Lives et autres versions', a.videos.map((t, i) => trackCard(t, { key: key + '-v', tracks: a.videos }, i)).join(''))}
       ${row('Playlists', a.playlists.map(ytplCard).join(''))}
       ${row('Les fans aiment aussi', a.related.map(artistCard).join(''))}
       ${a.description ? `<section class="section"><div class="section-head"><h2>À propos</h2></div><div class="about-card">${a.banner ? `<img src="${esc(a.banner)}" alt="">` : ''}<div><b>${esc(a.listeners || a.subs || '')}</b><p>${esc(a.description)}</p></div></div></section>` : ''}`;
@@ -1708,6 +1683,7 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Préréglage</b><small>Ajuste le son à ton goût.</small></div><div class="seg" id="eq-seg">${[['flat', 'Neutre'], ['bass', 'Basses+'], ['vocal', 'Voix'], ['electro', 'Électro'], ['acoustic', 'Acoustique'], ['night', 'Nuit']].map(([k, l]) => `<button data-eq="${k}" class="${st.eqPreset === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div class="eq-box">${['Basses', 'Médiums', 'Aigus'].map((l, i) => `<label class="eq-band"><span id="eqv${i}">${st.eq[i] > 0 ? '+' : ''}${st.eq[i]} dB</span><input type="range" min="-12" max="12" step="1" value="${st.eq[i]}" data-band="${i}">${l}</label>`).join('')}</div>
     </div>
+    ${customHTML()}
     <div class="set-group"><h2>Effets visuels</h2>
       <div class="set-row"><div class="lab"><b>Rendu</b><small>Qualité : toutes les animations. Performance : aucune animation, le design reste beau. Auto : s'adapte à l'appareil.</small></div><div class="seg" id="perf-seg">${[['max', 'Qualité'], ['lite', 'Performance'], ['auto', 'Auto']].map(([k, l]) => `<button data-perf="${k}" class="${st.perf === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${sw('effects', 'Transitions entre les pages', 'Fondus et flous quand tu changes de menu.')}
@@ -1728,7 +1704,7 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Jam entre amis</b><small>Écoutez ensemble, chacun ajoute ses sons.</small></div><button class="btn" id="set-jam">${icon('users')}Jam</button></div>
     </div>
     <div class="set-group"><h2>Téléchargements</h2>
-      <div class="set-row"><div class="lab"><b>Dossier</b><small>${STANDALONE ? 'Son uniquement (jamais les clips vidéo), en qualité max, dans Musique/Aura du téléphone : écoute hors connexion.' : 'Son uniquement (jamais les clips vidéo) : MP3 qualité max, pochette et tags inclus, dans Musique\\Aura.'}</small></div>${STANDALONE ? '' : `<button class="btn" id="open-dl">${icon('folder')}Ouvrir</button>`}</div>
+      <div class="set-row"><div class="lab"><b>Dossier</b><small>${STANDALONE ? 'En qualité max, dans Musique/Aura du téléphone : écoute hors connexion.' : 'MP3 qualité max, pochette et tags inclus, dans Musique\\Aura.'}</small></div>${STANDALONE ? '' : `<button class="btn" id="open-dl">${icon('folder')}Ouvrir</button>`}</div>
       ${!STANDALONE && !IS_LAN ? `<div class="set-row"><div class="lab"><b>Envoyer sur le téléphone par câble</b><small>Branche ton téléphone en USB : le PC télécharge vite et copie les titres dans Aura du téléphone (beaucoup plus rapide que le Wi-Fi). Depuis une playlist : ⋯ → « Envoyer sur le téléphone ».</small></div><button class="btn" id="set-usb">${icon('phone')}Titres likés</button></div>` : ''}
       <div class="set-row"><div class="lab"><b>Données locales</b><small>${S.liked.length} likés · ${S.playlists.length} playlists · ${Object.keys(S.downloads).length} téléchargés</small></div><button class="btn" id="export">Exporter</button><button class="btn" id="import">Importer</button></div>
     </div>
@@ -1737,7 +1713,7 @@ function viewSettings(v) {
     </div>`}</div>`;
   makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); return st.crossfade / 12; } });
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
-  bindAlarmSettings(v);
+  bindAlarmSettings(v); bindCustom(v);
   $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); });
   $('#set-usb', v)?.addEventListener('click', () => usbSend(S.liked, 'Titres likés'));
   $$('[data-eq]', v).forEach(b => b.onclick = () => { st.eqPreset = b.dataset.eq; st.eq = [...EQ_PRESETS[b.dataset.eq]]; save('settings'); applyEq(); rerender(); });
@@ -1773,6 +1749,7 @@ function viewSettings(v) {
 }
 function applySettings() {
   const st = S.settings;
+  applyCustom();
   document.body.classList.toggle('calm', st.calm);
   document.body.classList.toggle('perf', st.perf === 'lite');
   if (st.perf !== 'auto') document.body.classList.remove('lite');
@@ -1883,7 +1860,6 @@ function trackMenu(e, t, { pl } = {}) {
     '-',
     { ic: isLiked(t.id) ? 'heart-f' : 'heart', t: isLiked(t.id) ? 'Retirer des Titres likés' : 'Ajouter aux Titres likés', fn: () => toggleLike(t) },
     { ic: 'download', t: S.downloads[t.id] ? 'Déjà téléchargé ✓' : 'Télécharger en MP3', fn: () => download(t) },
-    { ic: 'video', t: 'Voir le clip', fn: () => { if (P.track?.id !== t.id) playNow(t); setTimeout(() => openNP('video'), 200); } },
     '-', { title: 'Ajouter à une playlist' },
     { ic: 'plus', t: 'Nouvelle playlist…', fn: () => newPlaylistModal([t]) },
     ...S.playlists.slice(0, 8).map(p => ({ ic: 'music', t: p.name, fn: () => addToPlaylist(p.id, [t]) })),
@@ -1905,7 +1881,7 @@ function modal(html, setup) {
 }
 function closeModal() { const bd = $('#modal-root .backdrop'); if (!bd) return; bd.classList.add('out'); setTimeout(() => $('#modal-root').innerHTML = '', 230); }
 function shortcutsModal() {
-  const k = [['Lecture / pause', 'Espace'], ['Titre suivant / précédent', 'Maj + → / ←'], ['Avancer / reculer 5 s', '→ / ←'], ['Volume', '↑ / ↓'], ['Muet', 'M'], ['J\'aime', 'L'], ['Aléatoire', 'S'], ['Répéter', 'R'], ['Plein écran', 'F'], ['Clip vidéo', 'V'], ['Paroles', 'P'], ['File d\'attente', 'Q'], ['Rechercher', 'Ctrl K  ou  /'], ['Fermer', 'Échap']];
+  const k = [['Lecture / pause', 'Espace'], ['Titre suivant / précédent', 'Maj + → / ←'], ['Avancer / reculer 5 s', '→ / ←'], ['Volume', '↑ / ↓'], ['Muet', 'M'], ['J\'aime', 'L'], ['Aléatoire', 'S'], ['Répéter', 'R'], ['Plein écran', 'F'], ['Paroles', 'P'], ['File d\'attente', 'Q'], ['Rechercher', 'Ctrl K  ou  /'], ['Fermer', 'Échap']];
   modal(`<h2>Raccourcis clavier</h2><div class="keys">${k.map(([a, b]) => `<span>${a}</span><kbd>${b}</kbd>`).join('')}</div><div class="row"><button class="btn solid" data-close>Compris</button></div>`);
 }
 
@@ -1938,7 +1914,7 @@ function syncModeButtons() {
 }
 
 /* ============================ VISUALISEURS & BOUCLE ============================ */
-const vizBar = $('#bar-viz'), vizNP = $('#np-viz'), parts = $('#np-particles'), amb = $('#ambilight');
+const vizBar = $('#bar-viz'), vizNP = $('#np-viz'), parts = $('#np-particles');
 let bassSm = 0, particles = [];
 /* taille des canvas mise en cache (ResizeObserver) : la relire à chaque image forçait le navigateur
    à recalculer toute la mise en page 60 fois par seconde, ce qui faisait ramer les changements de titre */
@@ -1968,6 +1944,7 @@ function drawNPViz(f) {
   const [w, h, dpr] = fitCanvas(vizNP), x = vizNP.getContext('2d');
   x.clearRect(0, 0, w, h);
   if (!f) return;
+  const alt = VIZ[S.settings.vizStyle]; if (alt) return alt(x, w, h, dpr, f);
   const n = 72, [r, g, b] = palette.rgb, [r2, g2, b2] = palette.rgb2;
   const grad = x.createLinearGradient(0, h, 0, 0);
   grad.addColorStop(0, `rgba(${r},${g},${b},.0)`); grad.addColorStop(.4, `rgba(${r},${g},${b},.35)`); grad.addColorStop(1, `rgba(${r2},${g2},${b2},.8)`);
@@ -2005,28 +1982,6 @@ function drawParticles(bass) {
   }
   x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
 }
-function drawParticlesOld(bass) {
-  const [w, h, dpr] = fitCanvas(parts), x = parts.getContext('2d');
-  if (particles.length < 70) particles.push({ x: Math.random() * w, y: h + Math.random() * h * .5, r: (Math.random() * 2 + .6) * dpr, v: Math.random() * .6 + .2, a: Math.random() * .6 + .2, d: Math.random() * Math.PI * 2 });
-  x.clearRect(0, 0, w, h);
-  const [r, g, b] = palette.rgb;
-  x.globalCompositeOperation = 'lighter';
-  for (const p of particles) {
-    p.y -= (p.v + bass * 4) * dpr; p.d += .01; p.x += Math.sin(p.d) * .4 * dpr;
-    if (p.y < -10) { p.y = h + 10; p.x = Math.random() * w; }
-    const rad = p.r * (1 + bass * 1.6);
-    const gr = x.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad * 4);
-    gr.addColorStop(0, `rgba(255,255,255,${p.a})`); gr.addColorStop(.3, `rgba(${r},${g},${b},${p.a * .6})`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    x.fillStyle = gr; x.beginPath(); x.arc(p.x, p.y, rad * 4, 0, Math.PI * 2); x.fill();
-  }
-  x.globalCompositeOperation = 'source-over';
-}
-let ambT = 0;
-function drawAmbilight(ts) {
-  const v = $('#clip'); if (v.readyState < 2 || ts - ambT < 120) return; ambT = ts;
-  const x = amb.getContext('2d'); if (amb.width !== 16) { amb.width = 16; amb.height = 9; }
-  x.drawImage(v, 0, 0, 16, 9);
-}
 /* fond flou du plein écran : image réduite à 12 px puis étirée = flou gratuit */
 function paintNpBg(src) {
   let c = $('#np-bg-canvas');
@@ -2041,14 +1996,25 @@ function uiEls() { if (!UI.np) Object.assign(UI, { np: $('#np'), glow: $('.np-gl
 /* surveillance des FPS -> mode léger automatique */
 let fpsN = 0, fpsT0 = 0, slowWin = 0;
 function watchFps(ts) {
-  if (!document.hasFocus() || S.settings.perf !== 'auto' || document.body.classList.contains('lite')) { fpsT0 = ts; fpsN = 0; return; }
+  if (!document.hasFocus() || S.settings.perf !== 'auto') { fpsT0 = ts; fpsN = 0; return; }
   if (!fpsT0) fpsT0 = ts;
   fpsN++;
   if (ts - fpsT0 > 3000) {
     const fps = fpsN * 1000 / (ts - fpsT0); fpsN = 0; fpsT0 = ts;
-    slowWin = fps < 30 ? slowWin + 1 : 0;
-    if (slowWin >= 2) { document.body.classList.add('lite'); toast('Ton PC peinait : mode léger activé (modifiable dans Réglages)', 'gear'); }
+    // l'économie d'énergie d'Android plafonne à 30 images/s : ce n'est pas un appareil qui peine
+    slowWin = fps < 20 ? Math.max(1, slowWin + 1) : fps > 27 ? Math.min(-1, slowWin - 1) : 0;
+    if (slowWin >= 3) document.body.classList.add('lite');
+    else if (slowWin <= -5) document.body.classList.remove('lite');
   }
+}
+const FAKE = new Uint8Array(1024);
+function fakeSpectrum(ts) {
+  const s = ts / 1000, beat = Math.pow(1 - (s * 1.9 % 1), 2.4);
+  for (let i = 0; i < 420; i++) {
+    const w = Math.sin(i * .31 + s * 2.7) * .5 + Math.sin(i * .13 - s * 3.9) * .3 + Math.sin(i * .71 + s * 6.1) * .2;
+    FAKE[i] = clamp(205 * Math.pow(1 - i / 460, .8) * (.62 + w * .22 + beat * (i < 40 ? .3 : .12)), 0, 255);
+  }
+  return FAKE;
 }
 function loop(ts) { requestAnimationFrame(loop); if (document.hidden) return; frame(ts); }
 window.auraBgTick = () => { if (document.hidden) frame(performance.now()); };
@@ -2058,24 +2024,21 @@ function frame(ts) {
   const u = uiEls(), npOpen = u.np.classList.contains('open');
   frameN++;
   let f = null;
-  if (E.analyser && playing && E.a.src && !E.a.paused) { E.analyser.getByteFrequencyData(E.freq); f = E.freq; }
+  if (playing && remoteDev()) f = fakeSpectrum(ts);               // le son sort ailleurs : rien à analyser ici, on anime quand même
+  else if (E.analyser && playing && E.a.src && !E.a.paused) { E.analyser.getByteFrequencyData(E.freq); f = E.freq; }
   // basses lissées -> pulsation (transform/opacity uniquement = GPU)
   let bass = 0; if (f) { for (let i = 2; i < 12; i++) bass += f[i]; bass = Math.max(0, (bass / 10 / 255 - .45) * 1.8); }
   bassSm += (bass - bassSm) * (bass > bassSm ? .5 : .12);
-  if (npOpen && npMode === 'cover' && !lite) {
+  if (npOpen && npMode === 'cover') {
     u.glow.style.transform = `scale(${(.9 + bassSm * .2).toFixed(3)})`;
     u.glow.style.opacity = (.55 + bassSm * .45).toFixed(3);
     u.big.style.transform = `scale(${(1 + bassSm * .025).toFixed(4)})`;
   }
   // visualiseurs : 30 images/s suffisent, et rien quand c'est en pause
-  if (S.settings.viz && !S.settings.calm && !lite && (frameN & 1)) {
-    if (f) { drawBarViz(f); barCleared = false; } else if (!barCleared) { drawBarViz(null); barCleared = true; }
-    if (npOpen) {
-      if (npMode !== 'video') drawNPViz(f); else vizNP.getContext('2d').clearRect(0, 0, vizNP.width, vizNP.height);
-      drawParticles(bassSm);
-    }
+  if (S.settings.viz && !S.settings.calm && S.settings.perf !== 'lite' && !(frameN % (lite ? 3 : 2))) {
+    if (!lite) { if (f) { drawBarViz(f); barCleared = false; } else if (!barCleared) { drawBarViz(null); barCleared = true; } }
+    if (npOpen) { drawNPViz(f); if (!lite) drawParticles(bassSm); }
   }
-  if (npOpen && npMode === 'video') { syncVideo(); drawAmbilight(ts); }
   // progression d'un autre appareil (télécommande)
   if (remoteDev() && M && P.track) {
     const d = duration(), t = Math.min(remoteTime(), d || 1e9);
@@ -2084,7 +2047,7 @@ function frame(ts) {
     tickLyrics(t);
   }
   // progression
-  else if (P.track && E.a.src && !GUEST) {
+  else if (P.track && E.a.src && !jamGuest()) {
     const d = duration(), t = a.currentTime;
     if (ts - lastUi > 120) {
       lastUi = ts;
@@ -2168,7 +2131,7 @@ function bind() {
     if (qrm) { removeFromQueue(+qrm.dataset.qrm); return; }
     if (q && q.classList.contains('mini-row') && +q.dataset.q >= 0) { playFromQueue(+q.dataset.q); return; }
     const rpa = t.closest('[data-rpact]');
-    if (rpa && P.track) { ({ radio: () => startRadio(P.track), video: () => openNP('video'), dl: () => download(P.track) })[rpa.dataset.rpact](); }
+    if (rpa && P.track) { ({ radio: () => startRadio(P.track), dl: () => download(P.track) })[rpa.dataset.rpact](); }
     if (!t.closest('#ctx-menu')) closeMenu();
   });
   document.addEventListener('contextmenu', e => {
@@ -2262,7 +2225,6 @@ function bind() {
   $('#btn-mute').onclick = () => { S.settings.muted = !S.settings.muted; save('settings'); applyVolume(); };
   $('#btn-full').onclick = () => openNP('cover');
   $('#pl-cover').onclick = () => openNP('cover');
-  $('#btn-video').onclick = () => videoActive() ? closeNP() : openNP('video');
   $('#btn-lyrics').onclick = () => toggleRP('lyrics');
   $('#btn-sleep')?.addEventListener('click', sleepMenu);
   $('#btn-queue').onclick = () => toggleRP('queue');
@@ -2311,7 +2273,7 @@ function bind() {
       ' ': togglePlay, arrowright: () => e.shiftKey ? next() : seekAbs(curTime() + 5), arrowleft: () => e.shiftKey ? prev() : seekAbs(curTime() - 5),
       arrowup: () => setVolume(volNow() + .05), arrowdown: () => setVolume(volNow() - .05),
       m: () => $('#btn-mute').click(), l: () => P.track && toggleLike(P.track, $('#np.open') ? $('#np-like') : $('#pl-like')), s: toggleShuffle, r: cycleRepeat,
-      f: () => $('#np.open') ? closeNP() : openNP('cover'), v: () => $('#btn-video').click(), p: () => $('#np.open') ? setNPMode('lyrics') : toggleRP('lyrics'), q: () => toggleRP('queue'), '?': shortcutsModal,
+      f: () => $('#np.open') ? closeNP() : openNP('cover'), p: () => $('#np.open') ? setNPMode('lyrics') : toggleRP('lyrics'), q: () => toggleRP('queue'), '?': shortcutsModal,
     };
     if (map[k]) { e.preventDefault(); map[k](); }
   });
@@ -2331,12 +2293,12 @@ function bind() {
 let devices = [], activeId = null, M = null, FORCE_LOCAL = false, evSrc = null, syncOk = false;
 const remoteTime = () => !M ? 0 : M.paused ? M.t : M.t + (performance.now() - M.rx) / 1000;
 function remoteDev() {
-  if (GUEST) return JAMS?.state?.track ? { id: JAMS.host, name: JAMS.hostName, state: JAMS.state } : null;
+  if (jamGuest()) return JAMS?.state?.track ? { id: JAMS.host, name: JAMS.hostName, state: JAMS.state } : null;
   if (FORCE_LOCAL || !S.settings.linked || !activeId || activeId === DEV.id) return null;
   return devices.find(d => d.id === activeId && d.state?.track) || null;
 }
 const remoteName = () => remoteDev()?.name || 'l\'autre appareil';
-function viaRemote(cmd, data) { if (GUEST) return guestAction(cmd, data); const rd = remoteDev(); if (!rd) return false; sendCmd(rd.id, cmd, data); return true; }
+function viaRemote(cmd, data) { if (jamGuest()) return guestAction(cmd, data); const rd = remoteDev(); if (!rd) return false; sendCmd(rd.id, cmd, data); return true; }
 function sendCmd(to, cmd, data) {
   return fetch('/api/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to, from: DEV.id, cmd, data }) }).catch(() => toast('Appareil injoignable', 'close'));
 }
@@ -2356,11 +2318,11 @@ function playNow(t) {
 /* état de lecture publié aux autres appareils */
 let repT;
 function reportState() {
-  if (remoteDev()) return;
+  if (JR || remoteDev()) return;
   clearTimeout(repT);
   const forced = FORCE_LOCAL;
   repT = setTimeout(() => {
-    if (!forced && remoteDev()) return;      // entre-temps on a appris que c'est un autre appareil qui joue : ne pas lui prendre la main
+    if (JR || !forced && remoteDev()) return;      // entre-temps on a appris que c'est un autre appareil qui joue : ne pas lui prendre la main
     const st = P.track ? {
       track: slim(P.track), paused: P.paused, t: E.a.src ? E.a.currentTime : (S._resumeAt || 0), duration: duration(), ctxName: P.ctxName,
       up: upcoming().slice(0, 30).map(slim), shuffle: S.settings.shuffle, repeat: S.settings.repeat, volume: S.settings.volume,
@@ -2377,7 +2339,8 @@ async function syncInit() {
     const has = SYNC_KEYS.some(k => r.data?.[k] != null);
     const localHas = k => Array.isArray(S[k]) ? S[k].length : Object.keys(S[k] || {}).length;
     for (const k of syncKeys()) {
-      if (r.data?.[k] != null) { S[k] = r.data[k]; store.set(k, S[k]); }
+      if (k === 'stats' && r.data?.[k] && (same || lp === 'local' || lp === null)) statMerge(r.data[k]);
+      else if (r.data?.[k] != null) { S[k] = r.data[k]; store.set(k, S[k]); }
       else if (!same && lp !== null) { S[k] = structuredClone(EMPTY[k]); store.set(k, S[k]); }   // autre profil : on part de zéro
       else if (!has && localHas(k)) pushKey(k);                                                   // 1re synchro : on envoie l'existant
     }
@@ -2481,6 +2444,7 @@ async function switchProfile() {
 function profileMenu(e) {
   const pr = ME?.profile; if (!pr) return go({ v: 'settings' });
   openMenu(e, [{ title: `${pr.emoji} ${pr.name}` },
+    { ic: 'trophy', t: 'Mes succès', fn: () => go({ v: 'awards' }) },
     { ic: 'users', t: 'Changer de profil', fn: switchProfile },
     { ic: 'gear', t: 'Modifier le profil', fn: editProfileModal },
     { ic: 'devices', t: 'Mes appareils', fn: devicesModal },
@@ -2569,8 +2533,12 @@ function connectEvents() {
   evSrc.onmessage = e => { try { onEvent(JSON.parse(e.data)); } catch (err) { console.error(err); } };
 }
 function onEvent(m) {
+  if (m.type === 'jam-link') return auraJoin(m.url);
+  if (JR && !m.away && /^(jam|react|cmd)/.test(m.type)) return;                    // je suis dans la Jam de quelqu'un d'autre
+  if (!JAMS && /^(jam-|react)/.test(m.type)) return;                               // Jam d'un autre profil de ce PC
   if (m.type === 'devices') return onDevices(m);
   if (m.type === 'lib' && m.from !== DEV.id && syncKeys().includes(m.key)) {
+    if (m.key === 'stats') return statMerge(m.value);
     S[m.key] = m.value; store.set(m.key, m.value);
     // écoutes, compteurs, positions… changent à chaque titre : on les garde sans redessiner la page
     if (['hist', 'recents', 'plays', 'epPos', 'searches', 'downloads'].includes(m.key)) return;
@@ -2602,11 +2570,12 @@ function onEvent(m) {
   if (m.type === 'jam-event') {
     onJamPlusEvent(m);
     if (m.kind === 'join') toast(`${m.by.emoji} ${m.by.name} a rejoint la Jam`, 'users');
-    if (m.kind === 'add' && GUEST && m.by.name !== store.get('jamName')) toast(`${m.by.name} a ajouté « ${m.track.title} »`, 'users', m.track);
+    if (m.kind === 'add' && jamGuest() && m.by.name !== jamProfile().name) toast(`${m.by.name} a ajouté « ${m.track.title} »`, 'users', m.track);
   }
 }
 function onDevices(m) {
   if (GUEST) return;
+  if (JR) { devices = m.devices.filter(d => d.id !== DEV.id); activeId = m.active; return; }
   const wasRemote = !!remoteDev();
   const known = new Set(devices.map(d => d.id));
   devices = m.devices.filter(d => d.id !== DEV.id);
@@ -2634,13 +2603,12 @@ function applyRemoteState(d) {
   if (changed) {
     renderNowPlaying(true); loadLyrics(s.track);
     getColors(s.track).then(c => P.track?.id === s.track.id && applyColors(c));
-    if (videoActive()) loadVideo(s.track);
   } else if (rpTab === 'queue') refreshRightPanel();
 }
 function updateRemoteUI() {
   const rd = remoteDev(), bar = $('#remote-bar');
   document.body.classList.toggle('remote-mode', !!rd);
-  if (rd) { bar.querySelector('.rb-lab').textContent = GUEST ? 'Jam de ' : 'Lecture sur '; bar.querySelector('b').textContent = rd.name; $('#remote-listen').textContent = GUEST ? (jamFollow ? 'Options' : 'Écouter aussi ici') : 'Écouter ici'; }
+  if (rd) { bar.querySelector('.rb-lab').textContent = jamGuest() ? 'Jam de ' : 'Lecture sur '; bar.querySelector('b').textContent = rd.name; $('#remote-listen').textContent = jamGuest() ? (jamFollow ? 'Options' : 'Écouter aussi ici') : 'Écouter ici'; }
   const n = devices.length;
   $$('#btn-devices, #np-devices').forEach(b => { b.classList.toggle('on', !!rd); b.classList.toggle('has-dev', n > 0); });
 }
@@ -2688,7 +2656,7 @@ function applySession(s) {
 }
 function listenHere() {
   E.ensure();
-  if (GUEST) return jamModal();   // on profite du clic pour débloquer l'audio de cet appareil
+  if (jamGuest()) return jamModal();   // on profite du clic pour débloquer l'audio de cet appareil
   const rd = remoteDev(); if (!rd) return;
   sendCmd(rd.id, 'transfer-to', { to: DEV.id });
   toast(`Transfert depuis ${rd.name}…`, 'devices');
@@ -2717,7 +2685,7 @@ function devicesModal() {
   modal(`<h2 style="display:flex;align-items:center;gap:10px">${icon('devices')} Appareils</h2>
     <div id="dev-list" class="dev-list">${devicesHTML()}</div>
     <div class="set-row" style="padding:16px 4px 0"><div class="lab"><b>Contrôle partagé</b><small>Un seul appareil joue ; les boutons des autres le pilotent (pause, suivant…).</small></div><button class="switch ${S.settings.linked ? 'on' : ''}" id="dev-linked"></button></div>
-    <div class="row" style="justify-content:space-between">${!IS_LAN && !STANDALONE ? `<button class="btn" id="dev-pair">${icon('phone')}Connecter un téléphone</button>` : isMobile() ? `<button class="btn" id="dev-deck">${icon('phone')}Mode paysage</button>` : '<span></span>'}<button class="btn solid" data-close>Fermer</button></div>`, m => {
+    <div class="row" style="justify-content:space-between">${!IS_LAN && !STANDALONE ? `<button class="btn" id="dev-pair">${icon('phone')}Connecter un téléphone</button>` : isMobile() && deckOk() ? `<button class="btn" id="dev-deck">${icon('phone')}Mode paysage</button>` : '<span></span>'}<button class="btn solid" data-close>Fermer</button></div>`, m => {
     $('#dev-pair', m)?.addEventListener('click', pairModal);
     $('#dev-deck', m)?.addEventListener('click', () => { closeModal(); deckOpen(); });
     $('#dev-linked', m).onclick = e => { S.settings.linked = !S.settings.linked; e.currentTarget.classList.toggle('on'); save('settings'); onDevices({ devices: [...devices], active: activeId }); };
@@ -2747,7 +2715,7 @@ async function pairModal() {
 const REACTS = ['🔥', '❤️', '😂', '🙌', '🎉', '💃'];
 let jamFollow = store.get('jamFollow', false);
 function jamPost(path, body = {}) {
-  return fetch(`/api/jam/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gid: DEV.id, ...body }) })
+  return fetch(jamUrl(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gid: JID(), ...body }) })
     .then(r => { if (!r.ok) throw r; return r.json(); });
 }
 function guestAction(cmd, d = {}) {
@@ -2767,9 +2735,10 @@ function guestAction(cmd, d = {}) {
   return true;
 }
 let JAM_SVG = null, JCHAT = [], JTRK = new Map();
-const jamMe = () => GUEST ? JAMS?.guests.find(g => g.id === DEV.id) || null : null;
-const jamCanControl = () => !GUEST || !!(jamMe()?.control ?? JAMS?.control);
+const jamMe = () => jamGuest() ? JAMS?.guests.find(g => g.id === JID()) || null : null;
+const jamCanControl = () => !jamGuest() || !!(jamMe()?.control ?? JAMS?.control);
 function onJam(j) {
+  if (j?.profile && !jamGuest() && ME?.profile && ME.profile.id !== j.profile) j = null;      // Jam d'un autre profil de ce PC : elle se rejoint, elle ne se pilote pas
   const had = !!JAMS;
   if (j?.svg) JAM_SVG = j.svg;
   if (j?.chat) JCHAT = j.chat;
@@ -2780,7 +2749,8 @@ function onJam(j) {
   const pill = $('#btn-jam');
   pill.querySelector('span').innerHTML = j ? `<i>Jam · </i>${j.guests.length + 1}` : 'Jam';
   pill.classList.toggle('live', !!j);
-  if (GUEST) {
+  if (jamGuest()) {
+    if (!j && JR) { if (!had) return; const r = JRECAP; JRECAP = null; jamLeave(true); modal(r ? recapHTML(r) : '<h2>La Jam est terminée 👋</h2><div class="row"><button class="btn solid" data-close>OK</button></div>'); return; }
     if (!j) { if (had) { E.pause(); setPaused(true, { silent: true }); $('#game')?.remove(); modal(JRECAP ? recapHTML(JRECAP) : `<h2>La Jam est terminée 👋</h2><p style="color:var(--sub)">Merci d'avoir mis l'ambiance !</p><div class="row"><a class="btn solid" href="/jam/leave">OK</a></div>`); } jamPlusOn(null); return; }
     const rd = remoteDev();
     if (rd) applyRemoteState(rd); else { M = null; setPaused(true, { silent: true }); }
@@ -2790,16 +2760,15 @@ function onJam(j) {
   jamPlusOn(j);
 }
 async function jamModal() {
-  if (OFFLINE && !JAMS) return offlineToast('La Jam');
-  modal(`<div id="jam-body" class="jam-body"></div>`);
-  if (JAMS) { try { const r = await api('/api/jam'); if (r) { JAMS = null; onJam(r); } } catch { } }
+    modal(`<div id="jam-body" class="jam-body"></div>`);
+  if (JAMS) { try { const r = await jamGet(); if (r) { JAMS = null; onJam(r); } } catch { } }
   renderJamBody();
 }
 function reactBarHTML() { return `<div class="react-row">${REACTS.map(e => `<button class="react-btn" data-react="${e}">${e}</button>`).join('')}</div>`; }
 function jamTrack(t) { if (t?.id) JTRK.set(t.id, t); return t; }
 function jamBy(t) { return t.by || JAMS?.tracks?.[t.id]?.by || ''; }
 function voteHTML(t) {
-  const vs = JAMS?.votes?.[t.id] || {}, vals = Object.values(vs), up = vals.filter(v => v > 0).length, dn = vals.filter(v => v < 0).length, mine = vs[DEV.id] || 0;
+  const vs = JAMS?.votes?.[t.id] || {}, vals = Object.values(vs), up = vals.filter(v => v > 0).length, dn = vals.filter(v => v < 0).length, mine = vs[JID()] || 0;
   return `<div class="jvote" data-tid="${esc(t.id)}"><button class="jv up ${mine > 0 ? 'on' : ''}" data-v="1" title="J'aime">👍<span>${up || ''}</span></button><button class="jv dn ${mine < 0 ? 'on' : ''}" data-v="-1" title="Bof">👎<span>${dn || ''}</span></button></div>`;
 }
 function jamRowHTML(t, cls = '') {
@@ -2812,28 +2781,38 @@ function renderJamBody() {
   const closeBtns = () => $$('[data-close]', b).forEach(x => x.onclick = closeModal);
   if (!JAMS) {
     md.classList.remove('jam-wide');
-    if (GUEST) { b.innerHTML = '<h2>Jam terminée</h2><div class="row"><button class="btn solid" data-close>Fermer</button></div>'; closeBtns(); return; }
-    b.innerHTML = `<div class="jam-intro"><div class="jam-orb">${icon('users')}</div><h2>Lance une Jam</h2>
-      <p>Tes amis scannent un QR code avec leur téléphone (même Wi-Fi) et ajoutent leurs sons à la file. Ils votent pour les sons, discutent, jouent au blind test et un classement désigne le meilleur DJ de la soirée.</p>
-      <button class="btn solid big" id="jam-start">${icon('sparkle')}Démarrer la Jam</button></div><div class="row"><button class="btn ghost" data-close>Fermer</button></div>`;
+    if (jamGuest()) { b.innerHTML = '<h2>Jam terminée</h2><div class="row"><button class="btn solid" data-close>Fermer</button></div>'; closeBtns(); return; }
+    b.innerHTML = `<div class="jam-intro"><div class="jam-orb">${icon('users')}</div><h2>Écoutez et jouez ensemble</h2>
+      <p>Chacun ajoute ses sons, vote, discute et joue au blind test. Tes amis rejoignent depuis leur appli Aura avec leur compte, ou en scannant le QR code.</p>
+      <div class="jn-two"><button class="btn solid big" id="jam-start">${icon('sparkle')}Lancer une Jam</button><button class="btn big" data-jjoin>${icon('users')}Rejoindre une Jam</button></div>
+      <label class="jn-priv"><span><b>Jam privée</b><small>Un mot de passe sera demandé pour la rejoindre sur le réseau.</small></span><input type="text" id="jam-pwd" maxlength="30" placeholder="Publique" autocomplete="off"></label></div>
+      <div class="row"><button class="btn ghost" data-close>Fermer</button></div>`;
     closeBtns();
-    $('#jam-start', b).onclick = async () => { try { const r = await (await fetch('/api/jam/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device: DEV.id }) })).json(); onJam(r); renderJamBody(); toast('Jam lancée 🎉 Fais scanner le QR code !', 'users'); } catch { toast('Impossible de lancer la Jam', 'close'); } };
+    $('#jam-start', b).onclick = async () => {
+      const r = await fetch('/api/jam/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device: DEV.id, pwd: $('#jam-pwd', b).value, card: myCard() }) }).catch(() => null);
+      const j = await r?.json().catch(() => null);
+      if (r?.status === 409) return toast(`${j?.name || 'Quelqu\'un'} a déjà une Jam en cours ici : rejoins-la`, 'users');
+      if (!r?.ok || !j?.code) return toast(STANDALONE ? 'Pour lancer une Jam, allume Aura sur ton PC et relie ce téléphone (Réglages). Tu peux quand même en rejoindre un.' : 'Impossible de lancer la Jam', 'close');
+      onJam(j); renderJamBody(); statBump('jamHost'); statSave(); toast('Jam lancée 🎉 Tes amis peuvent la rejoindre !', 'users');
+    };
     return;
   }
   if (GUEST && !jamMe()) return renderJoinForm(b);
+  if (JR && !jamMe()) { b.innerHTML = '<div class="pair-wait"><span class="dot"></span><span class="w">Connexion à la Jam…</span></div><div class="row"><button class="btn ghost" data-jleave>Quitter</button></div>'; jamPost('join', jamProfile()).then(j => { JAMS = null; onJam(jamClean(j)); }).catch(() => { }); return; }
   if (bd) delete bd.dataset.lock;
   md.classList.add('jam-wide');
-  b.innerHTML = `<div class="jam-head"><h2 class="jam-title">${icon('users')} ${GUEST ? `Jam de ${esc(JAMS.hostName)}` : 'Ta Jam'} <span class="live-dot">EN DIRECT</span></h2>
-      <div class="jam-head-act">${GUEST ? `<button class="btn ghost sm" id="jam-rename">${esc(jamMe().emoji)} ${esc(jamMe().name)} · modifier</button><a class="btn ghost sm" href="/jam/leave">Quitter</a>` : `<button class="btn ghost sm" id="jam-tv-btn">📺 Grand écran</button><button class="btn ghost sm" id="jam-stop">${icon('close')}Terminer la Jam</button>`}<button class="icon-btn jam-x" data-close aria-label="Fermer">${icon('close')}</button></div></div>
+  b.innerHTML = `<div class="jam-head"><h2 class="jam-title">${icon('users')} ${jamGuest() ? `Jam de ${esc(JAMS.hostName)}` : 'Ta Jam'} <span class="live-dot">EN DIRECT</span></h2>
+      <div class="jam-head-act">${jamGuest() ? `${JR ? `<button class="btn ghost sm" data-go='{"v":"awards"}' data-close>${esc(jamMe().emoji)} ${esc(jamMe().name)}</button>` : `<button class="btn ghost sm" id="jam-rename">${esc(jamMe().emoji)} ${esc(jamMe().name)} · modifier</button>`}${jamLeaveBtn('ghost sm', 'Quitter')}` : `<button class="btn ghost sm" id="jam-tv-btn">📺 Grand écran</button><button class="btn ghost sm" id="jam-stop">${icon('close')}Terminer la Jam</button>`}<button class="icon-btn jam-x" data-close aria-label="Fermer">${icon('close')}</button></div></div>
     <div class="jam-cols">
       <section class="jam-col jam-left">
-        ${GUEST ? `<div class="set-row jam-follow-row"><div class="lab"><b>Écouter aussi sur ce téléphone</b><small>Le son est synchronisé avec l'hôte.</small></div><button class="switch ${jamFollow ? 'on' : ''}" id="jam-follow"></button></div>
+        ${jamGuest() ? `<div class="set-row jam-follow-row"><div class="lab"><b>Écouter aussi sur ce téléphone</b><small>Le son est synchronisé avec l'hôte.</small></div><button class="switch ${jamFollow ? 'on' : ''}" id="jam-follow"></button></div>
           <p class="jam-hint">🎵 Cherche un son et touche-le : il part directement dans la file de la Jam.</p>`
       : `<div class="jam-invite"><div class="qr" id="jam-qr">${JAM_SVG || ''}</div><div class="jam-code">${esc(JAMS.code).split('').map(c => `<span>${c}</span>`).join('')}</div>
-          <p class="jam-hint">Scanne avec l'appareil photo (même Wi-Fi), ou ouvre :<br><code>${esc(JAMS.url)}</code></p></div>`}
-        <div class="jam-sec-h"><b>Participants</b>${GUEST ? '' : `<label class="jam-all"><small>Tous contrôlent</small><button class="switch sm ${JAMS.control ? 'on' : ''}" id="jam-ctl" title="Donner ou retirer le contrôle de la lecture à tout le monde"></button></label>`}</div>
+          <p class="jam-hint">Scanne avec l'appareil photo (même Wi-Fi), ou ouvre :<br><code>${esc(JAMS.url)}</code></p>
+          <label class="jn-priv"><span><b>${JAMS.lock ? '🔒 Jam privée' : 'Jam publique'}</b><small>Visible dans « Rejoindre une Jam ». Mets un mot de passe pour la rendre privée.</small></span><input type="text" id="jam-pwd" maxlength="30" placeholder="${JAMS.lock ? '••••' : 'Aucun'}" autocomplete="off"></label></div>`}
+        <div class="jam-sec-h"><b>Participants</b>${jamGuest() ? '' : `<label class="jam-all"><small>Tous contrôlent</small><button class="switch sm ${JAMS.control ? 'on' : ''}" id="jam-ctl" title="Donner ou retirer le contrôle de la lecture à tout le monde"></button></label>`}</div>
         <div id="jam-people" class="jam-plist"></div>
-        ${GUEST ? '' : jamOptsHTML()}
+        ${jamGuest() ? '' : jamOptsHTML()}
       </section>
       <section class="jam-col jam-mid">
         <div id="jam-now"></div>
@@ -2859,11 +2838,12 @@ function renderJamBody() {
     e.preventDefault(); const inp = $('#jam-msg', b), text = inp.value.trim(); if (!text) return;
     inp.value = ''; jamPost('chat', { text }).catch(() => { toast('Message non envoyé', 'close'); inp.value = text; });
   };
-  if (GUEST) {
+  if (jamGuest()) {
     $('#jam-follow', b).onclick = e => { E.ensure(); jamFollow = !jamFollow; store.set('jamFollow', jamFollow); e.currentTarget.classList.toggle('on', jamFollow); followTick(); };
-    $('#jam-rename', b).onclick = () => renderJoinForm(b, true);
+    $('#jam-rename', b)?.addEventListener('click', () => renderJoinForm(b, true));
   } else {
     $('#jam-ctl', b).onclick = e => { const on = !JAMS.control; e.currentTarget.classList.toggle('on', on); fetch('/api/jam/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ control: on }) }); };
+    $('#jam-pwd', b).onchange = e => { const pwd = e.target.value.trim(); jamSet({ pwd }); JAMS.lock = !!pwd; $('.jn-priv b', b).textContent = pwd ? '🔒 Jam privée' : 'Jam publique'; toast(pwd ? 'Mot de passe activé 🔒' : 'Jam publique : ouverte à tout le réseau', 'users'); };
     $('#jam-stop', b).onclick = () => { fetch('/api/jam/stop', { method: 'POST' }); onJam(null); closeModal(); toast('Jam terminée', 'users'); };
     if (!JAM_SVG) api('/api/jam').then(r => { if (r?.svg) { JAM_SVG = r.svg; const q = $('#jam-qr'); if (q) q.innerHTML = r.svg; } }).catch(() => { });
   }
@@ -2872,17 +2852,17 @@ function renderJamBody() {
 }
 function updateJam() {
   const b = $('#jam-body'); if (!b) return;
-  if (!$('#jam-up', b) || !JAMS || (GUEST && !jamMe())) { if (!$('#jam-name', b)) renderJamBody(); return; }
+  if (!$('#jam-up', b) || !JAMS || (jamGuest() && !jamMe())) { if (!$('#jam-name', b)) renderJamBody(); return; }
   const st = JAMS.state;
   // participants
-  const all = [{ id: JAMS.host, name: JAMS.hostName, emoji: JAMS.hostEmoji || '👑', host: true }, ...JAMS.guests];
-  $('#jam-people', b).innerHTML = all.map(g => `<div class="jam-pr"><span class="jam-av sm">${esc(g.emoji)}</span><div class="jp-n"><b>${esc(g.name)}${g.id === DEV.id && GUEST ? ' <em>(toi)</em>' : ''}</b><small>${g.host ? 'Hôte' : g.control ? 'Peut contrôler la lecture' : 'Ajoute des sons et vote'}</small></div>${!GUEST && !g.host ? `<button class="switch sm ${g.control ? 'on' : ''}" data-jctl="${esc(g.id)}" title="Contrôle de la lecture (pause, suivant…)"></button>` : ''}</div>`).join('')
+  const all = [{ id: JAMS.host, name: JAMS.hostName, emoji: JAMS.hostEmoji || '👑', host: true, card: JAMS.hostCard }, ...JAMS.guests];
+  $('#jam-people', b).innerHTML = all.map(g => `<div class="jam-pr" ${g.card ? `data-card="${esc(g.host ? 'host' : g.id)}"` : ''}><span class="jam-av sm ${g.card?.frame ? 'fr-' + esc(g.card.frame) : ''}">${esc(g.emoji)}</span><div class="jp-n"><b>${esc(g.name)}${lvlChip(g.card)}${g.id === JID() && jamGuest() ? ' <em>(toi)</em>' : ''}</b><small>${g.card?.title ? esc(g.card.title) + ' · ' : ''}${g.host ? 'Hôte' : g.control ? 'Peut contrôler la lecture' : 'Ajoute des sons et vote'}</small></div>${!jamGuest() && !g.host ? `<button class="switch sm ${g.control ? 'on' : ''}" data-jctl="${esc(g.id)}" title="Contrôle de la lecture (pause, suivant…)"></button>` : ''}</div>`).join('')
     + (JAMS.guests.length ? '' : `<p class="jam-hint pulse-txt">En attente de tes amis…</p>`);
   const ctl = $('#jam-ctl', b); if (ctl) ctl.classList.toggle('on', !!JAMS.control);
   const q = $('#jam-qr', b); if (q && !q.innerHTML && JAM_SVG) q.innerHTML = JAM_SVG;
   // en cours
   $('#jam-now', b).innerHTML = st?.track ? `<div class="jam-now">${coverHTML(jamTrack(st.track))}<div class="jn-t"><small>${st.paused ? 'En pause' : 'En cours'}${jamBy(st.track) ? ` · ajouté par ${esc(jamBy(st.track))}` : ''}</small><div class="tt">${esc(st.track.title)}</div><div class="ta">${esc(st.track.artist || '')}</div>${jamNoteHTML(st.track)}<div class="jn-act">${voteHTML(st.track)}${skipHTML()}</div></div></div>`
-    : `<div class="jam-now empty"><p class="jam-hint">${GUEST ? 'L\'hôte n\'a encore rien lancé.' : 'Lance un son pour démarrer la Jam.'}</p></div>`;
+    : `<div class="jam-now empty"><p class="jam-hint">${jamGuest() ? 'L\'hôte n\'a encore rien lancé.' : 'Lance un son pour démarrer la Jam.'}</p></div>`;
   // à suivre
   const up = (st?.up || []).slice(0, 12);
   $('#jam-up-n', b).textContent = st?.up?.length ? `${st.up.length} titre${st.up.length > 1 ? 's' : ''}` : '';
@@ -2900,7 +2880,7 @@ function updateJam() {
 }
 function chatMsgHTML(m) {
   const tm = new Date(m.at * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  return `<div class="jm ${m.gid === DEV.id ? 'me' : ''}"><span class="jam-av xs">${esc(m.emoji)}</span><div class="jm-b"><small>${esc(m.name)}${m.host ? ' · hôte' : ''} · ${tm}</small><p>${esc(m.text)}</p></div></div>`;
+  return `<div class="jm ${m.gid === JID() ? 'me' : ''}"><span class="jam-av xs">${esc(m.emoji)}</span><div class="jm-b"><small>${esc(m.name)}${m.host ? ' · hôte' : ''} · ${tm}</small><p>${esc(m.text)}</p></div></div>`;
 }
 function renderChat() {
   const c = $('#jam-chat'); if (!c) return;
@@ -2915,16 +2895,16 @@ function onJamChat(m) {
     $('.jam-chat-empty', c)?.remove();
     const near = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
     c.insertAdjacentHTML('beforeend', chatMsgHTML(m));
-    if (near || m.gid === DEV.id) c.scrollTop = c.scrollHeight;
-  } else if (m.gid !== DEV.id) toast(`${m.emoji} ${m.name} : ${m.text.slice(0, 80)}`, 'users', null, { label: 'Répondre', fn: jamModal });
+    if (near || m.gid === JID()) c.scrollTop = c.scrollHeight;
+  } else if (m.gid !== JID()) toast(`${m.emoji} ${m.name} : ${m.text.slice(0, 80)}`, 'users', null, { label: 'Répondre', fn: jamModal });
 }
 document.addEventListener('click', e => {
   const v = e.target.closest('.jvote .jv');
   if (v) {
     const tid = v.closest('.jvote').dataset.tid, t = JTRK.get(tid); if (!t || !JAMS) return;
-    const want = +v.dataset.v, mine = JAMS.votes?.[tid]?.[DEV.id] || 0, nv = mine === want ? 0 : want;
+    const want = +v.dataset.v, mine = JAMS.votes?.[tid]?.[JID()] || 0, nv = mine === want ? 0 : want;
     JAMS.votes = JAMS.votes || {}; const vs = JAMS.votes[tid] = { ...(JAMS.votes[tid] || {}) };
-    if (nv) vs[DEV.id] = nv; else delete vs[DEV.id];
+    if (nv) vs[JID()] = nv; else delete vs[JID()];
     updateJam();
     jamPost('vote', { track: slim(t), v: nv }).catch(() => toast('Vote non pris en compte', 'close'));
     return;
@@ -2972,7 +2952,7 @@ function floatEmoji(e, by) {
 }
 function react(e) { floatEmoji(e, { name: '' }); jamPost('react', { emoji: e }).catch(() => { }); }
 function followTick() {
-  if (!GUEST) return;
+  if (!jamGuest()) return;
   const s = JAMS?.state;
   if (!jamFollow || !s?.track || !M) { if (E.a.src && !E.a.paused) E.pause(); return; }
   const target = remoteTime();
@@ -3128,6 +3108,7 @@ async function addRareRow(v, q, alive, param, key, name, sub) {
 let histDirty = false;
 function histAdd(t) {
   if (!t?.id) return;
+  statBump('plays');
   S.hist.push([t.id, Math.round(Date.now() / 60000), 0, (t.artist || '').slice(0, 60), (t.title || '').slice(0, 80), t.artistId || '']);
   if (S.hist.length > 5000) S.hist = S.hist.slice(-5000);
   histDirty = true;
@@ -3345,6 +3326,10 @@ function bindMobile() {
   swipe($('#player'), { left: () => isMobile() && next(), right: () => isMobile() && prev() });
   swipe($('#np .np-stage'), { left: () => npMode === 'cover' && next(), right: () => npMode === 'cover' && prev(), down: () => npMode !== 'lyrics' && closeNP() });
   swipe($('#np .np-head'), { down: closeNP });
+  // téléphone : la file s'ouvre par-dessus le lecteur plein écran, elle doit donc sortir de #app (qui passe dessous)
+  const rp = $('#rightpanel'), home = document.createComment('rp'), mq = matchMedia('(max-width: 768px)'); rp.after(home);
+  const place = () => { if (mq.matches) document.body.appendChild(rp); else home.before(rp); };
+  place(); mq.addEventListener?.('change', place);
   $('#rp-close').onclick = () => toggleRP();
   $('#np-devices').onclick = devicesModal;
   $('#np-deck').onclick = deckOpen;
@@ -3389,7 +3374,7 @@ async function boot() {
   $('.avatar').onclick = e => GUEST ? null : profileMenu(e);
   updateInboxBadge();
   connectEvents();
-  if (GUEST) setTimeout(guestJoin, 900);
+  if (GUEST) setTimeout(guestJoin, 900); else { if (JAMS) onJam(JAMS); setTimeout(jamResume, 1500); }
   if (STANDALONE) {
     setTimeout(checkNativeUpdate, 3000); setTimeout(checkNativeUpdate, 20000); setInterval(checkNativeUpdate, 6 * 3600000); mergePhoneDl(); setTimeout(dlWatch, 1500);
     setInterval(mergePhoneDl, 20000);                       // titres arrivés par câble USB
@@ -3400,17 +3385,17 @@ async function boot() {
   L.trOn = !!S.settings.lyricsTr;
   watchAudioOut();
   if (STANDALONE) { alarmSchedule(true); setTimeout(pushBrowse, 4000); setInterval(pushBrowse, 5 * 60000); }
-  if (window.AuraNative?.takePending) setTimeout(() => { const pj = AuraNative.takePending(); if (/^window\.(auraAlarm|auraPlayFrom) && /.test(pj || '')) new Function(pj)(); }, 1800);   // ouvert par le réveil / Android Auto
+  if (window.AuraNative?.takePending) setTimeout(() => { const pj = AuraNative.takePending(); if (/^window\.(auraAlarm|auraPlayFrom|auraJoin) && /.test(pj || '')) new Function(pj)(); }, 1800);   // ouvert par le réveil / Android Auto
   setTimeout(() => checkReleases(), 15000); setInterval(() => checkReleases(), 3 * 3600e3);
   if (new URLSearchParams(location.search).has('paired')) { history.replaceState(null, '', '/'); setTimeout(() => toast('Téléphone connecté à ton PC ✓', 'check'), 1200); }
-  applySettings();
+  applySettings(); if (S.settings.theme) applyColors(palette); awardsFrame();
   applyVolume();
   syncModeButtons();
   renderSidebar();
   // chaque image de pochette apparaît en fondu une fois chargée
   document.addEventListener('load', e => { if (e.target.tagName === 'IMG' && e.target.parentElement?.classList.contains('cover')) e.target.classList.add('loaded'); }, true);
   document.addEventListener('error', e => { if (e.target.tagName === 'IMG' && e.target.parentElement?.classList.contains('cover')) { const u = e.target.src; if (!u.includes('/api/img')) e.target.src = `/api/img?u=${encodeURIComponent(u)}`; } }, true);
-  if (store.get('rpOpen', false)) { document.body.classList.add('rp-open'); }
+  if (store.get('rpOpen', false) && !isMobile()) document.body.classList.add('rp-open');
   setRPTab(rpTab);
   // une session ou une page sauvegardée abîmée ne doit jamais bloquer le démarrage
   if (!GUEST) try { restoreSession(); } catch (e) { console.warn('session ignorée', e); store.set('session', null); P.track = null; P.list = []; }
@@ -3675,7 +3660,6 @@ function setOffline(off) {
   }
   if (off) {
     toast('Pas de connexion : mode hors ligne activé', 'download');
-    if (npMode === 'video') setNPMode('cover');
     if (needsNet(route)) go({ v: 'library' }, { replace: true });
     else if (route.v === 'search' && route.q) render();
   } else {

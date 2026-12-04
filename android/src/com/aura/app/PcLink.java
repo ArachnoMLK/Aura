@@ -123,14 +123,14 @@ public final class PcLink {
             }
             for (InetAddress t : targets) sk.send(new DatagramPacket(msg, msg.length, t, 5174));
             long end = System.currentTimeMillis() + waitMs;
-            byte[] buf = new byte[512];
+            byte[] buf = new byte[1024];
             while (System.currentTimeMillis() < end) {
                 DatagramPacket p = new DatagramPacket(buf, buf.length);
                 try { sk.receive(p); } catch (SocketTimeoutException te) { continue; }
                 JsonObject o = J.parse(new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8));
                 String host = p.getAddress().getHostAddress();
                 if (o.get("aura") == null || !seen.add(host)) continue;
-                out.add(J.o("host", host, "port", String.valueOf(o.get("port")), "name", J.s(o, "name")));
+                out.add(J.o("host", host, "port", String.valueOf(o.get("port")), "name", J.s(o, "name"), "jam", J.obj(o, "jam")));
             }
         } catch (Exception e) {
             pf.log("discover " + e);
