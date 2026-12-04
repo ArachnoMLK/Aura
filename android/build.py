@@ -5,7 +5,7 @@ Outils : JDK 17 + build-tools Android (d8, aapt2, zipalign, apksigner) + android
 rangés comme ceci : <outils>/jdk/jdk-17*, <outils>/bt/android-16, <outils>/plat/android-36/android.jar
 Usage : python build.py   (ou double-clic sur build.bat)
 """
-import glob, os, shutil, subprocess, sys, zipfile
+import glob, os, re, shutil, subprocess, sys, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # dossier des outils : variable AURA_OUTILS, sinon le chemin écrit dans outils.txt (fichier local, non publié), sinon android/outils
@@ -36,6 +36,9 @@ def step(n, msg):
 # version
 vf = os.path.join(HERE, "version.txt")
 code = int(open(vf).read().strip()) + 1 if os.path.exists(vf) else 1
+news = re.search(r"\{ v: (\d+)", open(os.path.join(HERE, "..", "static", "news.js"), encoding="utf-8").read())
+if not news or int(news.group(1)) != code:
+    sys.exit(f"Ajoute d'abord les nouveautés de la version 1.{code} en haut de static/news.js (elles s'affichent à l'ouverture).")
 open(vf, "w").write(str(code))
 name = f"1.{code}"
 

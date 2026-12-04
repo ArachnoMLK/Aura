@@ -1704,8 +1704,10 @@ function viewSettings(v) {
       ${!STANDALONE && !IS_LAN ? `<div class="set-row"><div class="lab"><b>Envoyer sur le téléphone par câble</b><small>Branche ton téléphone en USB : le PC télécharge vite et copie les titres dans Aura du téléphone (beaucoup plus rapide que le Wi-Fi). Depuis une playlist : ⋯ → « Envoyer sur le téléphone ».</small></div><button class="btn" id="set-usb">${icon('phone')}Titres likés</button></div>` : ''}
       <div class="set-row"><div class="lab"><b>Données locales</b><small>${S.liked.length} likés · ${S.playlists.length} playlists · ${Object.keys(S.downloads).length} téléchargés</small></div><button class="btn" id="export">Exporter</button><button class="btn" id="import">Importer</button></div>
     </div>
-    ${GUEST || (IS_LAN && !STANDALONE) ? '' : `<div class="set-group"><h2>Mises à jour</h2>
-      <div class="set-row"><div class="lab"><b>Version d'Aura</b><small>Aura vérifie tout seul sur GitHub s'il existe une version plus récente.${STANDALONE ? '' : ' Pour mettre à jour le téléphone par câble : « Installer sur Android.bat », dans le dossier Aura.'}</small></div><button class="btn" id="set-upd">${icon('download')}Vérifier</button></div>
+    ${GUEST ? '' : `<div class="set-group"><h2>Mises à jour</h2>
+      <div class="set-row"><div class="lab"><b>Nouveautés d'Aura</b><small>Ce qui a changé dans les dernières versions.</small></div><button class="btn" id="set-news">${icon('sparkle')}Voir</button></div>
+      ${IS_LAN && !STANDALONE ? '' : `
+      <div class="set-row"><div class="lab"><b>Version d'Aura</b><small>Aura vérifie tout seul sur GitHub s'il existe une version plus récente.${STANDALONE ? '' : ' Pour mettre à jour le téléphone par câble : « Installer sur Android.bat », dans le dossier Aura.'}</small></div><button class="btn" id="set-upd">${icon('download')}Vérifier</button></div>`}
     </div>`}</div>`;
   makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); return st.crossfade / 12; } });
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
@@ -1717,6 +1719,7 @@ function viewSettings(v) {
   $$('[data-sleep]', v).forEach(b => b.onclick = () => { setSleep(b.dataset.sleep); rerender(); });
   $('#dev-name', v).onchange = e => { DEV.name = e.target.value.trim() || DEV.name; store.set('device', DEV); connectEvents(); toast('Nom enregistré', 'check'); };
   $('#set-devices', v).onclick = devicesModal;
+  $('#set-news', v)?.addEventListener('click', () => newsOpen(34));
   $('#set-upd', v)?.addEventListener('click', () => STANDALONE ? checkNativeUpdate(true) : checkPcUpdate(true));
   $('#set-prof-edit', v)?.addEventListener('click', editProfileModal);
   $('#set-prof-switch', v)?.addEventListener('click', switchProfile);
@@ -3047,6 +3050,7 @@ async function checkNativeUpdate(manual = false) {
   if (!u?.available) { if (manual) updNone(u); return; }
   if (updAsked && !manual) return;
   updAsked = true;
+  while (!manual && $('#modal-root .backdrop')) await sleep(1500);      // une fenêtre à la fois
   const src = u.from === 'github' ? 'GitHub' : 'ton PC';
   updModal(u, `Elle se télécharge depuis ${src}, puis Android te demande de confirmer l'installation.`, async () => {
     const r = await fetch('/api/native/update/install', { method: 'POST' }).then(x => x.json()).catch(() => ({ error: 'réseau' }));
@@ -3068,7 +3072,8 @@ async function checkPcUpdate(manual = false) {
   const u = await api('/api/update' + (manual ? '?force=1' : '')).catch(() => null);
   if (!u?.available) { if (manual) updNone(u); return; }
   if (u.dev) { if (manual) toast(`Aura ${u.name} est sur GitHub : ce dossier est une copie Git, fais « git pull »`, 'download'); return; }
-  if (!manual && (store.get('updPc', 0) === u.code || $('#modal-root .backdrop'))) return;   // proposée une seule fois par version
+  while (!manual && $('#modal-root .backdrop')) await sleep(1500);
+  if (!manual && store.get('updPc', 0) === u.code) return;   // proposée une seule fois par version
   store.set('updPc', u.code);
   updModal(u, 'Elle se télécharge depuis GitHub, puis Aura redémarre tout seul (la musique s\'arrête quelques secondes).', async () => {
     const r = await fetch('/api/update/install', { method: 'POST' }).then(x => x.json()).catch(() => ({ error: 'réseau' }));
@@ -3409,6 +3414,7 @@ async function boot() {
   (document.fonts?.ready || Promise.resolve()).then(() => setTimeout(hide, 650));
   setTimeout(hide, 2500);
   setTimeout(() => booted = true, 1500);
+  setTimeout(newsCheck, 1800);
 }
 function playRoute(r) {
   if (r.v === 'artist') return mapi(`/api/music/artist/${r.id}`).then(a => playList(a.top, 0, a.name, r)).catch(() => toast('Artiste indisponible', 'close'));
