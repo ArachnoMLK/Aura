@@ -622,7 +622,7 @@ function onAudioError(d = E.decks[E.active]) {
     const at = d.audio.currentTime || d.startAt || 0;
     setTimeout(async () => {
       if (still()) await fetch(`/api/prepare/${t.id}?light=1&fresh=1`).catch(() => { });
-      if (still()) E.load(t, { startAt: at }); else if (P.paused) setLoading(false);
+      if (still()) { E.load(t, { startAt: at }); if (RX.cur?.x === t.id) RX.cur.a = RX.cur.pos = null; } else if (P.paused) setLoading(false);
     }, P.retry.n === 1 ? 500 : 2500);
     return;
   }
@@ -2915,6 +2915,7 @@ document.addEventListener('click', e => {
     JAMS.votes = JAMS.votes || {}; const vs = JAMS.votes[tid] = { ...(JAMS.votes[tid] || {}) };
     if (nv) vs[JID()] = nv; else delete vs[JID()];
     updateJam();
+    rxFeel((nv || -mine) > 0 ? 'vote' : 'unvote', t);
     jamPost('vote', { track: slim(t), v: nv }).catch(() => toast('Vote non pris en compte', 'close'));
     return;
   }

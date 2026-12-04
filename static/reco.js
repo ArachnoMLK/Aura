@@ -21,10 +21,10 @@ const Reco = (() => {
   const SLOTS = ['la nuit', 'le matin', 'le midi', 'l\'après-midi', 'le soir', 'tard le soir'];
   const slot = h => h < 5 ? 0 : h < 11 ? 1 : h < 14 ? 2 : h < 18 ? 3 : h < 22 ? 4 : 5;
   function easter(y) { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114; return new Date(y, Math.floor(n / 31) - 1, n % 31 + 1); }
-  /** jours fériés, été et fêtes de fin d'année */
+  /** jours fériés, été, Toussaint et fêtes de fin d'année (l'hiver et le printemps changent selon la zone) */
   function holiday(d) {
     const m = d.getMonth() + 1, j = d.getDate();
-    if (m === 7 || m === 8 || m === 12 && j >= 20 || m === 1 && j <= 3) return 1;
+    if (m === 7 || m === 8 || m === 12 && j >= 20 || m === 1 && j <= 3 || m === 10 && j >= 18 || m === 11 && j <= 2) return 1;
     if (['5-1', '5-8', '11-1', '11-11'].includes(m + '-' + j)) return 1;
     const k = Math.round((new Date(d.getFullYear(), d.getMonth(), j) - easter(d.getFullYear())) / 864e5);
     return [1, 39, 50].includes(k) ? 1 : 0;
@@ -44,7 +44,7 @@ const Reco = (() => {
     ['fam', .15, 'ecoute'], ['tired', -1.1, 'ecoute'], ['week', -.35, 'ecoute'],
     ['time', 1.4, 'moment'], ['day', .8, 'moment'], ['dev', .4, 'appareil'], ['wx', .6, 'meteo'], ['sea', .2, 'moment'],
     ['sess', 1.5, 'session'], ['skip', -1.2, 'session'], ['mood', .6, 'son'], ['moodT', .3, 'son'], ['next', .35, 'session'],
-    ['follow', .4, 'avis'], ['lang', .25, 'musique'], ['year', .15, 'musique'], ['len', .1, 'musique'],
+    ['follow', .4, 'avis'], ['lang', .25, 'musique'], ['year', .15, 'musique'], ['len', .1, 'musique'], ['pop', 0, 'musique'],
   ];
   const NF = FEATS.length, IX = Object.fromEntries(FEATS.map((f, i) => [f[0], i]));
 
@@ -107,6 +107,14 @@ const Reco = (() => {
       const f = a.at && t > a.at ? Math.pow(.5, (t - a.at) / DAY / 120) : 1, lk = Math.min(6, a.lk) * .6;
       const g = a.g * f + lk, b = a.b * f; return ((g + this.base * 2) / (g + b + 2) - this.base) * 2 * Math.min(1, .45 + (g + b) / 10);
     }
+    /** −1 … 1 : artiste rare ou qu'on retrouve partout dans les titres similaires */
+    popOf(art) {
+      if (!this.pop || this.n - this.pop.n > 200) {
+        const c = new Map(); for (const a in this.graph) for (const b in this.graph[a]) c.set(b, (c.get(b) || 0) + 1);
+        const l = [...c.values()].sort((x, y) => x - y); this.pop = { n: this.n, c, seeds: Object.keys(this.graph).length, top: Math.log1p(l[Math.floor(l.length * .97)] || 1) };
+      }
+      return this.pop.seeds < 15 ? 0 : clamp(Math.log1p(this.pop.c.get(art) || 0) / this.pop.top * 2 - 1, -1, 1);
+    }
     neighbours(t) {
       if (this.knn && this.n - this.knn.n < 25) return this.knn.l;
       const l = []; for (const [k, a] of this.ar) { const w = this.artAff(k, t), m = a.g + a.b + a.lk; if (Math.abs(w) > .05 && m > .8) l.push([k, w * Math.min(1, m / 4), m]); }
@@ -146,6 +154,7 @@ const Reco = (() => {
       if (m.lg) { const l = this.lang.get(m.lg); if (l) f[IX.lang] = ((l[0] + 3) / (l[0] + l[1] + 5) - this.base) * 2; }
       if (m.y && this.yr.n > 8) f[IX.year] = clamp(1 - Math.abs(m.y - this.yr.m) / (Math.sqrt(this.yr.v) + 3), -1, 1);
       if (m.duration && this.ln.n > 15) f[IX.len] = clamp(1 - Math.abs(m.duration - this.ln.m) / 90, -1, 1);
+      f[IX.pop] = this.popOf(art);
       for (let i = 1; i < NF; i++) if (this.off[FEATS[i][2]]) f[i] = 0;
       return f;
     }
@@ -168,7 +177,7 @@ const Reco = (() => {
     add(e) {
       if (e.k === 'm') return this.learnMeta({ id: e.x, ...(e.n ? { title: e.n, artist: e.a, artistId: e.ai, album: e.al, albumId: e.ad, duration: e.d, thumb: e.th, sq: e.sq, vt: e.vt } : {}), ...(e.y ? { y: e.y } : {}), ...(e.lg ? { lg: e.lg } : {}), ...(e.au ? { au: e.au } : {}) });
       if (e.k === 'f') return this.feedback(e);
-      if (e.k !== 'p') return;
+      if (e.k !== 'p' || e.e === 'n' && e.s < 1 && e.k2 !== 'h') return;          // passé avant d'avoir joué (ou saut dû à une panne) : ce n'est pas un avis
       const m = this.meta.get(e.x); if (!m) return;
       const t = e.t, c = ctxOf(e), [y, w] = Model.outcome(e);
       if (t - this.lastT > 2700) { this.sess = []; this.prev = null; }
@@ -221,10 +230,10 @@ const Reco = (() => {
       return { t: tr, art: m.art, f, z: this.z(f) - this.malus(tr.id, m.art, now.t) };
     }
     kind(id, t) { const x = this.tr.get(id), n = (x?.n || 0) + (this.old[id] || 0), lk = this.liked.has(id); return !lk && n === 0 ? 'new' : (lk || x && x.g > 1.2 || n > 3) && x?.last && t - x.last > 21 * DAY ? 'lost' : 'known'; }
-    /** classe des titres pour maintenant. o : { n, explore, perArtist, mix, rnd, rel:{id:bonus} } */
+    /** classe des titres pour maintenant (le hasard sert surtout aux découvertes). o : { n, explore, perArtist, mix, rnd, rel:{id:bonus} } */
     rank(list, now, o = {}) {
       const rnd = o.rnd || Math.random, seen = new Set(), l = [];
-      for (const t of list) { if (!t?.id || seen.has(t.id) || t.ep) continue; seen.add(t.id); const s = this.score(t, now); s.k = this.kind(t.id, now.t); s.z += (o.rel?.[t.id] || 0) + (s.k === 'new' ? o.fresh || 0 : 0) + (o.explore ?? .35) * (-Math.log(-Math.log(rnd() * .9998 + .0001)) - .577); l.push(s); }
+      for (const t of list) { if (!t?.id || seen.has(t.id) || t.ep) continue; seen.add(t.id); const s = this.score(t, now); s.k = this.kind(t.id, now.t); s.z += (o.rel?.[t.id] || 0) + (s.k === 'new' ? o.fresh || 0 : 0) + (o.explore ?? .35) * (s.k === 'new' ? .8 : .4) * (-Math.log(-Math.log(rnd() * .9998 + .0001)) - .577); l.push(s); }
       l.sort((a, b) => b.z - a.z);
       const n = o.n || l.length, out = [], cnt = new Map(), cap = o.perArtist || 3, pool = l.slice(0, Math.max(60, n * 4)), vs = [];
       const q = o.mix ? this.share() : null, got = { new: 0, lost: 0, known: 0 };

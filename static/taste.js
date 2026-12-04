@@ -204,7 +204,7 @@ function rxEnd(why) {
   const add = { m: c.m, of: c.c.of, wx: c.c.wx, tp: c.c.tp, ps: c.ps, bk: c.bk, fw: c.fw, r: c.r, j: c.j, ly: c.ly, id: c.idle > 10 ? Math.round(c.idle) : 0 };
   for (const k in add) if (add[k] || (k === 'wx' || k === 'tp') && add[k] === 0) ev[k] = add[k];
   ev.v = st.muted ? 0 : Math.round(st.volume * 10); if (c.s) ev.at = Math.round(c.pos || 0);
-  RX.skips = e === 'n' && c.s < Math.max(35, d * .3) ? RX.skips + 1 : e === 'e' ? 0 : RX.skips;
+  RX.skips = e === 'n' && c.s < 1 ? RX.skips : e === 'n' && c.s < Math.max(35, d * .3) ? RX.skips + 1 : e === 'e' ? 0 : RX.skips;
   rxLog([...rxMeta(c.tr), ...rxSound(c), ev]);
 }
 /** temps vraiment écouté, calculé sur la position : juste même quand le téléphone ralentit l'appli en veille */
@@ -337,7 +337,7 @@ function rxLess(t, f) {
 
 /* ---------- page « Mes goûts » ---------- */
 const RX_FAM = [['ecoute', 'Ce que tu écoutes et ce que tu passes', 'Titres finis, passés, réécoutés'], ['avis', 'Tes likes et abonnements', 'J\'aime, artistes suivis'], ['proches', 'Artistes qui se ressemblent', 'Pour les découvertes'], ['session', 'L\'ambiance du moment', 'Les derniers titres gardés ou passés'],
-  ['moment', 'L\'heure, le jour et la saison', 'Matin, soir, week-end, vacances'], ['appareil', 'L\'appareil et le casque', 'PC, téléphone, enceinte'], ['son', 'Le son des titres', 'Énergie, basses, tempo'], ['musique', 'Langue, année et durée', ''], ['meteo', 'La météo', 'Seulement si tu choisis une ville']];
+  ['moment', 'L\'heure, le jour et la saison', 'Matin, soir, week-end, vacances'], ['appareil', 'L\'appareil et le casque', 'PC, téléphone, enceinte'], ['son', 'Le son des titres', 'Énergie, basses, tempo'], ['musique', 'Langue, année, durée et popularité', ''], ['meteo', 'La météo', 'Seulement si tu choisis une ville']];
 function viewTaste(v) {
   const m = rxModel(), t = rxNowS(), ev = [...RX.ev.values()], pl = ev.filter(e => e.k === 'p'), W = m.weights(), mx = Math.max(.01, ...Object.values(W)), nm = k => esc(m.names(k) || k), tops = m.tops(t, 12);
   const mo = Reco.SLOTS.map((s, i) => [s, m.typical('time', i, t)]).filter(x => x[1].length), less = [...m.less.keys()], sh = Math.round(m.share().new * 100);
