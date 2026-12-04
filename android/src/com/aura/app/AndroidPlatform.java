@@ -66,6 +66,11 @@ final class AndroidPlatform implements Platform {
         return in;
     }
 
+    @Override public void deleteSaved(String ref) {
+        if (ref.startsWith("/")) { new File(ref).delete(); return; }
+        ctx.getContentResolver().delete(Uri.parse(ref), null, null);
+    }
+
     @Override public long savedSize(String ref) {
         if (ref.startsWith("/")) { File f = new File(ref); return f.isFile() ? f.length() : -1; }
         try (ParcelFileDescriptor fd = ctx.getContentResolver().openFileDescriptor(Uri.parse(ref), "r")) {

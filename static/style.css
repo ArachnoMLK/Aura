@@ -862,7 +862,8 @@ body.jam-on .np-extra .react-row { display: flex; }
 .set-input { height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.06); outline: 0; width: 200px; }
 .set-input:focus { border-color: var(--accent); }
 .rp-close, #tabbar { display: none; }
-body.guest #btn-dl, body.guest #np-dl, body.guest [data-act=dl], body.guest #btn-devices, body.guest #np-devices, body.guest .set-group:has(#dev-name), body.guest #btn-new-pl { display: none !important; }
+#pl-add { flex: none; margin-left: -8px; }
+body.guest #pl-add, body.guest #np-add, body.guest #btn-dl, body.guest #np-dl, body.guest [data-act=dl], body.guest #btn-devices, body.guest #np-devices, body.guest .set-group:has(#dev-name), body.guest #btn-new-pl { display: none !important; }
 
 /* =====================================================================
    VERSION MOBILE
@@ -913,7 +914,7 @@ body.guest #btn-dl, body.guest #np-dl, body.guest [data-act=dl], body.guest #btn
   .pl-meta { flex: 1; min-width: 0; }
   .pl-title { font-size: 13.5px; }
   .pl-artist { font-size: 12px; }
-  .pl-left .like-btn { flex: none; }
+  .pl-left .like-btn { flex: none; } #player #pl-add { display: none; }
   .pl-right { display: flex; order: 2; }
   .pl-right > *:not(#btn-devices) { display: none; }
   .pl-center { position: static; display: flex; align-items: center; order: 3; }

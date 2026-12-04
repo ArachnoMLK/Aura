@@ -829,7 +829,7 @@ async function download(t) {
   t = slim(t);
   const toPhone = () => { const a = document.createElement('a'); a.href = `/api/download/${t.id}/file`; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); };
   if (S.downloads[t.id] && IS_LAN) { toPhone(); toast('Enregistrement sur ce téléphone…', 'download', t); return; }
-  if (S.downloads[t.id]) { toast('Déjà téléchargé — dans Musique\\Aura', 'check', t); return; }
+  if (S.downloads[t.id]) return removeDownload(t);
   if (dlActive[t.id]) return;
   dlActive[t.id] = 0; updateDlButtons(t.id); rxFeel('dl', t);
   toast(`Téléchargement de « ${t.title} »…`, 'download', t);
@@ -852,6 +852,19 @@ async function download(t) {
     delete dlActive[t.id]; updateDlButtons(t.id);
     toast('Échec du téléchargement', 'close', t);
   }
+}
+function removeDownload(t) {
+  const kept = S.playlists.some(p => p.offline && p.tracks.some(x => x.id === t.id));
+  modal(`<h2>Retirer ce téléchargement ?</h2><p style="color:var(--sub);line-height:1.6">Le fichier de « ${esc(t.title)} » sera supprimé de ${STANDALONE ? 'ton téléphone' : 'ce PC'}. Le son reste dans tes playlists et se lit par Internet.${kept ? '<br>Il est dans une playlist « toujours hors ligne » : il sera téléchargé à nouveau.' : ''}</p>
+    <div class="row"><button class="btn ghost" data-close>Annuler</button><button class="btn solid" id="dl-rm">Retirer</button></div>`, m => {
+    $('#dl-rm', m).onclick = async () => {
+      closeModal();
+      try { await api(`/api/download/${t.id}`, { method: 'DELETE' }); } catch { return toast('Impossible de retirer ce téléchargement', 'close', t); }
+      delete S.downloads[t.id]; if (STANDALONE) store.set('phoneDl', S.downloads); else save('downloads');
+      updateDlButtons(t.id); renderSidebar(); if (route?.kind === 'downloads') rerender();
+      toast('Téléchargement retiré', 'trash', t);
+    };
+  });
 }
 /* Tout télécharger : sur le téléphone, une file gérée par l'appli (3 à la fois, continue écran éteint,
    reprend si l'appli est fermée) ; sur le PC, l'un après l'autre. */
@@ -1833,6 +1846,11 @@ function openMenu(e, items) {
   requestAnimationFrame(() => m.classList.add('show'));
 }
 function closeMenu() { $('#ctx-menu').classList.remove('show'); }
+/** bouton « + » du lecteur : choisir directement la playlist */
+function playlistMenu(e, t) {
+  openMenu(e, [{ title: 'Ajouter à une playlist' }, { ic: 'plus', t: 'Nouvelle playlist…', fn: () => { closeNP(); newPlaylistModal([t]); } },
+    ...S.playlists.map(p => ({ ic: p.tracks.some(x => x.id === t.id) ? 'check' : 'music', t: p.name, fn: () => addToPlaylist(p.id, [t]) }))]);
+}
 function trackMenu(e, t, { pl } = {}) {
   const items = [
     { ic: 'play', t: 'Lire maintenant', fn: () => playNow(t) },
@@ -1843,7 +1861,7 @@ function trackMenu(e, t, { pl } = {}) {
     ...(t.albumId ? [{ ic: 'disc', t: 'Voir l\'album', fn: () => { closeNP(); go({ v: 'album', id: t.albumId }); } }] : []),
     '-',
     { ic: isLiked(t.id) ? 'heart-f' : 'heart', t: isLiked(t.id) ? 'Retirer des Titres likés' : 'Ajouter aux Titres likés', fn: () => toggleLike(t) },
-    { ic: 'download', t: S.downloads[t.id] ? 'Déjà téléchargé ✓' : 'Télécharger en MP3', fn: () => download(t) },
+    { ic: S.downloads[t.id] && !IS_LAN ? 'trash' : 'download', t: S.downloads[t.id] && !IS_LAN ? 'Retirer le téléchargement' : 'Télécharger en MP3', fn: () => download(t) },
     '-', { title: 'Ajouter à une playlist' },
     { ic: 'plus', t: 'Nouvelle playlist…', fn: () => newPlaylistModal([t]) },
     ...S.playlists.slice(0, 8).map(p => ({ ic: 'music', t: p.name, fn: () => addToPlaylist(p.id, [t]) })),
@@ -2207,6 +2225,7 @@ function bind() {
   $$('#btn-shuffle, #np-shuffle').forEach(b => b.onclick = toggleShuffle);
   $$('#btn-repeat, #np-repeat').forEach(b => b.onclick = cycleRepeat);
   $$('#pl-like, #np-like').forEach(b => b.onclick = () => P.track && toggleLike(P.track, b));
+  $$('#pl-add, #np-add').forEach(b => b.onclick = e => P.track && playlistMenu(e, P.track));
   $$('#btn-dl, #np-dl').forEach(b => b.onclick = () => P.track && download(P.track));
   $('#btn-mute').onclick = () => { S.settings.muted = !S.settings.muted; save('settings'); applyVolume(); };
   $('#btn-full').onclick = () => openNP('cover');

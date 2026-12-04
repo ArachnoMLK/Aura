@@ -36,6 +36,7 @@
   <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.5v5c0 .3.2.5.5.5H8l4.6 3.8c.3.3.9.1.9-.4V5.6c0-.5-.6-.7-.9-.4L8 9H4.5c-.3 0-.5.2-.5.5z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-vol-low" viewBox="0 0 24 24"><path d="M4 9.5v5c0 .3.2.5.5.5H8l4.6 3.8c.3.3.9.1.9-.4V5.6c0-.5-.6-.7-.9-.4L8 9H4.5c-.3 0-.5.2-.5.5z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5v5c0 .3.2.5.5.5H8l4.6 3.8c.3.3.9.1.9-.4V5.6c0-.5-.6-.7-.9-.4L8 9H4.5c-.3 0-.5.2-.5.5z" fill="currentColor"/><path d="m17 9.5 5 5m0-5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-pl-add" viewBox="0 0 24 24"><path d="M4 6h14M4 11h14M4 16h7M17.5 14v7M14 17.5h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-queue" viewBox="0 0 24 24"><path d="M4 6h12M4 11h12M4 16h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M15 14.2v5.6c0 .4.4.6.7.4l4.4-2.8c.3-.2.3-.6 0-.8l-4.4-2.8c-.3-.2-.7 0-.7.4z" fill="currentColor"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-video" viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="14" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16.5 10.5 4.2-2.6c.4-.2.8 0 .8.4v7.4c0 .4-.4.6-.8.4l-4.2-2.6z" fill="currentColor"/></symbol>
@@ -152,6 +153,7 @@
       <div class="pl-artist" id="pl-artist">Lance un son pour démarrer ✨</div>
     </div>
     <button class="icon-btn like-btn" id="pl-like" data-tip="J'aime"><svg><use href="#i-heart"/></svg></button>
+    <button class="icon-btn" id="pl-add" data-tip="Ajouter à une playlist"><svg><use href="#i-pl-add"/></svg></button>
   </div>
   <div class="pl-center">
     <div class="controls">
@@ -209,6 +211,7 @@
       <div><h1 id="np-title">—</h1><p id="np-artist">—</p></div>
       <div class="np-meta-actions">
         <button class="icon-btn lg like-btn" id="np-like"><svg><use href="#i-heart"/></svg></button>
+        <button class="icon-btn lg" id="np-add" aria-label="Ajouter à une playlist"><svg><use href="#i-pl-add"/></svg></button>
         <button class="icon-btn lg" id="np-dl"><svg><use href="#i-download"/></svg></button>
       </div>
     </div>

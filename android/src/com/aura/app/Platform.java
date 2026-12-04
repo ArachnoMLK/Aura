@@ -20,6 +20,8 @@ public interface Platform {
 
     long savedSize(String ref);
 
+    void deleteSaved(String ref);
+
     String deviceName();
 
     /** Numéro de version de l'appli installée (0 sur le banc d'essai). */

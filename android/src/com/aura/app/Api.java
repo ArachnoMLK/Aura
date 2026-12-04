@@ -440,6 +440,21 @@ public final class Api implements Http.Handler {
             w.json(st == null ? J.o("state", "none") : st);
             return;
         }
+        if (r.method.equals("DELETE")) {
+            String ref;
+            synchronized (dlLock) {
+                JsonObject all = store.load("downloads");
+                JsonObject e = J.obj(all, id);
+                ref = e == null ? null : J.s(e, "ref");
+                all.remove(id);
+                store.save("downloads", all);
+            }
+            synchronized (this) { dlCache = null; }
+            dl.remove(id);
+            if (ref != null) try { pf.deleteSaved(ref); } catch (Exception e) { pf.log("suppression " + e); }
+            w.json(J.o("ok", true));
+            return;
+        }
         if (!r.method.equals("POST")) { w.error(404); return; }
         JsonObject cur = dl.get(id);
         if (cur != null && !"error".equals(cur.get("state"))) { w.json(cur); return; }

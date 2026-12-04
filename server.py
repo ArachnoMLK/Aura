@@ -1592,6 +1592,37 @@ def api_download(vid):
     return jsonify(_downloads[vid])
 
 
+@app.route("/api/download/<vid>", methods=["DELETE"])
+def api_download_delete(vid):
+    """Retire un titre téléchargé. Le fichier reste si un autre profil l'a aussi téléchargé."""
+    check_id(vid)
+    if not is_local():
+        abort(403)
+    me = current_profile()
+    if any(vid in (get_lib(p["id"])["data"].get("downloads") or {}) for p in PROF["profiles"] if p["id"] != me):
+        return jsonify(ok=True, kept=True)
+    path = downloaded_file(vid)
+    _downloads.pop(vid, None)
+    if DLMAP.pop(vid, None):
+        save_json(DLMAP_PATH, DLMAP)
+    if path and os.path.dirname(os.path.abspath(path)) == os.path.abspath(DL_DIR):
+        pool.submit(remove_file, path)
+    return jsonify(ok=True)
+
+
+def remove_file(path):
+    for _ in range(60):                       # en cours de lecture : Windows refuse, on réessaie un peu plus tard
+        if path in DLMAP.values():            # encore utilisé, ou téléchargé à nouveau entre-temps
+            return
+        try:
+            os.remove(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            time.sleep(5)
+
+
 @app.route("/api/download/<vid>/status")
 def api_download_status(vid):
     check_id(vid)
