@@ -610,6 +610,8 @@ body.rp-open #rightpanel { opacity: 1; }
 .rp-sub { font-size: 13px; font-weight: 800; color: var(--txt); margin: 18px 8px 8px; display: flex; justify-content: space-between; align-items: center; }
 .rp-sub:first-child { margin-top: 2px; }
 .rp-sub small { color: var(--dim); font-weight: 600; }
+.rp-played summary { cursor: pointer; list-style: none; min-height: 32px; } .rp-played summary::-webkit-details-marker { display: none; }
+.rp-played summary svg { width: 18px; height: 18px; color: var(--sub); transition: transform .25s; } .rp-played[open] summary svg { transform: rotate(180deg); }
 
 /* ============================ PAROLES ============================ */
 .lyrics { padding: 10px 4px 50vh; }

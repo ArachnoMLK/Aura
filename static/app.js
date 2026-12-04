@@ -1071,6 +1071,12 @@ function queueRows(up, a, b) {
   const rd = remoteDev();
   return up.slice(a, b).map((x, k) => { const i = a + k; return (!rd && i === P.user.length && up.length > P.user.length ? `<div class="rp-sub">Ensuite${P.ctxName ? ` · <small>${esc(P.ctxName)}</small>` : ''}</div>` : '') + miniRow(x, i); }).join('');
 }
+const lastPlayed = () => S.recents.filter(x => x.id !== P.track?.id).slice(0, 20);
+function playedRows() {                                       // les 20 derniers sons écoutés, du plus récent au plus ancien
+  const l = lastPlayed(); if (!l.length) return '';
+  return `<details class="rp-played" ${store.get('rpPlayed', false) ? 'open' : ''}><summary class="rp-sub"><span>Derniers sons écoutés <small>${l.length}</small></span>${icon('chev-down')}</summary>${l.map((x, k) => `<div class="mini-row" data-h="${k}" data-id="${x.id}">${coverHTML(x)}<div><div class="tt">${esc(x.title)}</div><div class="ta">${esc(x.artist)}</div></div></div>`).join('')}</details>`;
+}
+document.addEventListener('toggle', e => e.target.classList?.contains('rp-played') && store.set('rpPlayed', e.target.open), true);
 function moreQueue() {
   const el = $('#rp-q'), up = lists.rpq?.tracks; if (!el || !up || rpN >= up.length) return;
   el.insertAdjacentHTML('beforeend', queueRows(up, rpN, rpN + 60)); rpN += 60;
@@ -1084,7 +1090,7 @@ function refreshRightPanel(anim) {
   } else if (rpTab === 'queue') {
     const rd = remoteDev(), up = rd ? (M?.up || []) : upcoming();
     lists.rpq = { tracks: up, ctx: { key: 'rpq' } };
-    b.innerHTML = `${t ? `<div class="rp-sub">En cours</div>${miniRow(t, -1, true)}` : ''}
+    b.innerHTML = `${playedRows()}${t ? `<div class="rp-sub">En cours</div>${miniRow(t, -1, true)}` : ''}
       ${rd ? `<div class="rp-sub">Ensuite sur ${esc(rd.name)}</div>` : P.user.length ? `<div class="rp-sub">File d'attente <small>${P.user.length}</small></div>` : ''}
       <div id="rp-q">${queueRows(up, 0, rpN)}</div>
       ${!up.length ? `<div class="empty-state" style="padding:40px 10px"><p>La file est vide.<br>La radio auto prendra le relais ✨</p></div>` : ''}`;
@@ -2106,6 +2112,7 @@ function bind() {
       return;
     }
     const goEl = t.closest('[data-go]'); if (goEl) { go(JSON.parse(goEl.dataset.go)); return; }
+    const ph = t.closest('.mini-row[data-h]'); if (ph) { const x = lastPlayed().find(x => x.id === ph.dataset.id); if (x) playNow(x); return; }
     const q = t.closest('[data-q]'); const qrm = t.closest('[data-qrm]');
     if (qrm) { removeFromQueue(+qrm.dataset.qrm); return; }
     if (q && q.classList.contains('mini-row') && +q.dataset.q >= 0) { playFromQueue(+q.dataset.q); return; }
@@ -2116,7 +2123,7 @@ function bind() {
   document.addEventListener('contextmenu', e => {
     const row = e.target.closest('[data-ctx]');
     if (row) { const tr = lists[row.dataset.ctx]?.tracks[+row.dataset.i]; if (tr) { $$('.trow.sel').forEach(r => r.classList.remove('sel')); row.classList.add('sel'); trackMenu(e, tr, { pl: row.dataset.pl }); } return; }
-    const mini = e.target.closest('.mini-row'); if (mini) { const tr = mini.dataset.q >= 0 ? upcoming()[+mini.dataset.q] : P.track; if (tr) trackMenu(e, tr); return; }
+    const mini = e.target.closest('.mini-row'); if (mini) { const tr = mini.dataset.h ? lastPlayed().find(x => x.id === mini.dataset.id) : mini.dataset.q >= 0 ? upcoming()[+mini.dataset.q] : P.track; if (tr) trackMenu(e, tr); return; }
     if (e.target.closest('#player .pl-left') && P.track) { trackMenu(e, P.track); return; }
     e.preventDefault();
   });
