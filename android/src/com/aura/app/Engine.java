@@ -86,6 +86,13 @@ public final class Engine {
     public static Streams streams(String id) throws Exception {
         Streams s = cache.get(id);
         if (s != null && s.expires > System.currentTimeMillis()) return s;
+        synchronized (("aura:" + id).intern()) {      // préparation et lecture du même titre : une seule demande à YouTube
+            s = cache.get(id);
+            return s != null && s.expires > System.currentTimeMillis() ? s : extract(id);
+        }
+    }
+
+    private static Streams extract(String id) throws Exception {
         init();
         StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=" + id);
         AudioStream best = null, bestM4a = null;
@@ -101,7 +108,7 @@ public final class Engine {
             if (!codec.startsWith("avc1") || v.getHeight() > 1080) continue;
             if (vbest == null || v.getHeight() > vbest.getHeight()) vbest = v;
         }
-        s = new Streams();
+        Streams s = new Streams();
         if (best != null) {
             s.audio = best.getContent();
             s.audioType = best.getFormat() != null ? best.getFormat().getMimeType() : "audio/mp4";
@@ -109,7 +116,7 @@ public final class Engine {
         if (bestM4a != null) s.m4a = bestM4a.getContent();
         if (vbest != null) s.video = vbest.getContent();
         s.expires = System.currentTimeMillis() + 3 * 3600 * 1000L;
-        cache.put(id, s);
+        if (s.audio != null) cache.put(id, s);        // réponse incomplète : on redemandera
         return s;
     }
 

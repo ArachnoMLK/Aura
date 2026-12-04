@@ -1492,6 +1492,8 @@ def api_prepare(vid):
     check_id(vid)
     if downloaded_file(vid) or cached_audio(vid):
         return jsonify(ok=True, local=True)      # déjà sur le disque : aucune requête à faire
+    if request.args.get("fresh") == "1":         # la lecture vient d'échouer : on redemande une adresse
+        _info_cache.pop(vid, None)
     pool.submit(get_info, vid)
     if request.args.get("light") != "1":
         pool.submit(prefetch, vid)

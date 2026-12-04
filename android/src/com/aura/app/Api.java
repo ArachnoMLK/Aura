@@ -185,6 +185,7 @@ public final class Api implements Http.Handler {
         if (p.startsWith("/api/stream/")) { stream(r, w, p.substring(12), false); return; }
         if (p.startsWith("/api/prepare/")) {
             final String id = p.substring(13);
+            if ("1".equals(r.param("fresh"))) Engine.forget(id);      // la lecture vient d'échouer : adresse neuve
             // déjà téléchargé dans le téléphone : rien à préparer, aucune requête Internet
             if (VID.matcher(id).matches() && !id.startsWith("rs_") && localRef(id) == null) pool.execute(new Runnable() { public void run() { try { if (Engine.isExt(id)) Engine.extStreams(id); else Engine.streams(id); } catch (Exception ignored) {} } });
             w.json(J.o("ok", true));
@@ -343,29 +344,39 @@ public final class Api implements Http.Handler {
         if (!VID.matcher(id).matches()) { w.error(400); return; }
         if (!video) {
             String ref = localRef(id);
-            if (ref != null) { serveLocal(r, w, ref, pf.savedSize(ref), J.s(J.obj(store.load("downloads"), id), "mime")); return; }
+            if (ref != null) try {
+                serveLocal(r, w, ref, pf.savedSize(ref), J.s(J.obj(store.load("downloads"), id), "mime"));
+                return;
+            } catch (Exception e) { if (w.sent) return; pf.log("fichier illisible " + id + " " + e); }      // on le lit par Internet
         }
         if (Engine.isExt(id) && !video) {
             Engine.Streams es = Engine.extStreams(id);
             if (es.local != null) { serveLocal(r, w, es.local, new File(es.local).length(), es.audioType); return; }
         }
-        for (int attempt = 0; attempt < 2; attempt++) {
-            Engine.Streams s = Engine.isExt(id) ? Engine.extStreams(id) : Engine.streams(id);
-            String url = video ? s.video : s.audio;
-            if (url == null) { w.error(404); return; }
-            Map<String, String> h = new HashMap<>();
-            String range = r.header("range");
-            if (range != null) h.put("Range", range);
-            HttpURLConnection c = Net.open(url, "GET", h, 15000);
-            int code = c.getResponseCode();
-            if (code == 403 && attempt == 0) { Engine.forget(id); c.disconnect(); continue; }
-            Map<String, String> out = new HashMap<>();
-            out.put("Content-Type", video ? "video/mp4" : (s.audioType == null ? "audio/mp4" : s.audioType));
-            out.put("Accept-Ranges", "bytes");
-            for (String k : new String[]{"Content-Length", "Content-Range"}) if (c.getHeaderField(k) != null) out.put(k, c.getHeaderField(k));
-            w.pipe(code, out, code >= 400 ? c.getErrorStream() : c.getInputStream());
-            return;
+        for (int attempt = 0; attempt < 3 && !w.sent; attempt++) {
+            if (attempt > 0) { Engine.forget(id); Thread.sleep(300L * attempt); }      // adresse périmée, réseau changé… : on en redemande une
+            try {
+                Engine.Streams s = Engine.isExt(id) ? Engine.extStreams(id) : Engine.streams(id);
+                String url = video ? s.video : s.audio;
+                if (url == null) { if (video) break; continue; }
+                Map<String, String> h = new HashMap<>();
+                String range = r.header("range");
+                if (range != null) h.put("Range", range);
+                HttpURLConnection c = Net.open(url, "GET", h, 15000);
+                int code = c.getResponseCode();
+                if (code >= 400 && code != 416) { pf.log("flux " + id + " HTTP " + code); c.disconnect(); continue; }
+                if (code == 416) { w.error(416); return; }
+                Map<String, String> out = new HashMap<>();
+                out.put("Content-Type", video ? "video/mp4" : (s.audioType == null ? "audio/mp4" : s.audioType));
+                out.put("Accept-Ranges", "bytes");
+                for (String k : new String[]{"Content-Length", "Content-Range"}) if (c.getHeaderField(k) != null) out.put(k, c.getHeaderField(k));
+                w.pipe(code, out, c.getInputStream());
+                return;
+            } catch (org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException e) {
+                pf.log("titre indisponible " + id + " " + e); break;
+            } catch (Exception e) { if (w.sent) return; pf.log("flux " + id + " " + e); }
         }
+        if (!w.sent) w.error(video ? 404 : 502);
     }
 
     /** Fichier audio de ce titre déjà enregistré dans le téléphone (null sinon). */

@@ -277,7 +277,7 @@ const E = {
       const a = new Audio(); a.preload = 'auto';
       this.decks.push({ audio: a, gain: null, i });
       a.addEventListener('ended', () => i === this.active && onEnded());
-      a.addEventListener('error', () => i === this.active && a.src && onAudioError());
+      a.addEventListener('error', () => i === this.active && a.src && onAudioError(this.decks[i]));
       a.addEventListener('waiting', () => i === this.active && setLoading(true));
       a.addEventListener('playing', () => { if (i === this.active) { setLoading(false); P.errors = 0; } });   // ça joue vraiment : on remet le compteur d'erreurs à zéro
       a.addEventListener('canplay', () => i === this.active && setLoading(false));
@@ -332,7 +332,7 @@ const E = {
     const wasPlaying = !old.audio.paused && old.audio.src;
     this.active = nxt.i;
     const token = nxt.token = uid();
-    nxt.pauseTok = null;
+    nxt.pauseTok = null; nxt.startAt = startAt;
     nxt.audio.src = `/api/stream/${track.id}`;
     applyNorm(nxt, track.id, true);
     if (startAt) nxt.audio.currentTime = startAt;
@@ -340,7 +340,7 @@ const E = {
     setLoading(true);
     this.fade(nxt, 0, 0);
     try { await nxt.audio.play(); } catch (e) {
-      if (nxt.token === token) { if (e.name === 'NotAllowedError') playbackBlocked(); else if (e.name !== 'AbortError') onAudioError(); }
+      if (nxt.token === token) { if (e.name === 'NotAllowedError') playbackBlocked(); else if (e.name !== 'AbortError') onAudioError(nxt); }
       return;
     }
     if (nxt.token !== token) return;
@@ -441,7 +441,7 @@ const P = {
 };
 /** retient le titre en cours avant d'en lancer un autre (bouton « précédent ») */
 function pushBack() {
-  if (!P.track) return;
+  if (!P.track || P.bad === P.track.id) return;      // un titre illisible n'a pas été écouté : « précédent » ne doit pas y revenir
   P.back.push({ t: P.track, pos: P.pos, list: P.list, cur: P.cur });
   if (P.back.length > 100) P.back.shift();
 }
@@ -517,7 +517,7 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   P._offSkip = 0;
   if (t.ep && !startAt) { const sp = S.epPos?.[t.id]; if (sp && sp.t > 15 && !sp.done) { startAt = sp.t; toast(`Reprise à ${fmt(sp.t)}`, 'clock'); } }
   const changed = P.track?.id !== t.id;
-  P.track = t; P.xfading = false;
+  P.track = t; P.xfading = false; P.bad = null;
   setPaused(!autoplay);
   if (autoplay) {
     S.recents = [t, ...S.recents.filter(r => r.id !== t.id)].slice(0, 60); save('recents');
@@ -608,24 +608,34 @@ function onEnded() {
   if (sleepEndOfTrack) { sleepEndOfTrack = false; setPaused(true); toast('Bonne nuit 🌙', 'moon'); return; }
   next({ auto: true });
 }
-function onAudioError() {
-  setLoading(false);
-  if (jamGuest()) return;
-  if (P.track && P.retryId !== P.track.id) {        // coupure passagère : on relance le même titre là où il en était
-    P.retryId = P.track.id;
-    const at = E.a.currentTime || 0;
-    return setTimeout(() => playTrack(P.track, { startAt: at }), 700);
+/** Une panne de lecture. Le navigateur la signale souvent deux fois (évènement + promesse) : on ne la traite qu'une fois. */
+function onAudioError(d = E.decks[E.active]) {
+  if (d.i !== E.active || d.bad === d.token) return;
+  d.bad = d.token; setLoading(false);
+  const t = P.track;
+  if (!t || jamGuest() || P.paused) return;          // en pause : le titre sera rechargé à la reprise
+  if (OFFLINE && !S.downloads?.[t.id]) return playTrack(t);
+  if (P.retry?.id !== t.id || Date.now() - P.retry.at > 60000) P.retry = { id: t.id, n: 0 };
+  const still = () => P.track === t && !P.paused && E.active === d.i && d.bad === d.token;
+  if (P.retry.n < 2) {                               // coupure passagère : même titre, même endroit, avec une adresse neuve
+    P.retry.n++; P.retry.at = Date.now(); setLoading(true);
+    const at = d.audio.currentTime || d.startAt || 0;
+    setTimeout(async () => {
+      if (still()) await fetch(`/api/prepare/${t.id}?light=1&fresh=1`).catch(() => { });
+      if (still()) E.load(t, { startAt: at }); else if (P.paused) setLoading(false);
+    }, P.retry.n === 1 ? 500 : 2500);
+    return;
   }
-  P.errors++; RX.cur = null;                       // titre illisible : ce n'est pas un titre passé
-  toast('Impossible de lire ce titre — on passe au suivant', 'close');
-  if (P.errors < 4) setTimeout(() => next({ auto: false }), 900);
-  else { setPaused(true); toast(`Plusieurs titres d'affilée n'ont pas pu être lus : lecture arrêtée. Vérifie ta connexion.`, 'close'); }
+  P.errors++; P.bad = t.id; RX.cur = null;           // titre illisible : ce n'est pas un titre passé
+  if (P.errors < 3) { toast('Impossible de lire ce titre — on passe au suivant', 'close'); setTimeout(() => still() && next(), 900); }
+  else { setPaused(true); toast("Plusieurs titres d'affilée n'ont pas pu être lus : lecture arrêtée. Vérifie ta connexion.", 'close'); }
 }
 function togglePlay() {
   if (gameBusy()) return;
   if (viaRemote('toggle')) { if (M) { M.t = remoteTime(); M.rx = performance.now(); M.paused = !M.paused; setPaused(M.paused, { silent: true }); } return; }
   E.ensure();
   if (!P.track) { const r = S.recents[0]; if (r) playList(S.recents, 0, 'Écoutés récemment'); return; }
+  if (E.a.error && !jamGuest()) { const at = E.a.currentTime || E.decks[E.active].startAt || 0; P.errors = 0; P.retry = null; return playTrack(P.track, { startAt: at }); }
   if (!E.a.src || !E.a.src.endsWith('/' + P.track.id)) return playTrack(P.track, { startAt: S._resumeAt || 0 });
   if (P.paused) { setPaused(false); E.play(); } else { setPaused(true); E.pause(); }
 }
