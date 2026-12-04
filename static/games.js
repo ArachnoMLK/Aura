@@ -46,6 +46,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-gresume]')) { GX.hidden = false; closeModal(); renderGame(); return; }
   const o = e.target.closest('#game [data-opt]');
   if (o) return gameAnswer(+o.dataset.opt);
+  if (e.target.closest('#game .gcb')) { S.settings.cb = !S.settings.cb; save('settings'); applySettings(); recolor(); return; }
   if (e.target.closest('#game .gx')) return gameQuit();
   if (e.target.closest('#game [data-again]')) { const k = GX.state.kind; gameClose(); startGame(k); return; }
   if (e.target.closest('#game [data-done]')) { gameClose(); return; }
@@ -296,7 +297,7 @@ function renderGame() {
   let el = $('#game');
   if (!el) { el = document.createElement('div'); el.id = 'game'; document.body.appendChild(el); }
   const left = s.phase === 'q' ? Math.max(0, s.secs - (performance.now() - GX.gotAt) / 1000) : 0;
-  const head = `<div class="gh"><span class="gname">${s.e} ${esc(s.title)}</span>${s.n ? `<span class="gn">${s.n} / ${s.total}</span>` : ''}<button class="icon-btn gx" aria-label="Fermer">${icon('close')}</button></div>`;
+  const head = `<div class="gh"><span class="gname">${s.e} ${esc(s.title)}</span>${s.n ? `<span class="gn">${s.n} / ${s.total}</span>` : ''}<button class="gcb" title="Mode daltonien" aria-label="Mode daltonien">▲ ● ■</button><button class="icon-btn gx" aria-label="Fermer">${icon('close')}</button></div>`;
   let h = '';
   if (s.phase === 'load') h = `<div class="gmid"><div class="gload">${s.e}</div><p>Préparation de la partie…</p></div>`;
   else if (s.phase === 'end') {

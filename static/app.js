@@ -1683,6 +1683,9 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Préréglage</b><small>Ajuste le son à ton goût.</small></div><div class="seg" id="eq-seg">${[['flat', 'Neutre'], ['bass', 'Basses+'], ['vocal', 'Voix'], ['electro', 'Électro'], ['acoustic', 'Acoustique'], ['night', 'Nuit']].map(([k, l]) => `<button data-eq="${k}" class="${st.eqPreset === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div class="eq-box">${['Basses', 'Médiums', 'Aigus'].map((l, i) => `<label class="eq-band"><span id="eqv${i}">${st.eq[i] > 0 ? '+' : ''}${st.eq[i]} dB</span><input type="range" min="-12" max="12" step="1" value="${st.eq[i]}" data-band="${i}">${l}</label>`).join('')}</div>
     </div>
+    <div class="set-group"><h2>Accessibilité</h2>
+      ${sw('cb', 'Mode daltonien', 'Couleurs faciles à distinguer, et une forme en plus partout où seule la couleur faisait la différence (réponses des jeux, interrupteurs, votes…).')}
+    </div>
     ${customHTML()}
     <div class="set-group"><h2>Effets visuels</h2>
       <div class="set-row"><div class="lab"><b>Rendu</b><small>Qualité : toutes les animations. Performance : aucune animation, le design reste beau. Auto : s'adapte à l'appareil.</small></div><div class="seg" id="perf-seg">${[['max', 'Qualité'], ['lite', 'Performance'], ['auto', 'Auto']].map(([k, l]) => `<button data-perf="${k}" class="${st.perf === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
@@ -1714,7 +1717,7 @@ function viewSettings(v) {
   makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); return st.crossfade / 12; } });
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
   bindAlarmSettings(v); bindCustom(v);
-  $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); });
+  $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'cb') recolor(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); });
   $('#set-usb', v)?.addEventListener('click', () => usbSend(S.liked, 'Titres likés'));
   $$('[data-eq]', v).forEach(b => b.onclick = () => { st.eqPreset = b.dataset.eq; st.eq = [...EQ_PRESETS[b.dataset.eq]]; save('settings'); applyEq(); rerender(); });
   $$('[data-band]', v).forEach(inp => inp.oninput = () => { const i = +inp.dataset.band; st.eq[i] = +inp.value; st.eqPreset = 'custom'; $(`#eqv${i}`).textContent = `${st.eq[i] > 0 ? '+' : ''}${st.eq[i]} dB`; $$('[data-eq]', v).forEach(b => b.classList.remove('on')); save('settings'); applyEq(); });
@@ -1750,6 +1753,7 @@ function viewSettings(v) {
 function applySettings() {
   const st = S.settings;
   applyCustom();
+  document.body.classList.toggle('cb', !!st.cb);
   document.body.classList.toggle('calm', st.calm);
   document.body.classList.toggle('perf', st.perf === 'lite');
   if (st.perf !== 'auto') document.body.classList.remove('lite');
@@ -3388,7 +3392,7 @@ async function boot() {
   if (window.AuraNative?.takePending) setTimeout(() => { const pj = AuraNative.takePending(); if (/^window\.(auraAlarm|auraPlayFrom|auraJoin) && /.test(pj || '')) new Function(pj)(); }, 1800);   // ouvert par le réveil / Android Auto
   setTimeout(() => checkReleases(), 15000); setInterval(() => checkReleases(), 3 * 3600e3);
   if (new URLSearchParams(location.search).has('paired')) { history.replaceState(null, '', '/'); setTimeout(() => toast('Téléphone connecté à ton PC ✓', 'check'), 1200); }
-  applySettings(); if (S.settings.theme) applyColors(palette); awardsFrame();
+  applySettings(); if (themeColors()) applyColors(palette); awardsFrame();
   applyVolume();
   syncModeButtons();
   renderSidebar();

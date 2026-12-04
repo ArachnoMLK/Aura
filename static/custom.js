@@ -16,9 +16,11 @@ const CU = {                                               // clé : [titre, aid
 const HOME_SECS = ['Tes mix du jour', 'Nouveautés de tes artistes', 'Écoutés récemment', 'Inspiré de', 'Reprendre l\'écoute', 'Tes podcasts', 'Tes artistes', 'Tes mixes', 'Tendances du moment', 'Ton top', 'Nouveautés rap FR'];
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 
+/** Mode daltonien : bleu et orange, que tous les types de daltonisme distinguent. */
+const CB_COLORS = { accent: '#6cb8ff', accent2: '#ffb020', deep: '#0d1c30', rgb: [108, 184, 255], rgb2: [255, 176, 32] };
 /** Couleur choisie par l'utilisateur à la place de celle de la pochette. */
 function themeColors() {
-  const t = S.settings.theme; if (!/^#[0-9a-f]{6}$/i.test(t || '')) return null;
+  const t = S.settings.theme; if (!/^#[0-9a-f]{6}$/i.test(t || '')) return S.settings.cb ? CB_COLORS : null;
   const [h, s0, l0] = rgb2hsl(...hexRgb(t)), s = s0 < .12 ? s0 : clamp(s0, .5, .95), l = clamp(l0, .55, .86), h2 = (h + .11) % 1;
   return { accent: hsl(h, s, l), accent2: hsl(h2, s, clamp(l - .04, .5, .8)), deep: hsl(h, s * .55, .13), rgb: hsl2rgb(h, s, l), rgb2: hsl2rgb(h2, s, clamp(l - .04, .5, .8)) };
 }
@@ -33,13 +35,13 @@ function customHTML() {
     <div class="set-row cu-home"><div class="lab"><b>Rubriques de l'accueil</b><small>Touche une rubrique pour la masquer ou la remettre.</small></div><div class="aw-ti">${HOME_SECS.map((n, i) => `<button class="chip ${hid.includes(n) ? '' : 'on'}" data-hs="${i}">${n === 'Inspiré de' ? 'Inspiré de ton dernier titre' : n}</button>`).join('')}</div></div>
   </div>`;
 }
+function recolor() {
+  const t = themeColors();
+  if (t) applyColors(t); else if (P.track) getColors(P.track).then(applyColors); else applyColors({ accent: '#8b5cf6', accent2: '#ec4899', deep: '#1e1236', rgb: [139, 92, 246], rgb2: [236, 72, 153] });
+}
 function bindCustom(v) {
   const st = S.settings;
-  const theme = c => {
-    st.theme = c; save('settings');
-    const t = themeColors();
-    if (t) applyColors(t); else if (P.track) getColors(P.track).then(applyColors); else applyColors({ accent: '#8b5cf6', accent2: '#ec4899', deep: '#1e1236', rgb: [139, 92, 246], rgb2: [236, 72, 153] });
-  };
+  const theme = c => { st.theme = c; save('settings'); recolor(); };
   $$('[data-th]', v).forEach(b => b.onclick = () => { theme(b.dataset.th); rerender(); });
   const own = $('.cu-own input', v); if (own) { own.oninput = () => theme(own.value); own.onchange = () => rerender(); }
   $$('[data-cu]', v).forEach(b => b.onclick = () => {

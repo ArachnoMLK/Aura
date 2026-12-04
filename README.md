@@ -18,6 +18,7 @@ Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, Jam 
 - **Jeux musicaux**, seul ou en Jam : blind test, voix d'écureuil, pochette floue, paroles à trou, le plus écouté, qui l'a ajouté, tournoi de sons
 - **Succès** : niveau, paliers et récompenses pour l'écoute et pour les parties jouées contre les autres ; tout reste sur ton profil
 - **Personnalisation** : couleur, fond, visualiseur, pochette vinyle, police, tailles, rubriques de l'accueil
+- **Mode daltonien** : couleurs faciles à distinguer et formes sur les réponses des jeux, les interrupteurs et les votes
 - **Télés et enceintes** : celles du Wi-Fi compatibles DLNA apparaissent dans *Appareils*, rien à installer dessus (Aura doit tourner sur le PC)
 - **Mode paysage** (quand un deuxième appareil est connecté) : tourne ton téléphone à l'horizontale, il devient une télécommande à gros boutons pour le PC (ou l'appareil qui joue)
 - **Android** : appli autonome (fonctionne sans le PC), notification et contrôles casque, widget
