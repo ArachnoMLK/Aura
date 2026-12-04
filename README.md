@@ -20,7 +20,8 @@ Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, Jam 
 - **Bibliothèque** : titres likés, playlists, artistes suivis, historique, synchronisés entre le PC et le téléphone
 - **Téléchargements** : un son téléchargé est toujours lu depuis la mémoire, sans réseau
 - **Mode hors ligne automatique** : l'appli détecte la coupure, grise ce qui n'est pas téléchargé et bloque ce qui a besoin d'Internet
-- **Aléatoire intelligent** : suggestions ciblées à partir de plusieurs titres de la liste en cours
+- **Recommandations** : Aura apprend de tes écoutes (ce que tu finis, ce que tu passes, l'heure, le jour, l'ambiance du moment) et te propose une sélection « Pour toi ». Le même moteur sert aux mix du jour, à l'aléatoire intelligent, à la radio et à la recherche
+- **Mes goûts** : vois ce qu'Aura a compris, coupe ce que tu ne veux pas partager avec le moteur, ou efface tout. Les données d'écoute restent sur tes appareils
 - **Lecture en cours** : pochette, paroles synchronisées
 - **Jam** : tes amis rejoignent ta session depuis leur appli Aura (avec leur compte) ou leur navigateur, par le réseau, un lien, un code ou un QR code. Jam publique ou protégée par mot de passe. Chacun ajoute des sons, vote, discute ; tu choisis qui peut contrôler la lecture. Vote pour passer, file triée par les votes, limite par personne, dédicaces, sondages, mode grand écran et récap de fin
 - **Transfert de playlists** : depuis un lien Spotify, Deezer ou YouTube, un fichier CSV / M3U ou une simple liste, et d'un Aura à un autre avec un code à copier-coller

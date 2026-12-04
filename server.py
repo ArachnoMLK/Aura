@@ -9,6 +9,7 @@ from flask import Flask, request, jsonify, Response, send_file, send_from_direct
 import yt_dlp
 import maj                # mises à jour depuis GitHub
 import tv                 # télés et enceintes du réseau (DLNA)
+import taste
 import jamplus            # Jam : votes, sondages, jeux, récap
 try:
     import music          # catalogue YouTube Music (artistes, albums…)
@@ -395,6 +396,21 @@ def api_library_put(key):
     name = clients.get(dev, {}).get("name", "un appareil")
     push({"type": "lib", "key": key, "value": j.get("value"), "rev": lib["rev"], "from": dev, "fromName": name}, exclude=dev, profile=pid)
     return jsonify(rev=lib["rev"])
+
+
+@app.route("/api/taste", methods=["POST"])
+def api_taste():
+    """Journal d'écoutes (recommandations) : envoie et reçoit ce qui manque de chaque côté."""
+    pid = current_profile()
+    if len(request.data or b"") > 8 * 1024 * 1024:
+        abort(413)
+    j = request.get_json(silent=True) or {}
+    if not pid or j.get("profile") != pid:
+        return jsonify(needProfile=True), 409
+    r, n = taste.sync(os.path.join(DATA, "taste"), pid, j)
+    if n:
+        push({"type": "taste"}, exclude=dev_id(), profile=pid)
+    return jsonify(r)
 
 
 # ---------------------------------------------------------------- profils

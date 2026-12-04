@@ -1660,3 +1660,8 @@ body.cb .trow .acts .icon-btn.done { outline: 2px solid var(--accent); outline-o
 body.cb .set-row:has(.cu-col) { flex-wrap: wrap; } body.cb .set-row:has(.cu-col) .lab { flex: 1 0 180px; }
 .gcb { height: 32px; padding: 0 12px; border-radius: 99px; font-size: 11px; white-space: nowrap; color: var(--sub); background: rgba(255,255,255,.08); } body.cb .gcb { background: #fff; color: #000; }
 body.cb .cu-col button[data-th^="#"] { width: auto; height: 32px; padding: 0 13px; border-radius: 99px; color: #000; font-weight: 800; font-size: 12px; } body.cb .cu-col button[data-th^="#"]::after { content: attr(aria-label); }
+
+/* goûts */
+.rx-p { color: var(--sub); line-height: 1.6; margin: -8px 0 22px; } .rx-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 24px 22px; }
+.rx-bar { display: block; height: 4px; margin-top: 9px; max-width: 260px; border-radius: 9px; background: rgba(255,255,255,.1); overflow: hidden; } .rx-bar i { display: block; height: 100%; border-radius: 9px; background: var(--accent); }
+#rx-home .card { position: relative; } .rx-why { color: var(--accent) !important; } .rx-more { position: absolute; top: 14px; right: 14px; z-index: 3; width: 34px; height: 34px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; }

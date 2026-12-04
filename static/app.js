@@ -73,7 +73,7 @@ async function search(q, n = 24) {
 }
 async function radio(id) {
   const k = 'radio|' + id;
-  if (!memo.has(k)) memo.set(k, api(`/api/radio/${id}`).catch(e => { memo.delete(k); throw e; }));
+  if (!memo.has(k)) memo.set(k, api(`/api/radio/${id}`).then(l => { rxSee(id, l); return l; }).catch(e => { memo.delete(k); throw e; }));
   return memo.get(k);
 }
 
@@ -461,7 +461,7 @@ function playList(tracks, idx = 0, ctxName = '', ctxRoute = null) {
     else if (list.length > 300) { if (M?.shuffle) { list = [...list]; for (let k = 0; k < 300; k++) { const j = k + Math.floor(Math.random() * (list.length - k)); [list[k], list[j]] = [list[j], list[k]]; } } list = list.slice(0, 300); }
     if (viaRemote('play-list', { list: list.map(slim), idx: i, ctxName, ctxRoute })) return;
   }
-  pushBack(); P.cur = 'list';
+  pushBack(); P.cur = 'list'; RX.why = 'c'; P.radioFrom = /^(Pour toi|Mix du jour)/.test(ctxName) ? 0 : null; P.arr = 0;   // listes faites par Aura : elles s'adaptent quand tu passes des titres
   P.list = tracks.map(slim); P.ctxName = ctxName; P.ctxRoute = ctxRoute; P.sugg = []; P.smartN = 0;
   loadSmart();
   buildOrder(S.settings.shuffle && idx === -1 ? Math.floor(Math.random() * tracks.length) : Math.max(0, idx));
@@ -483,46 +483,22 @@ let smartBusy = false;
 async function loadSmart() {
   if (!smartOn() || smartBusy || OFFLINE || (P.sugg?.length || 0) >= 6) return;
   smartBusy = true;
-  const list = P.list, inList = new Set(list.map(t => t.id)), lib = new Set(libPool().keys());
+  const list = P.list, inList = new Set(list.map(t => t.id));
   try {
-    // graines : le titre en cours, les derniers écoutés de cette liste, et les titres de la liste que tu écoutes le plus
-    const liked = new Set((S.liked || []).map(t => t.id)), weight = t => (S.plays?.[t.id] || 0) * 2 + (liked.has(t.id) ? 3 : 0) + Math.random() * 2;
-    const recentIn = (P.back || []).slice(-4).map(x => x.t).filter(t => t && inList.has(t.id));
-    const favs = list.filter(t => !/^rs_/.test(t.id)).sort((x, y) => weight(y) - weight(x)).slice(0, 12).sort(() => Math.random() - .5);
-    const seeds = []; for (const t of [P.track, ...recentIn.reverse(), ...favs]) if (t && !/^rs_/.test(t.id) && !seeds.some(x => x.id === t.id) && seeds.length < 5) seeds.push(t);
+    // graines : le titre en cours, les derniers gardés, et les titres de la liste qui vont le mieux avec le moment
+    const yt = t => t && !/^(rs_|sc_|sp_)/.test(t.id), recentIn = (P.back || []).slice(-3).map(x => x.t).filter(t => t && inList.has(t.id)).reverse();
+    const favs = rxRank(list.filter(yt), { n: 5, perArtist: 1, explore: .8 }).map(s => s.t);
+    const seeds = []; for (const t of [P.track, ...recentIn, ...favs]) if (yt(t) && !seeds.some(x => x.id === t.id) && seeds.length < 5) seeds.push(t);
     const radios = await Promise.all(seeds.map(t => radio(t.id).catch(() => [])));
     if (P.list !== list) return;
-    // l'ambiance de la liste : ses artistes, et ses variantes (remix, live…) si elle en contient
-    const listArtists = new Map(); for (const t of list) { const k = fold(mainArtist(t.artist)); if (k) listArtists.set(k, (listArtists.get(k) || 0) + 1); }
-    const variantRe = /\b(remix|live|sped ?up|slowed|nightcore|karaok|instrumental|cover|8d|reverb)\b/i;
-    const listHasVariants = list.some(t => variantRe.test(t.title));
-    const recentIds = new Set((S.recents || []).slice(0, 40).map(t => t.id));
-    const cand = new Map();
-    radios.forEach((res, si) => (res || []).forEach((t, pos) => {
+    const variantRe = /\b(remix|live|sped ?up|slowed|nightcore|karaok|instrumental|cover|8d|reverb)\b/i, listHasVariants = list.some(t => variantRe.test(t.title));
+    const cand = new Map(), rel = {};
+    radios.forEach(res => (res || []).forEach((t, pos) => {
       if (!t?.id || inList.has(t.id) || t.ep || (P.sugg || []).some(x => x.id === t.id)) return;
       if (!listHasVariants && variantRe.test(t.title)) return;
-      const c = cand.get(t.id) || { t, hits: 0, best: 99, seeds: new Set() };
-      c.hits++; c.best = Math.min(c.best, pos); c.seeds.add(si); cand.set(t.id, c);
+      cand.set(t.id, t); rel[t.id] = (rel[t.id] || 0) + .35 + Math.max(0, .3 - pos / 80);   // proche de plusieurs titres de la liste = dans l'esprit
     }));
-    const scored = [...cand.values()].map(c => {
-      const art = fold(mainArtist(c.t.artist));
-      let sc = c.seeds.size * 4;                                   // recommandé à partir de plusieurs titres = très proche de l'ambiance
-      sc += Math.max(0, 3 - c.best / 8);                            // en haut de la radio = plus similaire
-      sc += Math.min(8, Math.log2(1 + tasteOf(c.t.artist)) * 2);    // artistes que tu écoutes
-      sc += Math.min(5, (listArtists.get(art) || 0) * 1.2);          // artistes déjà dans la liste
-      if (recentIds.has(c.t.id)) sc -= 4;                            // déjà entendu récemment
-      return { ...c, art, sc: sc + Math.random() * 1.5 };
-    }).sort((x, y) => y.sc - x.sc);
-    // variété : 2 titres max par artiste, surtout des découvertes avec quelques sons de ta bibliothèque
-    const perArtist = new Map(), fresh = [], known = [];
-    for (const c of scored) {
-      const n = perArtist.get(c.art) || 0; if (n >= 2) continue;
-      const bucket = lib.has(c.t.id) ? known : fresh;
-      if ((bucket === fresh && fresh.length >= 18) || (bucket === known && known.length >= 6)) continue;
-      perArtist.set(c.art, n + 1); bucket.push({ ...slim(c.t), sugg: true });
-    }
-    // on alterne pour ne pas enchaîner que des découvertes
-    const mix = []; while (fresh.length || known.length) { mix.push(...fresh.splice(0, 3)); if (known.length) mix.push(known.shift()); }
+    const mix = rxRank([...cand.values()], { n: 24, perArtist: 2, fresh: .7, rel }).map(s => ({ ...slim(s.t), sugg: true }));
     P.sugg = [...(P.sugg || []), ...mix].slice(0, 30);
     refreshRightPanel();
   } finally { smartBusy = false; }
@@ -546,7 +522,7 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   if (autoplay) {
     S.recents = [t, ...S.recents.filter(r => r.id !== t.id)].slice(0, 60); save('recents');
     S.plays[t.id] = (S.plays[t.id] || 0) + 1; save('plays');
-    histAdd(t);
+    histAdd(t); rxStart(t, startAt); rxArrange();
   }
   renderNowPlaying(changed);
   getColors(t).then(c => { if (P.track?.id === t.id) applyColors(c); });
@@ -563,6 +539,7 @@ function next({ auto = false } = {}) {
   if (!auto && viaRemote('next')) return;
   if (!P.track && !P.user.length) return;
   const fade = auto ? S.settings.crossfade : Math.min(1.2, S.settings.crossfade || .3);
+  RX.why = auto ? RX.why || 'a' : RX.why === 'c' ? 'c' : 'n';
   if (P.user.length) { pushBack(); P.cur = 'user'; return playTrack(P.user.shift(), { fade }); }
   if (smartOn()) {
     P.smartN = (P.smartN || 0) + 1;
@@ -580,6 +557,7 @@ function prev() {
   const fade = Math.min(.8, S.settings.crossfade || .3);
   if (E.a.currentTime > 3) { E.a.currentTime = 0; return; }
   const b = P.back.pop();
+  RX.why = 'b';
   if (b) {
     // le titre quitté repasse en tête de file s'il venait de la file d'attente (Jam, « lire ensuite »)
     if (P.cur === 'user') P.user.unshift(P.track);
@@ -596,10 +574,9 @@ async function extendWithRadio(thenPlay = false, fade = 1) {
   if (P.radioLoading || !P.track) return;
   P.radioLoading = true;
   try {
-    const known = new Set(P.list.map(t => t.id));
-    const more = (await radio(P.track.id)).filter(t => !known.has(t.id)).slice(0, 25);
-    if (more.length) {
-      const base = P.list.length;
+    const list = P.list, more = await rxNext(P.track);
+    if (more.length && P.list === list) {
+      const base = P.list.length; P.radioFrom = P.radioFrom ?? base;
       P.list.push(...more.map(slim)); P.order.push(...more.map((_, i) => base + i));
       if (!P.ctxName.includes('Radio')) P.ctxName = (P.ctxName ? P.ctxName + ' · ' : '') + 'Radio auto';
       if (thenPlay) { P.pos++; playTrack(P.list[P.order[P.pos]], { fade }); }
@@ -612,6 +589,7 @@ function startRadio(t) {
   if (OFFLINE) return offlineToast();
   if (viaRemote('radio', { track: slim(t) })) return toast(`Radio lancée sur ${remoteName()}`, 'radio');
   toast(`Radio lancée à partir de « ${t.title} »`, 'radio');
+  RX.why = 'c'; P.radioFrom = null;
   P.list = [slim(t)]; P.order = [0]; P.pos = 0; P.user = []; P.ctxName = `Radio · ${t.artist}`;
   playTrack(t, { fade: 1 }).then(() => extendWithRadio());
 }
@@ -626,7 +604,7 @@ function addToQueue(t, front = false) {
 function onEnded() {
   if (P.track?.ep) { S.epPos[P.track.id] = { t: 0, d: duration(), done: true, at: Date.now() }; save('epPos'); }
   if (P.xfading || jamGuest()) return;
-  if (S.settings.repeat === 'one') { E.a.currentTime = 0; E.play(); return; }
+  if (S.settings.repeat === 'one') { RX.why = 'r'; rxStart(P.track); E.a.currentTime = 0; E.play(); return; }
   if (sleepEndOfTrack) { sleepEndOfTrack = false; setPaused(true); toast('Bonne nuit 🌙', 'moon'); return; }
   next({ auto: true });
 }
@@ -638,7 +616,7 @@ function onAudioError() {
     const at = E.a.currentTime || 0;
     return setTimeout(() => playTrack(P.track, { startAt: at }), 700);
   }
-  P.errors++;
+  P.errors++; RX.cur = null;                       // titre illisible : ce n'est pas un titre passé
   toast('Impossible de lire ce titre — on passe au suivant', 'close');
   if (P.errors < 4) setTimeout(() => next({ auto: false }), 900);
   else { setPaused(true); toast(`Plusieurs titres d'affilée n'ont pas pu être lus : lecture arrêtée. Vérifie ta connexion.`, 'close'); }
@@ -783,7 +761,7 @@ function toggleLike(t, btn) {
   if (isLiked(t.id)) { S.liked = S.liked.filter(x => x.id !== t.id); toast('Retiré des Titres likés', 'heart'); }
   else { S.liked.unshift(t); toast('Ajouté aux Titres likés', 'heart-f', t); if (btn) burst(btn); }
   save('liked');
-  const liked = isLiked(t.id);
+  const liked = isLiked(t.id); rxFeel(liked ? 'like' : 'unlike', t);
   $$(`[data-id="${t.id}"] [data-act=like]`).forEach(b => { b.classList.toggle('liked', liked); b.querySelector('use').setAttribute('href', liked ? '#i-heart-f' : '#i-heart'); });
   if (P.track?.id === t.id) renderNowPlaying(false);
   if (btn) { btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); }
@@ -807,7 +785,7 @@ function createPlaylist(name, tracks = []) {
 function addToPlaylist(plId, tracks) {
   const pl = S.playlists.find(p => p.id === plId); if (!pl) return;
   const add = tracks.filter(t => !pl.tracks.some(x => x.id === t.id)).map(slim);
-  pl.tracks.push(...add); save('playlists'); renderSidebar(); if (pl.offline) syncOffline();
+  pl.tracks.push(...add); add.slice(0, 30).forEach(t => rxFeel('pl', t)); save('playlists'); renderSidebar(); if (pl.offline) syncOffline();
   toast(add.length ? `Ajouté à « ${pl.name} »` : `Déjà dans « ${pl.name} »`, 'check', add[0]);
   if (route.v === 'collection' && route.id === plId) rerender();
 }
@@ -843,7 +821,7 @@ async function download(t) {
   if (S.downloads[t.id] && IS_LAN) { toPhone(); toast('Enregistrement sur ce téléphone…', 'download', t); return; }
   if (S.downloads[t.id]) { toast('Déjà téléchargé — dans Musique\\Aura', 'check', t); return; }
   if (dlActive[t.id]) return;
-  dlActive[t.id] = 0; updateDlButtons(t.id);
+  dlActive[t.id] = 0; updateDlButtons(t.id); rxFeel('dl', t);
   toast(`Téléchargement de « ${t.title} »…`, 'download', t);
   try {
     await api(`/api/download/${t.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist: t.artist, title: t.title }) });
@@ -961,7 +939,7 @@ async function loadLyrics(t) {
     if (d.synced) {
       L.lines = d.synced.split('\n').map(l => { const m = l.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/); return m ? { t: +m[1] * 60 + +m[2], x: m[3].trim() } : null; }).filter(Boolean);
     }
-    L.plain = d.plain; L.state = (L.lines?.length || L.plain) ? 'ok' : 'none';
+    L.plain = d.plain; L.state = (L.lines?.length || L.plain) ? 'ok' : 'none'; rxLyrics(t, L.plain || L.lines?.map(l => l.x).join(' '));
   } catch { L.state = 'none'; }
   renderLyrics();
   if (L.trOn && L.state === 'ok') translateLyrics();
@@ -1188,7 +1166,7 @@ function render() {
   $$('.nav-item, .tab-item').forEach(n => n.classList.toggle('active', n.dataset.nav === route.v || (route.v === 'collection' && n.dataset.nav === 'library' && route.kind !== 'mix') || (route.v === 'podcast' && n.dataset.nav === 'podcasts')));
   $$('.side-pl').forEach(e => e.classList.toggle('active', e.dataset.go === JSON.stringify(route)));
   if (route.v !== 'search') $('#search-input').value = route.v === 'search' ? route.q || '' : $('#search-input').value;
-  const views = { recap: viewRecap, home: viewHome, search: viewSearch, library: viewLibrary, collection: viewCollection, settings: viewSettings, artist: viewArtist, album: viewAlbum, ytpl: viewYtPlaylist, discog: viewDiscog, podcasts: viewPodcasts, podcast: viewPodcast, awards: viewAwards };
+  const views = { recap: viewRecap, home: viewHome, search: viewSearch, library: viewLibrary, collection: viewCollection, settings: viewSettings, artist: viewArtist, album: viewAlbum, ytpl: viewYtPlaylist, discog: viewDiscog, podcasts: viewPodcasts, podcast: viewPodcast, awards: viewAwards, taste: viewTaste };
   (views[route.v] || viewHome)(v, () => tk === renderToken);
   if (route.v === 'home') homeFilter(v);
   syncPlayingMarks();
@@ -1210,6 +1188,7 @@ function viewHome(v, alive) {
   v.innerHTML = `
     <div class="greet view-anim"><h1>${hello}, <em>${USER}</em></h1><p>${sub}</p></div>
     <div class="quick stagger">${tiles.map((x, i) => `<div class="tile" data-go='${esc(JSON.stringify(x.route))}' style="--i:${i};${x.c ? `--c:${x.c}` : ''}">${x.cover}<div class="t">${esc(x.t)}</div><button class="play-btn accent" data-act="playroute">${icon('play', 'ic-play')}${icon('pause', 'ic-pause')}</button></div>`).join('')}</div>
+    ${rxHomeHTML()}
     ${(() => { const dm = dailyMixes(); return dm.length ? `<section class="section"><div class="section-head"><h2>Tes mix du jour</h2><span class="more" style="cursor:default">Renouvelés chaque matin</span></div><div class="row-scroll stagger">${dm.map((m, i) => linkCard(dailyCover(m), m.name, m.artists.join(', ') + ' et plus', { v: 'collection', kind: 'daily', id: m.id }, i)).join('')}</div></section>` : ''; })()}
     ${recapBanner()}
     ${(() => { const f = store.get('relFeed', []); return f.length ? `<section class="section"><div class="section-head"><h2>Nouveautés de tes artistes</h2></div><div class="row-scroll stagger">${f.slice(0, 16).map((a, i) => albumCard(a, i)).join('')}</div></section>` : ''; })()}
@@ -1231,6 +1210,7 @@ function viewHome(v, alive) {
       const el = $(sel); if (el) { el.innerHTML = tr.map((t, i) => trackCard(t, { key, tracks: tr }, i)).join(''); syncPlayingMarks(); }
     } catch { const el = $(sel); if (el) el.innerHTML = '<p style="color:var(--dim)">Impossible de charger cette section.</p>'; }
   };
+  if (!GUEST) rxHomeFill(v, alive);
   if (S.recents[0]) fill('#home-radio', 'home-radio', 'Radio · ' + S.recents[0].artist, radio(S.recents[0].id));
   fill('#home-trend', 'home-trend', 'Tendances', search('top hits 2026 clip officiel', 20));
   fill('#home-new', 'home-new', 'Nouveautés rap FR', search('nouveauté rap fr clip officiel 2026', 20));
@@ -1253,24 +1233,7 @@ function localSearch(q, n = 60) {
   }
   return out.sort((a, b) => b[0] - a[0]).slice(0, n).map(x => x[1]);
 }
-/** Poids de chaque artiste selon tes écoutes, tes likes, tes abonnements et tes téléchargements (mis en cache 1 min). */
-let tasteCache = null;
-function tasteArtists() {
-  if (tasteCache && Date.now() - tasteCache.at < 60000) return tasteCache.m;
-  const m = new Map(), add = (a, w) => { const k = fold(mainArtist(a)); if (k) m.set(k, (m.get(k) || 0) + w); };
-  const pool = libPool(); for (const t of Object.values(S.downloads || {})) if (t?.id && !pool.has(t.id)) pool.set(t.id, t);
-  for (const [id, n] of Object.entries(S.plays || {})) { const t = pool.get(id); if (t) add(t.artist, n); }
-  for (const t of S.liked || []) add(t.artist, 3);
-  for (const t of Object.values(S.downloads || {})) add(t?.artist, 1);
-  for (const a of S.follows || []) add(a.name, 25);
-  tasteCache = { at: Date.now(), m };
-  return m;
-}
-function tasteOf(artist) {
-  const m = tasteArtists(); let w = 0;
-  for (const a of String(artist || '').split(/\s*(?:,|&|\sx\s|\sfeat\.?|\sft\.?|\set\s)\s*/i)) w = Math.max(w, m.get(fold(a)) || 0);
-  return w;
-}
+const tasteOf = a => rxTaste(a);
 /** Tes propres titres (likés, playlists, historique, téléchargés) qui correspondent à la recherche. */
 function librarySearch(q, n = 8) {
   const words = fold(q).split(' ').filter(Boolean); if (!words.length) return [];
@@ -1676,6 +1639,7 @@ function viewSettings(v) {
       ${sw('norm', 'Volume égalisé', 'Tous les titres au même niveau sonore : plus besoin de toucher au volume entre deux sons.')}
       <div class="set-row"><div class="lab"><b>Minuteur de sommeil</b><small>${sleepLabel()}</small></div><div class="seg" id="sleep-seg">${[['off', 'Off'], ['15', '15 min'], ['30', '30 min'], ['45', '45 min'], ['60', '1 h'], ['end', 'Fin du titre']].map(([k, l]) => `<button data-sleep="${k}" class="${sleepMode === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     </div>
+    ${GUEST ? '' : `<div class="set-group"><h2>Recommandations</h2><div class="set-row"><div class="lab"><b>Mes goûts</b><small>Ce qu'Aura a compris, ce qu'elle utilise, et tout effacer.</small></div><button class="btn" data-go='{"v":"taste"}'>${icon('sparkle')}Voir</button></div></div>`}
     ${STANDALONE ? alarmSettingsHTML() : ''}
     ${STANDALONE ? '<div class="set-group"><h2>Hors ligne</h2>' + sw('autoTop', 'Mes 200 titres préférés hors ligne', 'Les titres que tu écoutes le plus se téléchargent tout seuls en Wi-Fi, même s\'ils ne sont dans aucune playlist.') + '</div>' : ''}
     <div class="set-group"><h2>Égaliseur</h2>
@@ -1870,6 +1834,7 @@ function trackMenu(e, t, { pl } = {}) {
   ];
   if (pl) items.push('-', { ic: 'trash', t: 'Retirer de cette playlist', fn: () => { const p = S.playlists.find(x => x.id === pl); p.tracks = p.tracks.filter(x => x.id !== t.id); save('playlists'); renderSidebar(); rerender(); toast('Retiré de la playlist', 'trash'); } });
   if (!GUEST) items.push({ ic: 'users', t: 'Envoyer à…', fn: () => shareTo('track', slim(t)) });
+  items.push(...rxMenu(t));
   if (t.ep) items.unshift({ ic: 'check', t: S.epPos[t.id]?.done ? 'Marquer comme non écouté' : 'Marquer comme écouté', fn: () => { S.epPos[t.id] = S.epPos[t.id]?.done ? null : { t: 0, done: true, at: Date.now() }; if (!S.epPos[t.id]) delete S.epPos[t.id]; save('epPos'); rerender(); } });
   if (t.podcastId) items.unshift({ ic: 'radio', t: 'Voir le podcast', fn: () => { closeNP(); go({ v: 'podcast', id: t.podcastId }); } });
   items.push({ ic: 'sparkle', t: 'Copier le lien YouTube', fn: () => { navigator.clipboard.writeText(`https://youtu.be/${t.id}`); toast('Lien copié', 'check'); } });
@@ -2316,7 +2281,7 @@ function setVolume(v) {
 }
 function playNow(t) {
   if (viaRemote('queue', { track: slim(t), now: true })) return;
-  P.user.unshift(slim(t)); next();
+  RX.why = 'c'; P.user.unshift(slim(t)); next();
 }
 
 /* état de lecture publié aux autres appareils */
@@ -2351,6 +2316,7 @@ async function syncInit() {
     store.set('libProfile', r.profile);
     setSync(true);
   } catch { setSync(false); }
+  const pr = store.get('libProfile', null); if (pr && RX.pid === pr) rxSyncSoon(500); else if (pr) rxOpen(pr);
 }
 
 /* ============================ PROFILS ============================ */
@@ -2434,6 +2400,7 @@ function whoListens(msg = '') {
   });
 }
 async function switchProfile() {
+  rxEnd('q');
   await fetch('/api/profiles/leave', { method: 'POST' }).catch(() => { });
   if (E.a.src && !E.a.paused) { E.pause(); setPaused(true, { silent: true }); }
   for (const k of SYNC_KEYS) { S[k] = structuredClone(EMPTY[k]); store.set(k, S[k]); }
@@ -2449,6 +2416,7 @@ function profileMenu(e) {
   const pr = ME?.profile; if (!pr) return go({ v: 'settings' });
   openMenu(e, [{ title: `${pr.emoji} ${pr.name}` },
     { ic: 'trophy', t: 'Mes succès', fn: () => go({ v: 'awards' }) },
+    { ic: 'sparkle', t: 'Mes goûts', fn: () => go({ v: 'taste' }) },
     { ic: 'users', t: 'Changer de profil', fn: switchProfile },
     { ic: 'gear', t: 'Modifier le profil', fn: editProfileModal },
     { ic: 'devices', t: 'Mes appareils', fn: devicesModal },
@@ -2488,7 +2456,7 @@ function shareTo(kind, item) {
     <input type="text" id="sh-note" placeholder="Un petit mot (facultatif)" maxlength="200" style="margin-top:14px"><div class="row"><button class="btn ghost" data-close>Annuler</button></div>`, m => {
     $$('[data-to]', m).forEach(b => b.onclick = async () => {
       const r = await fetch('/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: b.dataset.to, kind, item, note: $('#sh-note', m).value }) });
-      closeModal();
+      closeModal(); if (r.ok && kind === 'track') rxFeel('share', item);
       toast(r.ok ? `Envoyé à ${others.find(x => x.id === b.dataset.to).name} ✓` : 'Envoi impossible', r.ok ? 'check' : 'close');
     });
   });
@@ -2540,6 +2508,7 @@ function onEvent(m) {
   if (m.type === 'jam-link') return auraJoin(m.url);
   if (JR && !m.away && /^(jam|react|cmd)/.test(m.type)) return;                    // je suis dans la Jam de quelqu'un d'autre
   if (!JAMS && /^(jam-|react)/.test(m.type)) return;                               // Jam d'un autre profil de ce PC
+  if (m.type === 'taste') return rxSyncSoon(800);
   if (m.type === 'devices') return onDevices(m);
   if (m.type === 'lib' && m.from !== DEV.id && syncKeys().includes(m.key)) {
     if (m.key === 'stats') return statMerge(m.value);
@@ -3204,22 +3173,17 @@ const today = () => new Date().toLocaleDateString('fr-CA');
 function dailyMixes() {
   const day = today(), c = store.get('daily', null);
   if (c?.day === day && c.mixes?.length) return c.mixes;
-  const pool = libPool(), score = new Map();
-  const add = (t, w) => { const a = mainArtist(t.artist); if (!a) return; const k = a.toLowerCase(); const e = score.get(k) || { name: a, w: 0, tracks: [] }; e.w += w; if (!e.tracks.some(x => x.id === t.id)) e.tracks.push(t); score.set(k, e); };
-  pool.forEach(t => add(t, 1));
-  S.liked.forEach(t => add(t, 2));
-  for (const [id, n] of Object.entries(S.plays)) { const t = pool.get(id); if (t) add(t, n * 3); }
-  const since = Date.now() / 60000 - 30 * 24 * 60;
-  for (const e of S.hist) if (e[1] > since) { const t = pool.get(e[0]); if (t) add(t, 2); }
-  const ranked = [...score.values()].filter(e => e.tracks.length >= 2).sort((a, b) => b.w - a.w);
-  if (ranked.length < 3) return [];
-  const rnd = seeded([...day].reduce((a, ch) => a * 31 + ch.charCodeAt(0) | 0, 7));
-  const rest = ranked.slice(4, 30).sort(() => rnd() - .5);
-  const mixes = ranked.slice(0, 4).map((lead, i) => {
-    const comp = rest.splice(0, 2);
-    const arts = [lead, ...comp];
-    const seeds = arts.map(a => a.tracks[Math.floor(rnd() * a.tracks.length)]).filter(Boolean);
-    return { id: 'd' + (i + 1), name: 'Mix du jour ' + (i + 1), artists: arts.map(a => a.name), seeds: seeds.map(slim), c: DAILY_C[i] };
+  const m = rxModel(), at = Math.round(Date.now() / 1000), by = new Map();
+  for (const t of libPool().values()) { const k = Reco.main(t.artist); if (!k) continue; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
+  const tops = m.tops(at, 80).map(x => x[0]).filter(k => by.has(k)), sim = (a, b) => { const x = m.vecOf(a), y = m.vecOf(b); let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * y[i]; return s; };
+  if (tops.length < 3) return [];
+  const rnd = seeded([...day].reduce((a, ch) => a * 31 + ch.charCodeAt(0) | 0, 7)), used = new Set(), leads = [];
+  for (const lim of [.45, .7, 2]) for (const k of tops.slice(0, 30)) if (leads.length < 4 && !leads.includes(k) && leads.every(l => sim(l, k) < lim)) leads.push(k);   // 4 ambiances différentes
+  leads.forEach(k => used.add(k));
+  const mixes = leads.map((lead, i) => {
+    const comp = tops.filter(k => !used.has(k)).map(k => [sim(lead, k), k]).filter(x => x[0] > .38).map(x => [x[0] + rnd() * .2, x[1]]).sort((a, b) => b[0] - a[0]).slice(0, 2).map(x => x[1]); comp.forEach(k => used.add(k));
+    const arts = [lead, ...comp], seeds = arts.map(k => by.get(k)[Math.floor(rnd() * by.get(k).length)]);
+    return { id: 'd' + (i + 1), name: 'Mix du jour ' + (i + 1), artists: arts.map(k => mainArtist(by.get(k)[0].artist)), seeds: seeds.map(slim), c: DAILY_C[i] };
   });
   store.set('daily', { day, mixes });
   return mixes;
@@ -3227,13 +3191,9 @@ function dailyMixes() {
 async function dailyTracks(m) {
   const key = 'dailyT-' + m.id, day = today(), c = store.get(key, null);
   if (c?.day === day && c.tracks?.length) return c.tracks;
-  const rnd = seeded(day.length * 97 + m.id.charCodeAt(1));
-  const names = m.artists.map(a => a.toLowerCase());
-  const own = [...libPool().values()].filter(t => names.includes(mainArtist(t.artist).toLowerCase())).sort(() => rnd() - .5).slice(0, 18);
-  const rad = (await Promise.all(m.seeds.slice(0, 3).map(t => radio(t.id).catch(() => [])))).flat().sort(() => rnd() - .5);
-  const out = [], seen = new Set();
-  const take = t => { if (t?.id && !seen.has(t.id)) { seen.add(t.id); out.push(slim(t)); } };
-  for (let i = 0; out.length < 50 && (i < own.length || i * 2 < rad.length); i++) { take(own[i]); take(rad[i * 2]); take(rad[i * 2 + 1]); }
+  const names = m.artists.map(Reco.main), own = [...libPool().values()].filter(t => names.includes(Reco.main(t.artist)));
+  const rad = (await Promise.all(m.seeds.slice(0, 3).map(t => radio(t.id).catch(() => [])))).flat();
+  const out = rxRank([...own, ...rad], { n: 50, perArtist: 8, mix: 1 }).map(s => slim(s.t));
   store.set(key, { day, tracks: out });
   return out;
 }
