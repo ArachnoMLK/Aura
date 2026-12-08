@@ -32,6 +32,10 @@ function customHTML() {
   return `<div class="set-group"><h2>Personnalisation</h2>
     <div class="set-row"><div class="lab"><b>Couleur</b><small>Auto : elle suit la pochette du titre en cours.</small></div><div class="color-pick cu-col"><button data-th="" class="cu-auto ${th ? '' : 'on'}" aria-label="Automatique"></button>${CU_COLORS.map(([c, n]) => `<button data-th="${c}" style="--pc:${c}" class="${th === c ? 'on' : ''}" aria-label="${n}"></button>`).join('')}<label class="cu-own ${th && !CU_COLORS.some(c => c[0] === th) ? 'on' : ''}" style="--pc:${th || '#fff'}">+<input type="color" value="${th || '#8b5cf6'}" aria-label="Ma couleur"></label></div></div>
     ${Object.entries(CU).map(([k, [t, d, o]]) => `<div class="set-row"><div class="lab"><b>${t}</b><small>${d}</small></div><div class="seg">${o.map(([v, n, need]) => `<button data-cu="${k}" data-v="${v}" class="${(st[k] || '') === v ? 'on' : ''}" ${need > lv ? `data-need="${need}"` : ''}>${need > lv ? '🔒 ' : ''}${n}</button>`).join('')}</div></div>`).join('')}
+    <div class="set-row cu-prev" aria-label="Aperçu"><div class="lab"><b>Aperçu</b><small>Ce que donnent tes choix, en direct.</small></div>
+      <div class="cu-pv"><div><div class="card cu-card"><div class="cover">${P.track ? `<img src="${esc(P.track.thumb)}" alt="">` : ''}</div></div><b>Coins</b></div>
+      <div class="cu-np-box"><div class="np-cover-wrap cu-np"><div class="cover big">${P.track ? `<img src="${esc(P.track.thumb)}" alt="">` : ''}</div></div><b>Pochette</b></div>
+      <div class="cu-viz-box"><canvas id="cu-viz"></canvas><b>Visualiseur</b></div></div></div>
     <div class="set-row cu-home"><div class="lab"><b>Rubriques de l'accueil</b><small>Touche une rubrique pour la masquer ou la remettre.</small></div><div class="aw-ti">${HOME_SECS.map((n, i) => `<button class="chip ${hid.includes(n) ? '' : 'on'}" data-hs="${i}">${n === 'Inspiré de' ? 'Inspiré de ton dernier titre' : n}</button>`).join('')}</div></div>
   </div>`;
 }
@@ -48,7 +52,21 @@ function bindCustom(v) {
     if (b.dataset.need) return toast(`À débloquer au niveau ${b.dataset.need} (page Succès)`, 'trophy');
     st[b.dataset.cu] = b.dataset.v; save('settings'); applyCustom();
     $$(`[data-cu="${b.dataset.cu}"]`, v).forEach(x => x.classList.toggle('on', x === b));
+    const pv = $('.cu-prev', v); if (pv && ['corners', 'coverShape', 'vizStyle'].includes(b.dataset.cu)) { pv.classList.remove('flash'); void pv.offsetWidth; pv.classList.add('flash'); pv.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   });
+  const pvRow = $('.cu-prev', v), crRow = $('[data-cu="corners"]', v)?.closest('.set-row'); if (pvRow && crRow) crRow.after(pvRow);   // l'aperçu juste sous les réglages qu'il montre
+  const cv = $('#cu-viz', v);
+  if (cv) {                                                   // visualiseur : la vraie musique si elle joue, sinon une musique imaginaire
+    const fake = new Uint8Array(1024), loop = now => {
+      if (!cv.isConnected) return;
+      let f = null;
+      if (E.analyser && E.a?.src && !E.a.paused) { E.analyser.getByteFrequencyData(E.freq); f = E.freq; }
+      else { const b = .55 + .45 * Math.abs(Math.sin(now / 260)); for (let i = 0; i < fake.length; i++) fake[i] = 255 * Math.max(0, Math.min(1, (b * (1 - i / 420) + .18 * Math.sin(now / 170 + i / 9)) * (i < 420 ? 1 : 0))); f = fake; }
+      try { drawVizOn(cv, f); } catch { }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
   $$('[data-hs]', v).forEach(b => b.onclick = () => {
     const n = HOME_SECS[b.dataset.hs], h = st.homeHide || [];
     st.homeHide = h.includes(n) ? h.filter(x => x !== n) : [...h, n]; save('settings'); b.classList.toggle('on', !st.homeHide.includes(n));

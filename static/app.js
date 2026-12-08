@@ -149,6 +149,8 @@ function applyColors(c) {
 }
 
 /* ============================ COMPOSANTS ============================ */
+/** Le logo d'Aura animé : remplace les roues de chargement partout. */
+const AURA_LOAD = '<span class="aura-load" role="progressbar" aria-label="Chargement"></span>';
 function coverHTML(t, cls = '') {
   if (!t) return `<div class="cover empty ${cls}">${icon('music')}</div>`;
   return `<div class="cover ${t.sq ? 'sq' : ''} ${cls}"><img src="${esc(t.thumb)}" alt="" loading="lazy" decoding="async"></div>`;
@@ -824,6 +826,7 @@ function qualityInfo() {
 }
 function renderNowPlaying(changed) {
   const t = P.track; if (!t) return;
+  syncModeButtons();
   const liked = isLiked(t.id);
   if (changed) {
     const pc = $('#pl-cover');
@@ -861,22 +864,29 @@ function setMarquee(el) {
 }
 function setBigCover(t) {
   const box = $('#np-cover');
-  const old = box.querySelector('img');
+  const olds = () => [...box.querySelectorAll('img:not(.cover-swap-out)')];
+  const out = () => olds().forEach(o => { o.classList.add('cover-swap-out'); setTimeout(() => o.remove(), 450); });
+  if (olds().length && box.dataset.id !== t.id) {           // l'ancienne pochette s'efface tout de suite : on montre le logo qui charge
+    out();
+    if (!box.querySelector('.aura-load')) box.insertAdjacentHTML('beforeend', AURA_LOAD.replace('aura-load"', 'aura-load cv-al"'));
+  }
+  box.dataset.id = t.id;
   const show = (src, wide) => {
+    box.querySelector('.cv-al')?.remove();
     const img = document.createElement('img');
     img.src = src; if (wide) img.classList.add('wide');
     img.onload = () => img.classList.add('loaded');
-    if (old) { old.classList.add('cover-swap-out'); setTimeout(() => old.remove(), 450); }
+    out();
     img.classList.add('cover-swap-in');
     box.classList.remove('empty'); box.querySelector('svg')?.remove();
     box.appendChild(img);
     paintNpBg(t.thumb);
   };
-  if (t.sq) { const big = hiRes(t.thumb); const pr = new Image(); pr.onload = () => P.track?.id === t.id && show(big, true); pr.onerror = () => P.track?.id === t.id && show(t.thumb, true); pr.src = big; return; }
+  if (t.sq) { const big = hiRes(t.thumb); const pr = new Image(); pr.onload = () => P.track?.id === t.id && box.dataset.id === t.id && show(big, true); pr.onerror = () => P.track?.id === t.id && box.dataset.id === t.id && show(t.thumb, true); pr.src = big; return; }
   const max = `https://i.ytimg.com/vi/${t.id}/maxresdefault.jpg`;
   const probe = new Image();
-  probe.onload = () => P.track?.id === t.id && show(probe.naturalWidth > 200 ? max : t.thumb, probe.naturalWidth > 200);
-  probe.onerror = () => P.track?.id === t.id && show(t.thumb, false);
+  probe.onload = () => P.track?.id === t.id && box.dataset.id === t.id && show(probe.naturalWidth > 200 ? max : t.thumb, probe.naturalWidth > 200);
+  probe.onerror = () => P.track?.id === t.id && box.dataset.id === t.id && show(t.thumb, false);
   probe.src = max;
 }
 function syncPlayingMarks() {
@@ -1107,7 +1117,7 @@ function lyricsHTML() {
 }
 function renderLyrics() {
   L.idx = -1;
-  for (const box of lyricBoxes()) { box.innerHTML = lyricsHTML(); box.classList.toggle('synced', !!L.lines?.length); }
+  for (const box of lyricBoxes()) { box.innerHTML = lyricsHTML(); box.classList.toggle('synced', !!L.lines?.length); const none = L.state !== 'loading' && !L.lines?.length && !L.plain; box.classList.toggle('nolyr', none); box.closest('.np-lyrics-pane')?.classList.toggle('nolyr', none); }
 }
 function lyricBoxes() { return [$('#np-lyrics'), rpTab === 'lyrics' ? $('#rp-lyrics') : null].filter(Boolean); }
 async function translateLyrics() {
@@ -1989,7 +1999,7 @@ function makeSlider(el, { value = 0, onInput, onCommit, label }) {
 /* ============================ UI : toasts, menu, modal, tooltip ============================ */
 function toast(msg, ic = 'check', t = null, action = null, ms = null) {
   const el = document.createElement('div'); el.className = 'toast';
-  el.innerHTML = `${t ? coverHTML(t) : `<span class="ti">${icon(ic)}</span>`}<span>${esc(msg)}</span>${action ? `<button class="btn" style="height:30px;padding:0 12px;margin-left:6px">${esc(action.label)}</button>` : ''}`;
+  el.innerHTML = `${t ? coverHTML(t) : `<span class="ti">${ic === 'load' ? AURA_LOAD : icon(ic)}</span>`}<span>${esc(msg)}</span>${action ? `<button class="btn" style="height:30px;padding:0 12px;margin-left:6px">${esc(action.label)}</button>` : ''}`;
   if (action) el.querySelector('button').onclick = () => { action.fn(); kill(); };
   $('#toasts').appendChild(el);
   const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 400); };
@@ -2092,6 +2102,7 @@ function setShuffleMode(mode) {        // 'off' | 'on' | 'smart'
   syncModeButtons(); refreshRightPanel(); setTimeout(reportState, 50);
 }
 function toggleShuffle() {
+  if (/^Radio ·/.test((remoteDev() && M ? M.ctxName : P.ctxName) || '')) return toast('Une radio est déjà mélangée : pas besoin d’aléatoire', 'radio');
   if (viaRemote('shuffle')) { if (M) { M.shuffle = !M.shuffle; syncModeButtons(); } return toast(`Aléatoire ${M?.shuffle ? 'activé' : 'désactivé'} sur ${remoteName()}`, 'shuffle'); }
   setTimeout(reportState, 50);
   const st = S.settings;
@@ -2114,7 +2125,8 @@ function cycleRepeat() {
 }
 function syncModeButtons() {
   const rm = remoteDev() && M, sh = rm ? !!M.shuffle : S.settings.shuffle, rp = rm ? (M.repeat || 'off') : S.settings.repeat;
-  $$('#btn-shuffle, #np-shuffle').forEach(b => { b.classList.toggle('on', sh); b.classList.toggle('smart', sh && !rm && !!S.settings.smart); b.dataset.tip = sh && !rm && S.settings.smart ? 'Aléatoire intelligent' : 'Aléatoire'; });
+  const radio = /^Radio ·/.test((rm ? M.ctxName : P.ctxName) || '');
+  $$('#btn-shuffle, #np-shuffle').forEach(b => { b.classList.toggle('on', sh && !radio); b.classList.toggle('smart', sh && !rm && !radio && !!S.settings.smart); b.classList.toggle('na', radio); b.setAttribute('aria-disabled', radio); b.dataset.tip = radio ? 'Déjà mélangé : c’est une radio' : sh && !rm && S.settings.smart ? 'Aléatoire intelligent' : 'Aléatoire'; });
   $$('#btn-repeat, #np-repeat').forEach(b => { b.classList.toggle('on', rp !== 'off'); b.classList.toggle('one-mode', rp === 'one'); });
 }
 
@@ -2145,8 +2157,9 @@ function drawBarViz(f) {
     x.fillRect(i * bw + 1, h - bh, bw - 2, bh);
   }
 }
-function drawNPViz(f) {
-  const [w, h, dpr] = fitCanvas(vizNP), x = vizNP.getContext('2d');
+function drawNPViz(f) { drawVizOn(vizNP, f); }
+function drawVizOn(cv, f) {
+  const [w, h, dpr] = fitCanvas(cv), x = cv.getContext('2d');
   x.clearRect(0, 0, w, h);
   if (!f) return;
   const alt = VIZ[S.settings.vizStyle]; if (alt) return alt(x, w, h, dpr, f);
@@ -3577,10 +3590,27 @@ function bindMobile() {
   // touche le mini-lecteur pour ouvrir le plein écran
   $('.pl-meta').addEventListener('click', () => isMobile() && openNP('cover'));
   // gestes : glisser sur le mini-lecteur / la pochette = suivant / précédent ; vers le bas = fermer
-  swipe($('#player'), { left: () => isMobile() && next(), right: () => isMobile() && prev() });
+  const pl = $('#player'), plL = $('.pl-left', pl), hint = document.createElement('div');
+  hint.id = 'pl-hint'; pl.appendChild(hint);
+  const plReset = () => { plL.style.transition = ''; plL.style.transform = ''; plL.style.opacity = ''; hint.className = ''; pl.classList.remove('swiping'); };
+  const plGo = dir => {                                       // le son part du côté du geste, le suivant arrive de l'autre
+    plL.style.transition = 'transform .2s ease-in, opacity .2s'; plL.style.transform = `translateX(${dir * -70}%)`; plL.style.opacity = '0'; hint.className = '';
+    setTimeout(() => { swipeGo(dir); plL.style.transition = 'none'; plL.style.transform = `translateX(${dir * 40}%)`; requestAnimationFrame(() => requestAnimationFrame(plReset)); }, 200);
+  };
+  swipe(pl, {
+    left: () => isMobile() ? plGo(1) : plReset(), right: () => isMobile() ? plGo(-1) : plReset(), reset: plReset,
+    drag: dx => {
+      if (!isMobile()) return;
+      plL.style.transition = 'none'; plL.style.transform = `translateX(${dx * .85}px)`; plL.style.opacity = String(1 - Math.min(.6, Math.abs(dx) / 260));
+      const far = Math.abs(dx) > 110; pl.classList.add('swiping');
+      hint.className = (dx < 0 ? 'r' : 'l') + (far ? ' go' : '');
+      hint.innerHTML = dx < 0 ? `${far ? 'Lâche : son suivant' : 'Son suivant'}${icon('next')}` : `${icon('prev')}${far ? 'Lâche : son précédent' : 'Son précédent'}`;
+      hint.style.opacity = String(Math.min(1, Math.abs(dx) / 80));
+    },
+  });
   const cw = $('#np-cover-wrap'), flick = dir => {            // la pochette part du côté du geste, la suivante arrive
     cw.style.transition = 'transform .22s ease-in, opacity .22s'; cw.style.transform = `translateX(${dir * -110}vw) rotate(${dir * -8}deg)`; cw.style.opacity = '0';
-    setTimeout(() => { (dir > 0 ? next : prev)(); cw.style.transition = 'none'; cw.style.transform = `translateX(${dir * 40}vw)`; requestAnimationFrame(() => requestAnimationFrame(() => { cw.style.transition = ''; cw.style.transform = ''; cw.style.opacity = ''; })); }, 200);
+    setTimeout(() => { swipeGo(dir); cw.style.transition = 'none'; cw.style.transform = `translateX(${dir * 40}vw)`; requestAnimationFrame(() => requestAnimationFrame(() => { cw.style.transition = ''; cw.style.transform = ''; cw.style.opacity = ''; })); }, 200);
   };
   swipe($('#np .np-stage'), {
     left: () => npMode === 'cover' && flick(1), right: () => npMode === 'cover' && flick(-1), down: () => npMode !== 'lyrics' && closeNP(),
@@ -3599,6 +3629,17 @@ function bindMobile() {
   $('#np-queue').onclick = () => toggleRP('queue');
   // débloque l'audio au premier contact
   document.addEventListener('pointerdown', () => { if (E.ctx?.state === 'suspended') E.ctx.resume(); }, { capture: true });
+}
+/** Son suivant / précédent par un geste, avec « Annuler » pour revenir au son d'avant (au même moment). */
+function swipeGo(dir) {
+  if (remoteDev() || jamGuest() || !P.track) return (dir > 0 ? next : prev)();
+  const was = { t: P.track, at: curTime(), pos: P.pos, user: [...P.user], order: [...P.order], list: P.list };
+  (dir > 0 ? next : prev)();
+  toast(dir > 0 ? 'Son suivant' : 'Son précédent', dir > 0 ? 'next' : 'prev', null, { label: 'Annuler', fn: () => {
+    if (P.list !== was.list || P.track?.id === was.t.id && Math.abs(curTime() - was.at) < 2) return;
+    Object.assign(P, { pos: was.pos, user: was.user, order: was.order });
+    playTrack(was.t, { startAt: was.at, fade: .3 });
+  } }, 4500);
 }
 function swipe(el, h) {
   let x0, y0, t0, id = null, horiz = false;
@@ -3793,7 +3834,7 @@ async function recapStory(st) {
 }
 /* aperçu + partage (téléphone : feuille de partage Android → Instagram, Snapchat, WhatsApp… / PC : copier ou enregistrer) */
 async function shareStory(cvP, name, text) {
-  modal(`<h2>Ta story</h2><div class="story-prev"><div class="sk-story"></div></div><div class="row story-actions"><button class="btn solid" id="st-share" disabled>${icon('share')}Partager</button><button class="btn ghost" id="st-save" disabled>${icon('download')}Enregistrer</button>${window.AuraNative ? '' : `<button class="btn ghost" id="st-copy" disabled>${icon('image')}Copier</button>`}</div><p class="story-hint">${window.AuraNative ? 'Choisis Instagram, Snapchat ou WhatsApp puis « Story ».' : 'Copie l\'image puis colle-la dans ton appli, ou enregistre-la.'}</p>`, async bd => {
+  modal(`<h2>Ta story</h2><div class="story-prev"><div class="sk-story">${AURA_LOAD}</div></div><div class="row story-actions"><button class="btn solid" id="st-share" disabled>${icon('share')}Partager</button><button class="btn ghost" id="st-save" disabled>${icon('download')}Enregistrer</button>${window.AuraNative ? '' : `<button class="btn ghost" id="st-copy" disabled>${icon('image')}Copier</button>`}</div><p class="story-hint">${window.AuraNative ? 'Choisis Instagram, Snapchat ou WhatsApp puis « Story ».' : 'Copie l\'image puis colle-la dans ton appli, ou enregistre-la.'}</p>`, async bd => {
     let cv;
     try { cv = await cvP; } catch (e) { console.error(e); toast('Impossible de créer l\'image', 'close'); return closeModal(); }
     const url = cv.toDataURL('image/png'), b64 = url.split(',')[1];

@@ -101,7 +101,14 @@ async function rxSync() {
       if (!j.more && out.length < 500) { if (!RX.synced) { RX.synced = true; rxImport(); } break; }
     }
   } catch { } finally { RX.busy = false; if (RX.again) { RX.again = false; rxSyncSoon(1500); } }
-  if (got && route.v === 'taste') rerender();
+  if (got) rxRedraw();
+}
+/** Redessine « Mes goûts », mais jamais pendant qu'on écrit dans un de ses champs (le texte serait perdu) : on attend qu'on en sorte. */
+function rxRedraw() {
+  if (route.v !== 'taste') return;
+  const a = document.activeElement;
+  if (/INPUT|TEXTAREA/.test(a?.tagName) && a.closest('#view, .view, main')) { if (!a._rxWait) { a._rxWait = true; a.addEventListener('blur', () => setTimeout(() => route.v === 'taste' && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName) && rerender(), 200), { once: true }); } return; }
+  rerender();
 }
 setInterval(() => { if (!document.hidden || !P.paused) rxSync(); }, 5 * 60000);
 
@@ -173,7 +180,7 @@ async function rxBuild() {
   for (let i = 0; i < l.length;) { const t0 = performance.now(); while (i < l.length && performance.now() - t0 < 8) m.add(l[i++]); await sleep(0); if (RX.tk !== tk || RX.pid !== pid) return; }
   for (const e of RX.late) m.add(e);
   RX.late = null; RX.tk = null; RX.model = m; RX.home = null;
-  if (route.v === 'taste') rerender();
+  rxRedraw();
 }
 const rxOut = () => { const n = ((OUT.key || '') + ' ' + (OUT.name || '')).toLowerCase(); return /casque|couteur|head|ear|buds|airpod|bluetooth|\bbt\b/.test(n) ? 'c' : /hdmi|\btv\b|télé/.test(n) ? 't' : 'h'; };
 function rxCtx() { const o = { t: rxNowS(), dv: DEV.kind === 'phone' ? 'tel' : 'pc', ou: rxOut() }; if (OFFLINE) o.of = 1; if (RX.wx && !RX.off.meteo && Date.now() - RX.wx.at < 3 * H * 1000) { o.wx = RX.wx.c; o.tp = RX.wx.t; } return o; }

@@ -159,9 +159,9 @@ if (!only || only.includes('r')) {
   for (const rid of ['me', 'moment', 't:love', 'confort']) {
     await js(`P.ctxName = ''; rdPlay('${rid}'); 1`);
     const st = await until(`/^Radio ·/.test(P.ctxName) && P.list.length >= 4 && !E.a.paused`, 40000);
-    check(`radio « ${rid} » se lance`, st, await js(`P.ctxName + ' — ' + P.list.length + ' sons, ' + P.list.slice(0, 3).map(t => t.artist).join(', ') + (E.a.paused ? ' — EN PAUSE' : '') + ' — ' + LOG.filter(x => /toast/.test(x)).slice(-3).join(' | ')`));
+    check(`radio « ${rid} » se lance`, st, await js(`P.ctxName + ' — ' + P.list.length + ' sons, ' + P.list.slice(0, 3).map(t => t.artist).join(', ') + (E.a.paused ? ' — EN PAUSE' : '') + ' — ' + (window.LOG || []).filter(x => /toast/.test(x)).slice(-3).join(' | ') + ' — ' + [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent).join(' | ')`));
   }
-  const art = await js(`rdList().find(r => r.id.startsWith('a:'))?.id`);
+  const art = await js(`rdList().find(r => r.id.startsWith('a:') && r.id !== 'a:test')?.id`);
   if (art) { await js(`rdPlay(${JSON.stringify(art)}); 1`); check(`radio d'artiste se lance (${art})`, await until(`P.ctxName === 'Radio · ' + rdList().find(r => r.id === ${JSON.stringify(art)}).name.replace(/^Radio /, '') && P.list.length >= 5`, 40000), await js(`P.ctxName`)); }
   await js(`P.pos = P.order.length - 2; next(); 1`); await sleep(500);
   check('une radio ne s\'arrête jamais (la suite se rajoute)', await until(`P.order.length - P.pos > 3`, 30000), await js(`(P.order.length - P.pos) + ' sons devant'`));
@@ -195,7 +195,7 @@ if (!only || only.includes('l')) {
 
 if (!only || only.includes('w')) {
   console.log('\n— Nouveautés 1.41 et affichage');
-  await js(`store.set('newsSeen', NEWS[0].v - 1); newsCheck(); 1`); await sleep(1500);
+  await js(`closeModal?.(); 1`); await sleep(600); await js(`store.set('newsSeen', NEWS[0].v - 1); newsCheck(); 1`); await until(`!!document.querySelector('.nw-sleeve')`, 6000); await sleep(600);
   check('la fenêtre des nouveautés montre la dernière version', await js(`document.querySelector('.nw-sleeve')?.textContent.includes('1.' + NEWS[0].v) && document.querySelectorAll('.nw-it').length >= NEWS[0].items.length`), await js(`document.querySelectorAll('.nw-it').length + ' nouveautés'`));
   await shot('t_news'); await js(`closeModal(); 1`);
   for (const [n, W, H] of [['t_np_tel', 390, 800], ['t_np_pc', 1280, 800]]) { await size(W, H); await js(`playList(TT.slice(0, 4), 0, 'Essai'); openNP('cover'); 1`); await sleep(3500); await clean(); await shot(n); await js('closeNP(); 1'); }
@@ -375,6 +375,47 @@ if (!only || only.includes('v')) {
   check('Réglages : historique complet, version par version', await js(`document.querySelectorAll('.nw-v').length === NEWS.length && /Historique/.test(document.querySelector('.nw h2').textContent)`), String(await js(`document.querySelectorAll('.nw-v').length`)));
   await shot('nouveautes_historique');
   await js('closeModal(); 1'); await sleep(400);
+}
+if (!only || only.includes('x')) {
+  console.log('\n— Retours 1.46 : chargements, pochettes, radio, swipe, comptes liés, Wrapped');
+  check('les chargements montrent le logo Aura animé', await js(`toast('Essai', 'load'); !!document.querySelector('#toasts .toast:last-child .aura-load')`));
+  await js(`playList(TT.slice(0, 3), 0, 'Essai'); 1`); await until('!E.a.paused && E.a.currentTime > 0.3', 25000);
+  await until(`!!document.querySelector('#np-cover img')`, 8000);
+  await js(`setBigCover({ id: 'pas-encore-la', thumb: '' }); 1`); await sleep(500);
+  check('nouvelle pochette pas encore là : logo qui charge, plus l’ancienne', await js(`!!document.querySelector('#np-cover .cv-al') && !document.querySelector('#np-cover img:not(.cover-swap-out)')`), await js(`document.querySelector('#np-cover').innerHTML.slice(0, 160)`));
+  await js(`setBigCover(P.track); 1`);
+  check('la vraie pochette remplace le logo', await until(`!document.querySelector('#np-cover .cv-al') && !!document.querySelector('#np-cover img:not(.cover-swap-out)')`, 10000));
+  await js(`openNP('lyrics'); 1`); await sleep(900); await js(`L.state = 'none'; L.lines = null; L.plain = null; renderLyrics(); 1`); await sleep(500);
+  check('pas de paroles : message centré, sans barre de défilement', await js(`(() => { const p = document.querySelector('.np-lyrics-pane'), b = p.getBoundingClientRect(), e = p.querySelector('.empty-state').getBoundingClientRect(); return p.scrollHeight <= p.clientHeight + 1 && Math.abs((b.top + b.height / 2) - (e.top + e.height / 2)) < 4; })()`));
+  await js(`closeNP(); 1`); await sleep(500);
+  const first = await js('P.track.id');
+  await js(`swipeGo(1); 1`);
+  check('swipe : un bouton « Annuler » apparaît', await until(`[...document.querySelectorAll('#toasts .toast button')].some(b => b.textContent === 'Annuler')`, 3000));
+  await until(`P.track?.id !== ${JSON.stringify(first)}`, 5000); await sleep(1500);
+  await js(`[...document.querySelectorAll('#toasts .toast button')].find(b => b.textContent === 'Annuler')?.click(); 1`);
+  check('« Annuler » remet le son d’avant', await until(`P.track?.id === ${JSON.stringify(first)}`, 8000), await js('P.track?.title'));
+  await js(`P.ctxName = 'Radio · Essai'; syncModeButtons(); window.__sh = !!S.settings.shuffle; toggleShuffle(); 1`);
+  check('radio : bouton aléatoire grisé et sans effet', await js(`document.querySelector('#btn-shuffle').classList.contains('na') && !!S.settings.shuffle === window.__sh`));
+  await js(`P.ctxName = 'Essai'; syncModeButtons(); setPaused(true); E.pause(); 1`);
+  check('hors radio : bouton aléatoire normal', await js(`!document.querySelector('#btn-shuffle').classList.contains('na')`));
+  await js(`go({ v: 'taste' }); 1`); await until(`!!document.querySelector('#rx-link')`, 5000);
+  await js(`const i = document.querySelector('#rx-link'); i.focus(); i.value = 'https://www.deezer.com/fr/profile/123'; rxRedraw(); 1`); await sleep(600);
+  check('« Comptes liés » : le texte tapé reste pendant une synchro', await js(`document.querySelector('#rx-link')?.value === 'https://www.deezer.com/fr/profile/123'`), await js(`document.querySelector('#rx-link')?.value`));
+  await js(`document.querySelector('#rx-link').value = ''; document.activeElement.blur(); 1`);
+  await js(`go({ v: 'settings' }); 1`); await sleep(800);
+  check('Réglages : aperçu en direct des options d’affichage', await js(`!!document.querySelector('.cu-prev')`));
+  await js(`(() => { const y = new Date().getFullYear(), now = Date.now() / 60000, out = [];
+    for (let k = 0; k < 160; k++) { const t = TT[k % Math.min(TT.length, 7)], m = Math.round(new Date(y, k % 12, 1 + (k % 27), (k * 5) % 24).getTime() / 60000);
+      if (m < now) out.push([t.id, m, 120 + (k % 5) * 30, t.artist, t.title, t.artistId || '']); }
+    window.__h = S.hist; S.hist = out.sort((a, b) => a[1] - b[1]); document.body.classList.add('calm'); return 1; })()`);
+  await js(`openWrapped(); 1`); await sleep(1000);
+  let seen = false;
+  for (let k = 0; k < 16 && !seen; k++) { seen = await js(`!!document.querySelector('#wrapped .wr-slide.on .wr-list')`); if (!seen) { await js(`document.querySelector('#wrapped .wr-nav.next').click(); 1`); await sleep(700); } }
+  await sleep(800); await shot('wr_liste_calme');
+  check('Wrapped en mode calme : la liste du top s’affiche', seen && await js(`[...document.querySelectorAll('#wrapped .wr-slide.on .wr-list li')].every(li => +getComputedStyle(li).opacity > .9)`));
+  check('Wrapped : la musique de la page est affichée en haut à gauche', await until(`(() => { const m = document.querySelector('#wrapped .wr-music'); return !!m && !m.hidden && !!m.querySelector('b').textContent; })()`, 8000));
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1`); await sleep(600);
+  await js(`S.hist = window.__h; document.body.classList.toggle('calm', !!S.settings.calm); setPaused(true); E.pause(); 1`);
 }
 if (!only || only.includes('c')) {
   console.log('\n— Fondu enchaîné');

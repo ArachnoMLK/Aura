@@ -76,7 +76,8 @@ async function rdPlay(id) {
   if (OFFLINE) return offlineToast('Les radios');
   const r = rdList().find(x => x.id === id); if (!r || rdBusy === id) return;
   rdBusy = id; const card = $(`[data-radio="${CSS.escape(id)}"]`); card?.classList.add('rd-load');
-  const stop = toast(`${r.name} se prépare…`, 'radio', null, null, 0);
+  card?.querySelector('.cover-box')?.insertAdjacentHTML('beforeend', AURA_LOAD.replace('aura-load"', 'aura-load rd-al"'));
+  const stop = toast(`${r.name} se prépare…`, 'load', null, null, 0);
   const was = P.list;                                             // si tu lances autre chose pendant la préparation, la radio s'efface
   try {
     const l = await rdBuild(id);
@@ -85,7 +86,7 @@ async function rdPlay(id) {
     playList(l, 0, 'Radio · ' + r.name.replace(/^Radio /, ''));
     P.radioFrom = 0;                                              // le moteur retrie la suite selon ce que tu gardes ou passes
   } catch { toast('Radio indisponible, vérifie ta connexion', 'close'); }
-  finally { stop(); rdBusy = null; card?.classList.remove('rd-load'); }
+  finally { stop(); rdBusy = null; card?.classList.remove('rd-load'); card?.querySelector('.rd-al')?.remove(); }
 }
 document.addEventListener('click', e => { const c = e.target.closest('[data-radio]'); if (!c) return; e.preventDefault(); e.stopPropagation(); rdPlay(c.dataset.radio); }, true);
 document.addEventListener('keydown', e => { const c = e.target.closest?.('[data-radio]'); if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); rdPlay(c.dataset.radio); } });

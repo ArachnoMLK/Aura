@@ -98,6 +98,11 @@ function wrSlides(st) {
     <div class="wr-sum"><div><small>Minutes</small><b>${fr(st.minutes)}</b></div><div><small>Aura</small><b>${st.aura.emo} ${esc(st.aura.name)}</b></div>
     <div><small>Artiste n°1</small><b>${esc(a1?.name || '—')}</b></div><div><small>Son n°1</small><b>${esc(t1?.t.title || '—')}</b></div></div>
     <div class="wr-actions"><button class="btn solid" data-wr-share>${icon('share')}Partager en story</button><button class="btn" data-wr-play>${icon('play')}Écouter mon top</button><button class="btn ghost" data-wr-again>Revoir</button></div>` });
+  // le son de chaque page (comme la musique d'une story) : on évite de rejouer le même d'une page à l'autre
+  const ok = x => x?.id && !x.ep, pick = (...c) => c.find(ok) || (ok(t1?.t) ? t1.t : null);
+  const M = { intro: [t1?.t], min: [st.topT[1]?.t], song: [t1?.t], songs: [st.topT[2]?.t, st.topT[1]?.t], artist: [a1?.top], artists: [st.topA[1]?.top, st.topT[3]?.t],
+    when: [st.topT[3]?.t, st.topT[1]?.t], disc: [st.topT[4]?.t, st.topA[2]?.top], aura: [st.topA[2]?.top, st.topT[2]?.t], end: [t1?.t] };
+  s.forEach(x => { x.m = pick(...(M[x.k] || [])); });
   return s;
 }
 
@@ -108,18 +113,48 @@ function openWrapped(year = wrYear()) {
   document.getElementById('wrapped')?.remove();
   const root = document.createElement('div');
   root.id = 'wrapped'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', `Aura Wrapped ${year}`);
-  root.innerHTML = `<div class="wr-bg"></div><div class="wr-bars">${slides.map(() => '<i><b></b></i>').join('')}</div>
+  root.innerHTML = `<div class="wr-bg"></div><div class="wr-orbs" aria-hidden="true"><i></i><i></i><i></i></div><div class="wr-flash" aria-hidden="true"></div><div class="wr-bars">${slides.map(() => '<i><b></b></i>').join('')}</div>
+    <div class="wr-music" hidden><img alt=""><span class="wr-mt"><b></b><small></small></span><span class="wr-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
+    <button class="wr-mute" aria-label="Couper le son">${icon('vol')}</button>
     <button class="wr-x" aria-label="Fermer">${icon('close')}</button>
     <div class="wr-stage">${slides.map((x, i) => `<section class="wr-slide wr-${x.k}" data-i="${i}" style="--c:${x.c}">${x.html}</section>`).join('')}</div>
     <button class="wr-nav prev" aria-label="Précédent"></button><button class="wr-nav next" aria-label="Suivant"></button>`;
   document.body.appendChild(root);
   const DUR = 6500, bars = [...root.querySelectorAll('.wr-bars b')], secs = [...root.querySelectorAll('.wr-slide')];
   let i = -1, t0 = 0, held = false, heldAt = 0, raf = 0, closed = false;
+  // ---- la musique des pages : la lecture en cours se met en pause et reprend à la fermeture
+  const au = new Audio(), was = !!P.track && !P.paused && !remoteDev();
+  au.preload = 'auto';
+  let mid = null, fadeT = 0, muted = !!store.get('wrMute', false);
+  if (was) togglePlay();
+  djStop?.();
+  const vol = () => muted ? 0 : Math.max(.2, Math.min(1, S.settings.volume ?? .8));
+  const ramp = (to, ms, done) => { clearInterval(fadeT); const from = au.volume, s0 = performance.now(); fadeT = setInterval(() => { const k = Math.min(1, (performance.now() - s0) / ms); au.volume = from + (to - from) * k; if (k >= 1) { clearInterval(fadeT); done?.(); } }, 30); };
+  const mute = () => { root.classList.toggle('muted', muted); root.querySelector('.wr-mute').innerHTML = icon(muted ? 'mute' : 'vol'); root.querySelector('.wr-mute').setAttribute('aria-label', muted ? 'Remettre le son' : 'Couper le son'); };
+  const music = t => {
+    const box = root.querySelector('.wr-music');
+    if (!t) { box.hidden = true; mid = null; return ramp(0, 300, () => au.pause()); }
+    box.hidden = false; box.querySelector('img').src = t.thumb || ''; box.querySelector('b').textContent = t.title || ''; box.querySelector('small').textContent = mainArtist(t.artist || '') || t.artist || '';
+    box.classList.remove('in'); void box.offsetWidth; box.classList.add('in');
+    if (t.id === mid) return;
+    mid = t.id;
+    ramp(0, 250, () => {
+      if (mid !== t.id || closed) return;
+      au.src = `/api/stream/${t.id}`; au.volume = 0;
+      au.onloadedmetadata = () => { const d = au.duration; if (isFinite(d) && d > 45 && au.currentTime < 1) au.currentTime = Math.min(60, d * .3); };   // vers le refrain
+      au.play().then(() => mid === t.id && !closed && ramp(vol(), 800)).catch(() => { });
+    });
+  };
+  mute();
+  root.querySelector('.wr-mute').onclick = () => { muted = !muted; store.set('wrMute', muted); mute(); ramp(vol(), 250); };
   const show = n => {
     if (n < 0) n = 0;
     if (n >= slides.length) return;                     // la dernière reste affichée
     i = n; t0 = performance.now();
-    secs.forEach((s, k) => s.classList.toggle('on', k === i));
+    secs.forEach((s, k) => { s.classList.toggle('on', k === i); s.classList.toggle('past', k < i); });
+    root.style.setProperty('--c', slides[i].c);
+    const fl = root.querySelector('.wr-flash'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
+    music(slides[i].m);
     bars.forEach((b, k) => b.style.transform = `scaleX(${k < i || (k === i && i === slides.length - 1) ? 1 : 0})`);
     const x = slides[i];
     root.querySelector('.wr-bg').style.setProperty('--c', x.c);
@@ -135,7 +170,11 @@ function openWrapped(year = wrYear()) {
     }
     raf = requestAnimationFrame(tick);
   };
-  const close = () => { closed = true; cancelAnimationFrame(raf); document.removeEventListener('keydown', key, true); root.classList.add('out'); setTimeout(() => root.remove(), calm ? 0 : 320); };
+  const close = () => {
+    closed = true; cancelAnimationFrame(raf); document.removeEventListener('keydown', key, true); root.classList.add('out'); setTimeout(() => root.remove(), calm ? 0 : 320);
+    ramp(0, 300, () => { au.pause(); au.removeAttribute('src'); au.load(); });
+    if (was && P.paused) setTimeout(togglePlay, 250);
+  };
   const key = e => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
     else if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); show(i + 1); }
@@ -148,6 +187,7 @@ function openWrapped(year = wrYear()) {
   // appui long : pause (comme les stories)
   root.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; held = true; heldAt = performance.now(); });
   root.addEventListener('pointerup', () => { if (held) { t0 += performance.now() - heldAt; held = false; } });
+  root.addEventListener('pointercancel', () => { if (held) { t0 += performance.now() - heldAt; held = false; } });
   root.addEventListener('pointercancel', () => { held = false; });
   // photo de l'artiste n°1 (meilleure que la pochette d'un de ses sons)
   const art = slides.find(x => x.k === 'artist');
