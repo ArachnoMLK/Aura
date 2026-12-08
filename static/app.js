@@ -302,7 +302,8 @@ const E = {
     this.limiter = ctx.createDynamicsCompressor();                 // garde-fou quand le volume égalisé remonte un titre trop calme
     Object.assign(this.limiter, {}); this.limiter.threshold.value = -2; this.limiter.knee.value = 0; this.limiter.ratio.value = 20;
     this.limiter.attack.value = .003; this.limiter.release.value = .25;
-    this.master.connect(this.limiter); this.limiter.connect(ctx.destination);
+    this.duck = ctx.createGain();                                   // baisse la musique quand « Ton DJ » parle
+    this.master.connect(this.duck); this.duck.connect(this.limiter); this.limiter.connect(ctx.destination);
     for (const d of this.decks) {
       d.src = ctx.createMediaElementSource(d.audio);
       d.gain = ctx.createGain(); d.gain.gain.value = 0;
@@ -527,6 +528,7 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   P._offSkip = 0;
   if (t.ep && !startAt) { const sp = S.epPos?.[t.id]; if (sp && sp.t > 15 && !sp.done) { startAt = sp.t; toast(`Reprise à ${fmt(sp.t)}`, 'clock'); } }
   const changed = P.track?.id !== t.id;
+  if (changed) djStop();
   P.track = t; P.xfading = false; P.bad = null;
   setPaused(!autoplay);
   if (autoplay) {
@@ -537,6 +539,7 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   renderNowPlaying(changed);
   getColors(t).then(c => { if (P.track?.id === t.id) applyColors(c); });
   await E.load(t, { fade, startAt, autoplay });
+  if (autoplay && changed && P.track?.id === t.id) djOnTrack(t, { first: DJ.n === 0 });
   persistSession();
   reportState();
   // pré-charge le suivant pour une transition instantanée
@@ -742,6 +745,7 @@ function playbackBlocked() {
 }
 function setPaused(p, { silent = false } = {}) {
   P.paused = p;
+  if (p) djStop();
   setTimeout(nativeMedia, 0);
   if (!silent) reportState();
   document.body.classList.toggle('paused', p);
@@ -1355,6 +1359,7 @@ function viewHome(v, alive) {
     ${rxHomeHTML()}
     ${rdHomeHTML()}
     ${(() => { const dm = dailyMixes(); return dm.length ? `<section class="section"><div class="section-head"><h2>Tes mix du jour</h2><span class="more" style="cursor:default">Renouvelés chaque matin</span></div><div class="row-scroll stagger">${dm.map((m, i) => linkCard(dailyCover(m), m.name, m.artists.join(', ') + ' et plus', { v: 'collection', kind: 'daily', id: m.id }, i)).join('')}</div></section>` : ''; })()}
+    ${wrBanner()}
     ${recapBanner()}
     ${(() => { const f = store.get('relFeed', []); return f.length ? `<section class="section"><div class="section-head"><h2>Nouveautés de tes artistes</h2></div><div class="row-scroll stagger">${f.slice(0, 16).map((a, i) => albumCard(a, i)).join('')}</div></section>` : ''; })()}
     ${recents.length ? `<section class="section"><div class="section-head"><h2>Écoutés récemment</h2><span class="more" data-go='{"v":"collection","kind":"history"}'>Tout afficher</span></div>
@@ -1504,10 +1509,10 @@ function viewLibrary(v) {
     return `<div class="inbox-it" style="--i:${i}">${th ? sqCover(th, it.kind === 'artist' ? 'round' : '') : `<div class="cover empty">${icon('music')}</div>`}<div class="ib-txt"><b>${esc(title)}</b><span>${esc(what)} · de ${esc(it.emoji || '')} ${esc(it.from)}</span>${it.note ? `<em>« ${esc(it.note)} »</em>` : ''}</div>
       <button class="icon-btn" data-ib="open" data-k="${it.id}" data-tip="Écouter / voir">${icon('play')}</button><button class="btn small" data-ib="keep" data-k="${it.id}">${it.kind === 'playlist' ? 'Ajouter' : it.kind === 'artist' ? 'Suivre' : 'Garder'}</button><button class="icon-btn sm" data-ib="drop" data-k="${it.id}" data-tip="Retirer">${icon('close')}</button></div>`;
   }).join('')}</div></section>` : '';
-  v.innerHTML = `<div class="lib-tabs view-anim"><h1>Ta bibliothèque</h1><button class="btn" id="lib-new">${icon('plus')}Nouvelle playlist</button><button class="btn" id="lib-tr">${icon('share')}Transférer</button></div>${inboxHTML}
+  v.innerHTML = `<div class="lib-tabs view-anim"><h1>Ta bibliothèque</h1><button class="btn" id="lib-new">${icon('plus')}Nouvelle playlist</button><button class="btn" id="lib-tr">${icon('share')}Transférer</button>${GUEST ? '' : `<button class="btn" id="lib-blend">${icon('users')}Blend</button>`}</div>${inboxHTML}
     <section class="section"><div class="grid stagger">${cards.join('')}</div></section>
     ${!S.playlists.length ? `<div class="empty-state" style="padding-top:30px"><p>Crée ta première playlist, ou glisse un titre sur la barre de gauche ✨</p></div>` : ''}`;
-  $('#lib-new', v).onclick = () => newPlaylistModal(); $('#lib-tr', v).onclick = () => transferModal();
+  $('#lib-new', v).onclick = () => newPlaylistModal(); $('#lib-tr', v).onclick = () => transferModal(); $('#lib-blend', v)?.addEventListener('click', openBlend);
   $$('[data-ib]', v).forEach(b => b.onclick = () => { const it = S.inbox.find(x => x.id === b.dataset.k); if (!it) return; ({ open: inboxOpen, keep: inboxKeep, drop: inboxDrop })[b.dataset.ib](it); });
 }
 
@@ -1805,9 +1810,14 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Lecture aléatoire</b><small>Le bouton aléatoire passe aussi d'un mode à l'autre. L'aléatoire intelligent glisse entre tes titres des sons qui vont avec, marqués ${icon('sparkle')}.</small></div><div class="seg" id="shuf-seg">${[['off', 'Désactivée'], ['on', 'Aléatoire'], ['smart', 'Intelligent']].map(([k, l]) => `<button data-shuf="${k}" class="${(st.shuffle ? st.smart ? 'smart' : 'on' : 'off') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${st.shuffle && st.smart ? `<div class="set-row"><div class="lab"><b>Suggestions</b><small>À quelle fréquence l'aléatoire intelligent ajoute un son.</small></div><div class="seg" id="smart-seg">${[[2, '1 son sur 3'], [3, '1 sur 4'], [5, '1 sur 6']].map(([k, l]) => `<button data-every="${k}" class="${(st.smartEvery || 3) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       ${sw('autoplay', 'Radio automatique', 'Quand la file est finie, Aura enchaîne sur des titres similaires.')}
+      <div class="set-row"><div class="lab"><b>Ton DJ</b><small>De temps en temps, une voix présente le son qui commence : découvertes, classiques, vieux sons qui reviennent… La musique baisse pendant qu’elle parle.</small></div><button class="btn small" id="dj-demo">Écouter</button><button class="switch ${st.dj ? 'on' : ''}" data-sw="dj"></button></div>
+      ${st.dj ? `<div class="set-row"><div class="lab"><b>Le DJ parle</b><small>À quelle fréquence il présente un son.</small></div><div class="seg" id="dj-seg">${[['often', 'Souvent'], ['some', 'Parfois'], ['rare', 'Rarement']].map(([k, l]) => `<button data-djevery="${k}" class="${(st.djEvery || 'some') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       ${sw('norm', 'Volume égalisé', 'Tous les titres au même niveau sonore : plus besoin de toucher au volume entre deux sons.')}
       <div class="set-row"><div class="lab"><b>Minuteur de sommeil</b><small>${sleepLabel()}</small></div><div class="seg" id="sleep-seg">${[['off', 'Off'], ['15', '15 min'], ['30', '30 min'], ['45', '45 min'], ['60', '1 h'], ['end', 'Fin du titre']].map(([k, l]) => `<button data-sleep="${k}" class="${sleepMode === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     </div>
+    ${GUEST ? '' : `<div class="set-group"><h2>Sorties de tes artistes</h2>
+      <div class="set-row"><div class="lab"><b>Me prévenir des sorties</b><small>${STANDALONE ? 'Une notification dès qu’un artiste que tu écoutes sort un son, même appli fermée (vérifié toutes les 3 h, toutes les heures le vendredi).' : 'Une notification Windows dès qu’un artiste que tu écoutes sort un son, tant qu’Aura est ouvert.'}</small></div><button class="switch ${st.relNotif !== false ? 'on' : ''}" id="rel-notif"></button></div>
+    </div>`}
     ${GUEST ? '' : `<div class="set-group"><h2>Recommandations</h2><div class="set-row"><div class="lab"><b>Mes goûts</b><small>Ce qu'Aura a compris, ce qu'elle utilise, et tout effacer.</small></div><button class="btn" data-go='{"v":"taste"}'>${icon('sparkle')}Voir</button></div></div>`}
     ${STANDALONE ? alarmSettingsHTML() : ''}
     ${STANDALONE ? '<div class="set-group"><h2>Hors ligne</h2>' + sw('autoTop', 'Mes 200 titres préférés hors ligne', 'Les titres que tu écoutes le plus se téléchargent tout seuls en Wi-Fi, même s\'ils ne sont dans aucune playlist.') + '</div>' : ''}
@@ -1854,17 +1864,25 @@ function viewSettings(v) {
   makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); return st.crossfade / 12; } });
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
   bindAlarmSettings(v); bindCustom(v);
-  $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'cb') recolor(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); if (b.dataset.sw === 'beta' && st.beta) (STANDALONE ? checkNativeUpdate : checkPcUpdate)(true); });
+  $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'cb') recolor(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); if (b.dataset.sw === 'beta' && st.beta) (STANDALONE ? checkNativeUpdate : checkPcUpdate)(true); if (b.dataset.sw === 'dj') { if (!st.dj) djStop(); rerender(); } });
   $('#set-usb', v)?.addEventListener('click', () => usbSend(S.liked, 'Titres likés'));
   $$('[data-eq]', v).forEach(b => b.onclick = () => { st.eqPreset = b.dataset.eq; st.eq = [...EQ_PRESETS[b.dataset.eq]]; save('settings'); applyEq(); rerender(); });
   $$('[data-band]', v).forEach(inp => inp.oninput = () => { const i = +inp.dataset.band; st.eq[i] = +inp.value; st.eqPreset = 'custom'; $(`#eqv${i}`).textContent = `${st.eq[i] > 0 ? '+' : ''}${st.eq[i]} dB`; $$('[data-eq]', v).forEach(b => b.classList.remove('on')); save('settings'); applyEq(); });
   $$('[data-shuf]', v).forEach(b => b.onclick = () => { setShuffleMode(b.dataset.shuf); rerender(); });
   $$('[data-every]', v).forEach(b => b.onclick = () => { st.smartEvery = +b.dataset.every; save('settings'); rerender(); });
+  $$('[data-djevery]', v).forEach(b => b.onclick = () => { st.djEvery = b.dataset.djevery; save('settings'); rerender(); });
+  $('#dj-demo', v)?.addEventListener('click', () => { E.ensure(); djDemo(); });
   $$('[data-sleep]', v).forEach(b => b.onclick = () => { setSleep(b.dataset.sleep); rerender(); });
   $('#dev-name', v).onchange = e => { DEV.name = e.target.value.trim() || DEV.name; store.set('device', DEV); connectEvents(); toast('Nom enregistré', 'check'); };
   $('#set-devices', v).onclick = devicesModal;
   $('#set-news', v)?.addEventListener('click', () => newsOpen(34));
   $('#set-bug', v)?.addEventListener('click', openErrReport);
+  $('#rel-notif', v)?.addEventListener('click', async e => {
+    const b = e.currentTarget, on = st.relNotif === false;
+    if (on && !STANDALONE && window.Notification && Notification.permission === 'default') await Notification.requestPermission().catch(() => { });
+    st.relNotif = on; save('settings'); b.classList.toggle('on', on);
+    if (on && !STANDALONE && window.Notification?.permission === 'denied') toast('Les notifications sont bloquées pour Aura : tu verras les sorties dans Aura', 'sparkle');
+  });
   if (!STANDALONE && !IS_LAN && !GUEST) bkRow(v);
   $('#set-upd', v)?.addEventListener('click', () => STANDALONE ? checkNativeUpdate(true) : checkPcUpdate(true));
   $('#set-prof-edit', v)?.addEventListener('click', editProfileModal);
@@ -2057,7 +2075,7 @@ function modal(html, setup) {
   $$('[data-close]', bd).forEach(b => b.onclick = closeModal);
   setup?.(bd);
 }
-function closeModal() { const bd = $('#modal-root .backdrop'); if (!bd) return; bd.classList.add('out'); setTimeout(() => $('#modal-root').innerHTML = '', 230); }
+function closeModal() { const bd = $('#modal-root .backdrop'); if (!bd) return; bd.classList.add('out'); setTimeout(() => bd.remove(), 230); }      // seulement celle-ci : une fenêtre ouverte juste après reste
 function shortcutsModal() {
   const k = [['Lecture / pause', 'Espace'], ['Titre suivant / précédent', 'Maj + → / ←'], ['Avancer / reculer 5 s', '→ / ←'], ['Volume', '↑ / ↓'], ['Muet', 'M'], ['J\'aime', 'L'], ['Aléatoire', 'S'], ['Répéter', 'R'], ['Plein écran', 'F'], ['Paroles', 'P'], ['File d\'attente', 'Q'], ['Rechercher', 'Ctrl K  ou  /'], ['Fermer', 'Échap']];
   modal(`<h2>Raccourcis clavier</h2><div class="keys">${k.map(([a, b]) => `<span>${a}</span><kbd>${b}</kbd>`).join('')}</div><div class="row"><button class="btn solid" data-close>Compris</button></div>`);
@@ -3391,6 +3409,7 @@ function viewRecap(v, alive) {
     $('#recap-play', v).onclick = () => playList(tops, 0, 'Ton top · ' + st.label);
     const sh = document.createElement('button'); sh.className = 'btn solid recap-share'; sh.innerHTML = `${icon('share')}Partager en story`;
     $('.recap-seg', v).after(sh);
+    if (p === 'year') { const wb = document.createElement('button'); wb.className = 'btn recap-share'; wb.dataset.wrapped = ''; wb.innerHTML = `${icon('sparkle')}Mon Wrapped`; sh.after(wb); }
     sh.onclick = () => shareStory(recapStory(st), `aura-recap-${st.label.replace(/\s+/g, '-')}`, `Mon récap ${st.label} sur Aura`);
     if (a1?.top) getColors(a1.top).then(c => { if (c && alive()) v.querySelector('.rc-2')?.style.setProperty('--c', c.accent); });
     if (st.topT[0]) getColors(st.topT[0].t).then(c => { if (c && alive()) v.querySelector('.rc-3')?.style.setProperty('--c', c.accent); });
@@ -3435,9 +3454,30 @@ function dailyCover(m, cls = '') {
 }
 
 /* ============================ NOUVEAUTÉS DE TES ARTISTES ============================ */
+/** Sorties trouvées par le téléphone pendant que l'appli était fermée (notifications déjà envoyées). */
+function releaseTakeNative() {
+  if (!window.AuraNative?.releaseTake) return;
+  let l = []; try { l = JSON.parse(AuraNative.releaseTake()) || []; } catch { }
+  if (!l.length) return;
+  const seen = new Set(store.get('relSeen', [])); l.forEach(r => seen.add(r.id)); store.set('relSeen', [...seen].slice(-4000));
+  const feed = store.get('relFeed', []), have = new Set(feed.map(r => r.id));
+  store.set('relFeed', [...l.filter(r => !have.has(r.id)), ...feed].slice(0, 40));
+  if (route.v === 'home') rerender();
+}
+/** PC : notification Windows (si autorisée), sinon une bulle dans Aura. */
+function releaseNotify(r) {
+  const t = `Nouveau ${(r.type || 'son').toLowerCase()} de ${r.artist}`;
+  if (window.AuraNative?.notify) return AuraNative.notify(t, r.title);
+  if (window.Notification?.permission === 'granted' && S.settings.relNotif !== false) {
+    try { const n = new Notification(t, { body: r.title, icon: r.thumb || '/static/icons/icon-192.png', tag: 'rel-' + r.id }); n.onclick = () => { window.focus(); go({ v: 'album', id: r.id }); n.close(); }; return; } catch { }
+  }
+  toast(`${t} : « ${r.title} »`, 'sparkle', null, { label: 'Écouter', fn: () => go({ v: 'album', id: r.id }) });
+}
 async function checkReleases(force = false) {
   if (GUEST) return;
-  if (!force && Date.now() - store.get('relCheck', 0) < 6 * 3600e3) return;
+  releaseTakeNative();
+  const every = new Date().getDay() === 5 ? 3600e3 : 6 * 3600e3;          // le vendredi, jour des sorties : toutes les heures
+  if (!force && Date.now() - store.get('relCheck', 0) < every) return;
   store.set('relCheck', Date.now());
   const arts = new Map();
   S.follows.forEach(a => a.id && arts.set(a.id, a.name));
@@ -3456,14 +3496,10 @@ async function checkReleases(force = false) {
     await sleep(300);
   }
   store.set('relSeen', [...seen].slice(-4000));
+  window.AuraNative?.releaseWatch?.(JSON.stringify({ arts: S.settings.relNotif === false ? [] : [...arts].slice(0, 32).map(([id, name]) => ({ id, name })), seen: [...seen].slice(-1500) }));
   if (!fresh.length) return;
   store.set('relFeed', [...fresh, ...store.get('relFeed', [])].slice(0, 40));
-  if (!first) {
-    fresh.slice(0, 3).forEach(r => {
-      const t = `Nouveau ${(r.type || 'son').toLowerCase()} de ${r.artist}`;
-      if (window.AuraNative?.notify) AuraNative.notify(t, r.title); else toast(`${t} : « ${r.title} »`, 'sparkle');
-    });
-  }
+  if (!first) fresh.slice(0, 3).forEach(releaseNotify);
   if (route.v === 'home') rerender();
 }
 
@@ -3597,7 +3633,8 @@ async function boot() {
   watchAudioOut();
   if (STANDALONE) { alarmSchedule(true); setTimeout(pushBrowse, 4000); setInterval(pushBrowse, 5 * 60000); }
   if (window.AuraNative?.takePending) setTimeout(() => { const pj = AuraNative.takePending(); if (/^window\.(auraAlarm|auraPlayFrom|auraJoin) && /.test(pj || '')) new Function(pj)(); }, 1800);   // ouvert par le réveil / Android Auto
-  setTimeout(() => checkReleases(), 15000); setInterval(() => checkReleases(), 3 * 3600e3);
+  setTimeout(() => checkReleases(), 15000); setInterval(() => checkReleases(), 3600e3);
+  if (STANDALONE) document.addEventListener('visibilitychange', () => { if (!document.hidden) releaseTakeNative(); });
   if (new URLSearchParams(location.search).has('paired')) { history.replaceState(null, '', '/'); setTimeout(() => toast('Téléphone connecté à ton PC ✓', 'check'), 1200); }
   applySettings(); if (themeColors()) applyColors(palette); awardsFrame();
   applyVolume();

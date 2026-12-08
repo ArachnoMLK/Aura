@@ -172,6 +172,12 @@ public class MainActivity extends Activity {
             i.setData(null);
             return;
         }
+        if (i != null && "aura.RELEASE".equals(i.getAction()) && i.getStringExtra("album") != null) {     // notification d'une sortie
+            String code = "window.go && go({ v: 'album', id: " + J.str(i.getStringExtra("album")) + " })";
+            if (web != null && web.getProgress() == 100) js(code); else pendingJs = code;
+            i.setAction(null);
+            return;
+        }
         if (i == null || !"aura.ALARM".equals(i.getAction())) return;
         setShowWhenLocked(true);
         setTurnScreenOn(true);
@@ -199,6 +205,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (tts != null && isFinishing()) { tts.shutdown(); tts = null; }
         if (web != null && isFinishing()) {
             if (upright != null) upright.disable();
             web.destroy();
@@ -206,6 +213,37 @@ public class MainActivity extends Activity {
             stopService(new Intent(this, MediaService.class));
         }
         super.onDestroy();
+    }
+
+    // ------------------------------------------------------------------ « Ton DJ » (synthèse vocale)
+    private android.speech.tts.TextToSpeech tts;
+    private boolean ttsReady;
+    private String ttsPending;
+
+    private void say(String text) {
+        if (tts == null) {
+            ttsPending = text;
+            tts = new android.speech.tts.TextToSpeech(getApplicationContext(), new android.speech.tts.TextToSpeech.OnInitListener() {
+                public void onInit(int status) {
+                    ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS;
+                    if (!ttsReady) { js("window.djDone && djDone()"); return; }
+                    tts.setLanguage(java.util.Locale.FRANCE);
+                    tts.setSpeechRate(1.04f);
+                    tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                    tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                        @Override public void onStart(String id) { }
+                        @Override public void onDone(String id) { js("window.djDone && djDone()"); }
+                        @Override public void onError(String id) { js("window.djDone && djDone()"); }
+                    });
+                    if (ttsPending != null) { String t = ttsPending; ttsPending = null; say(t); }
+                }
+            });
+            return;
+        }
+        if (!ttsReady) { ttsPending = text; return; }
+        tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "dj" + System.currentTimeMillis());
     }
 
     /** Pont JavaScript -> Android (window.AuraNative). */
@@ -326,6 +364,19 @@ public class MainActivity extends Activity {
                     .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text).setAutoCancel(true)
                     .setContentIntent(android.app.PendingIntent.getActivity(MainActivity.this, 3, open, android.app.PendingIntent.FLAG_IMMUTABLE)).build());
         }
+
+        /** « Ton DJ » : lit une phrase avec la synthèse vocale d'Android, puis prévient l'interface (djDone). */
+        @JavascriptInterface public void speak(final String text) {
+            main.post(new Runnable() { public void run() { say(text); } });
+        }
+
+        @JavascriptInterface public void stopSpeak() {
+            main.post(new Runnable() { public void run() { if (tts != null) tts.stop(); } });
+        }
+
+        @JavascriptInterface public void releaseWatch(String json) { ReleaseJob.watch(getApplicationContext(), json); }
+
+        @JavascriptInterface public String releaseTake() { return ReleaseJob.take(getApplicationContext()); }
 
         @JavascriptInterface public int versionCode() { return new AndroidPlatform(MainActivity.this).versionCode(); }
     }

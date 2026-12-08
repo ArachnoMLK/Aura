@@ -171,7 +171,7 @@ def public_profile(x):
     with clients_lock:
         online = sum(1 for v in clients.values() if v.get("profile") == x["id"])
     return {"id": x["id"], "name": x["name"], "emoji": x.get("emoji") or "🎧", "color": x.get("color") or "#8b5cf6",
-            "hasPin": bool(x.get("pin")), "online": online}
+            "hasPin": bool(x.get("pin")), "online": online, "blend": bool(x.get("blend"))}
 
 
 def devices_list(pid=None):
@@ -460,6 +460,64 @@ def api_profiles_edit(pid):
     save_prof()
     push({"type": "profile", "profile": public_profile(x)}, profile=pid)
     return api_me()
+
+
+# ---------------------------------------------------------------- Blend : une playlist qui mélange les goûts de deux profils
+def taste_summary(pid):
+    """Ce qu'un profil écoute le plus (sons et artistes), sans rien d'autre de sa bibliothèque."""
+    d = get_lib(pid).get("data", {})
+    val = lambda k, dflt: d.get(k) if isinstance(d.get(k), type(dflt)) else dflt
+    plays, liked, pls, rec, hist = val("plays", {}), val("liked", []), val("playlists", []), val("recents", []), val("hist", [])
+    meta = {}
+    for t in [*liked, *[t for p in pls if isinstance(p, dict) for t in (p.get("tracks") or [])], *rec]:
+        if isinstance(t, dict) and t.get("id") and not t.get("ep") and t["id"] not in meta:
+            meta[t["id"]] = {k: t.get(k) for k in ("id", "title", "artist", "artistId", "thumb", "sq", "dur", "album") if t.get(k) is not None}
+    sc = {}
+    for i, t in enumerate(liked[:400]):
+        if isinstance(t, dict) and t.get("id") in meta:
+            sc[t["id"]] = sc.get(t["id"], 0) + 3 + max(0, 2 - i / 100)        # les likés récents comptent un peu plus
+    for tid, n in (plays.items() if isinstance(plays, dict) else []):
+        if tid in meta:
+            sc[tid] = sc.get(tid, 0) + min(40, n) * 2
+    now = time.time() / 60
+    for e in hist[-3000:] if isinstance(hist, list) else []:
+        if isinstance(e, list) and len(e) > 4 and e[0] in meta:
+            sc[e[0]] = sc.get(e[0], 0) + (1.5 if now - (e[1] or 0) < 60 * 24 * 60 else .5)
+    tops = sorted(sc, key=lambda k: -sc[k])[:120]
+    arts = {}
+    for tid in sc:
+        a = re.split(r"\s*(?:,|&|\sx\s|\sfeat\.?|\sft\.?|\set\s)\s*", meta[tid].get("artist") or "", flags=re.I)[0].strip()
+        if a:
+            arts[a] = arts.get(a, 0) + sc[tid]
+    p = find_profile(pid) or {}
+    return {"profile": {"id": pid, "name": p.get("name"), "emoji": p.get("emoji") or "🎧", "color": p.get("color") or "#8b5cf6"},
+            "tracks": [{**meta[k], "w": round(sc[k], 1)} for k in tops],
+            "artists": [[a, round(w, 1)] for a, w in sorted(arts.items(), key=lambda x: -x[1])[:40]]}
+
+
+@app.route("/api/blend/optin", methods=["POST"])
+def api_blend_optin():
+    """Accepter (ou non) que les autres profils de ce PC fassent un Blend avec moi."""
+    pid = current_profile()
+    x = find_profile(pid) if pid else None
+    if not x:
+        abort(403)
+    x["blend"] = bool((request.get_json(silent=True) or {}).get("on"))
+    save_prof()
+    return jsonify(ok=True, blend=x["blend"])
+
+
+@app.route("/api/blend/<other>")
+def api_blend(other):
+    pid = current_profile()
+    me, them = find_profile(pid) if pid else None, find_profile(other)
+    if not me or not them or other == pid:
+        return jsonify(error="profil introuvable"), 404
+    if not me.get("blend"):
+        return jsonify(error="moi"), 403
+    if not them.get("blend"):
+        return jsonify(error="eux", name=them.get("name")), 403
+    return jsonify(me=taste_summary(pid), them=taste_summary(other))
 
 
 @app.route("/api/profiles/<pid>/join", methods=["POST"])

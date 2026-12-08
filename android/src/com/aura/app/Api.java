@@ -180,6 +180,17 @@ public final class Api implements Http.Handler {
             return;
         }
         if (p.equals("/api/lyrics")) { lyrics(r, w); return; }
+        if (p.startsWith("/api/blend")) {      // Blend : les goûts des profils sont sur le PC, on lui transmet la demande
+            if (!pc.online) { w.json(503, J.o("error", "PC injoignable")); return; }
+            java.util.Map<String, String> h = pc.headers(dev);
+            if ("POST".equals(r.method)) h.put("Content-Type", "application/json");
+            try {
+                Net.Res res = Net.fetch(pc.base() + p + (r.query.isEmpty() ? "" : "?" + r.query), r.method, h, "POST".equals(r.method) ? r.body : null, 10000);
+                if (p.equals("/api/blend/optin") && res.code == 200) pool.execute(new Runnable() { public void run() { try { store.save("me", J.parse(Net.get(pc.base() + "/api/me", pc.headers(dev)))); } catch (Exception ignored) {} } });
+                w.send(res.code, "application/json; charset=utf-8", res.body);
+            } catch (Exception e) { w.json(503, J.o("error", "PC injoignable")); }
+            return;
+        }
         if (p.equals("/api/img")) { img(r, w); return; }
 
         // ---- lecture

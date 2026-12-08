@@ -1,5 +1,5 @@
 // Tests automatiques d'Aura PC (lancés par tests/pc.py, sur une copie neuve d'Aura). Chaque partie a une lettre :
-// q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · c fondu · w nouveautés
+// q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · y wrapped · b blend · d dj et sorties · c fondu · w nouveautés
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 const prof = process.argv[2], only = (process.argv[3] || '').replace(/\s/g, ''), CHROME = process.argv[4] || 'C:/Program Files/Google/Chrome/Application/chrome.exe', PORT = process.argv[5] || '5199';
@@ -228,6 +228,92 @@ if (!only || only.includes('e')) {
   const bad = await js(`fetch('/api/backups/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: '../config.json' }) }).then(x => x.status)`);
   check('un nom de sauvegarde bizarre est refusé', bad === 400);
   await js(`localStorage.removeItem('auraErrLog'); 1`);
+}
+if (!only || only.includes('y')) {
+  console.log('\n— Wrapped');
+  await js(`(() => { const y = new Date().getFullYear(), now = Date.now() / 60000, out = [];
+    for (let k = 0; k < 160; k++) { const t = TT[k % Math.min(TT.length, 7)], m = Math.round(new Date(y, k % 12, 1 + (k % 27), (k * 5) % 24).getTime() / 60000);
+      if (m < now) out.push([t.id, m, 120 + (k % 5) * 30, t.artist, t.title, t.artistId || '']); }
+    window.__h = S.hist; S.hist = out.sort((a, b) => a[1] - b[1]); return out.length; })()`);
+  const st = await js(`(() => { const s = wrStats(); return { plays: s.plays, minutes: s.minutes, a: s.topA[0]?.name, t: s.topT[0]?.t.title, aura: s.aura.name }; })()`);
+  check('les chiffres de l’année sont calculés', st?.plays > 50 && st.minutes > 100 && !!st.a && !!st.t, JSON.stringify(st));
+  await js(`openWrapped(); 1`); await sleep(1200);
+  check('le Wrapped s’ouvre en plein écran', await js(`!!document.querySelector('#wrapped .wr-slide.on') && document.querySelectorAll('#wrapped .wr-slide').length >= 8`));
+  await shot('wr_1');
+  await js(`document.querySelector('#wrapped .wr-nav.next').click(); 1`); await sleep(1700); await shot('wr_2');
+  check('on passe à l’image suivante', await js(`document.querySelector('#wrapped .wr-slide.on').dataset.i === '1'`));
+  check('le compteur de minutes défile', await js(`document.querySelector('#wrapped .wr-slide.on .wr-num').textContent !== '0'`));
+  for (let k = 0; k < 3; k++) { await js(`document.querySelector('#wrapped .wr-nav.next').click(); 1`); await sleep(900); }
+  await shot('wr_4');
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); 1`); await sleep(500);
+  check('flèche gauche : image précédente', await js(`document.querySelector('#wrapped .wr-slide.on').dataset.i === '3'`));
+  for (let k = 0; k < 12; k++) { await js(`document.querySelector('#wrapped .wr-nav.next').click(); 1`); await sleep(250); }
+  await sleep(900); await shot('wr_end');
+  check('dernière image : partage et écoute', await js(`!!document.querySelector('#wrapped .wr-slide.on [data-wr-share]')`));
+  const cv = await js(`wrStory(wrStats()).then(c => c.width + 'x' + c.height)`);
+  check('la story Wrapped se dessine', cv === '1080x1920', cv);
+  await js(`document.querySelector('#wrapped .wr-slide.on [data-wr-play]').click(); 1`); await sleep(800);
+  check('« Écouter mon top » lance la lecture et ferme', await js(`!document.querySelector('#wrapped') && /^Wrapped/.test(P.ctxName)`));
+  await js(`openWrapped(); 1`); await sleep(500); await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1`); await sleep(600);
+  check('Échap ferme le Wrapped', await js(`!document.querySelector('#wrapped')`));
+  await js(`S.hist = window.__h; togglePlay?.(); 1`);
+}
+if (!only || only.includes('b')) {
+  console.log('\n— Blend');
+  const other = await js(`(async () => { const H = { 'Content-Type': 'application/json', 'X-Aura-Device': 'ami-test' };
+    const f = (u, m, b) => fetch(u, { method: m, headers: H, credentials: 'omit', body: b && JSON.stringify(b) }).then(x => x.json());
+    const me = await f('/api/profiles', 'POST', { name: 'Ami', emoji: '🎸', color: '#f97316', deviceName: 'Tel ami', kind: 'phone' });
+    const liked = [...TT.slice(2, 9), ...TT.slice(0, 2)].map(slim);
+    await f('/api/library/liked', 'PUT', { value: liked, ts: Date.now(), device: 'ami-test' });
+    await f('/api/library/plays', 'PUT', { value: Object.fromEntries(liked.map((t, i) => [t.id, 9 - i])), ts: Date.now(), device: 'ami-test' });
+    return me.profile.id; })()`);
+  check('un 2e profil « Ami » existe', !!other, other);
+  await js(`(async () => { ME = await api('/api/me'); for (const t of TT.slice(0, 8)) if (!S.liked.some(x => x.id === t.id)) S.liked.unshift(slim(t)); save('liked'); TT.slice(0, 4).forEach((t, i) => S.plays[t.id] = 6 - i); save('plays'); })()`); await sleep(2500);
+  await js(`go({ v: 'library' }); 1`); await sleep(800);
+  check('Bibliothèque : bouton « Blend »', await js(`!!document.querySelector('#lib-blend')`));
+  await js(`document.querySelector('#lib-blend').click(); 1`); await sleep(700);
+  check('la fenêtre Blend liste l’autre profil', await js(`!!document.querySelector('[data-bl="${other}"]')`));
+  await shot('bl_1');
+  await js(`document.querySelector('[data-bl="${other}"]').click(); 1`); await sleep(1200);
+  check('sans accord : message clair', await js(`/Accepter les Blends/.test(document.querySelector('.toast:last-child, #toasts')?.textContent || document.body.textContent)`));
+  await js(`document.querySelector('#bl-opt').click(); 1`); await sleep(800);
+  await js(`document.querySelector('[data-bl="${other}"]').click(); 1`); await sleep(1200);
+  check('l’autre n’a pas accepté : message clair', await js(`/Ami doit accepter/.test(document.body.textContent)`));
+  await js(`fetch('/api/blend/optin', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Aura-Device': 'ami-test' }, credentials: 'omit', body: JSON.stringify({ on: true }) }).then(x => x.json())`);
+  const dbg = await js(`fetch('/api/blend/${other}').then(x => x.json()).then(j => (j.me ? j.me.tracks.length + '/' + j.them.tracks.length : JSON.stringify(j)))`);
+  console.log('   (résumés des goûts : ' + dbg + ')');
+  await js(`blendWith(${JSON.stringify(other)}).catch(e => logErr("test", e)); 1`); await sleep(1500);
+  const why = await js(`(errList().slice(-1)[0] || {}).m || ""`); if (why) console.log("   erreur : " + why);
+  const res = await js(`({ pct: document.querySelector('.bl-pct')?.textContent, n: document.querySelectorAll('.bl-list li').length, both: document.querySelectorAll('.bl-by.both').length })`);
+  check('le Blend donne un % et des sons', /\d+ %/.test(res?.pct || '') && res.n >= 3, JSON.stringify(res));
+  check('les sons que vous aimez tous les deux passent devant', res?.both >= 1);
+  await shot('bl_2');
+  await js(`document.querySelector('#bl-save').click(); 1`); await sleep(600);
+  check('« Enregistrer » crée la playlist Blend', await js(`S.playlists.some(p => /^Blend · .+ [+] Ami$/.test(p.name) && p.tracks.length >= 3)`), await js(`S.playlists.map(p => p.name + ' : ' + p.tracks.length).join(' | ')`));
+  const forb = await js(`fetch('/api/blend/${other}', { credentials: 'omit' }).then(x => x.status)`);
+  check('un appareil sans profil ne peut rien lire', forb === 404 || forb === 403, String(forb));
+}
+if (!only || only.includes('d')) {
+  console.log('\n— Ton DJ et sorties');
+  await js(`go({ v: 'settings' }); 1`); await sleep(800);
+  check('Réglages : « Ton DJ » et « Me prévenir des sorties »', await js(`!!document.querySelector('[data-sw="dj"]') && !!document.querySelector('#rel-notif') && !!document.querySelector('#dj-demo')`));
+  await js(`document.querySelector('[data-sw="dj"]').click(); 1`); await sleep(500);
+  check('DJ activé : choix de la fréquence', await js(`S.settings.dj === true && !!document.querySelector('[data-djevery="often"]')`));
+  const ti = await js(`djTitle('Papaoutai (Clip officiel) [HD] - Remastered 2013')`);
+  check('le DJ lit un titre propre', ti === 'Papaoutai', ti);
+  const lines = await js(`(() => { DJ.greeted = false; const t = TT[0], a = djLine(t, { first: true }); P.cur = 'sugg'; const b = djLine({ ...t, id: 'zzzzzzzzzz9' }); P.cur = 'list'; S.plays[t.id] = 30; const c = djLine(t); return [a, b, c]; })()`);
+  check('phrases : accueil, découverte, classique', /DJ/.test(lines?.[0]) && /(découverte|Nouveau pour toi|Je tente)/.test(lines?.[1]) && /(classiques|par cœur|numéro un|Encore)/.test(lines?.[2]), (lines || []).join(' / '));
+  await js(`E.ensure(); playList(TT.slice(0, 3), 0, 'Essai'); 1`);
+  await until('!E.a.paused && E.a.currentTime > 0.3', 25000);
+  await js(`djSay('Petit test du DJ.'); 1`); await sleep(700);
+  const g1 = await js(`E.duck.gain.value`);
+  check('la musique baisse quand le DJ parle', g1 < .6, g1?.toFixed(2));
+  await js(`setPaused(true); E.pause(); 1`); await sleep(1200);
+  const g2 = await js(`E.duck.gain.value`);
+  check('pause : le DJ se tait et le volume revient', !await js(`DJ.talking`) && g2 > .9, g2?.toFixed(2));
+  await js(`S.settings.dj = false; save('settings'); 1`);
+  await js(`releaseNotify({ id: 'MPREbtest', type: 'Single', artist: 'Stromae', title: 'Nouveau test' }); 1`); await sleep(400);
+  check('une sortie s’affiche (bulle « Écouter »)', await js(`/Nouveau single de Stromae/.test(document.body.textContent)`));
 }
 if (!only || only.includes('c')) {
   console.log('\n— Fondu enchaîné');
