@@ -1,0 +1,249 @@
+// Tests automatiques d'Aura PC (lancés par tests/pc.py, sur une copie neuve d'Aura). Chaque partie a une lettre :
+// q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · c fondu · w nouveautés
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const prof = process.argv[2], only = (process.argv[3] || '').replace(/\s/g, ''), CHROME = process.argv[4] || 'C:/Program Files/Google/Chrome/Application/chrome.exe', PORT = process.argv[5] || '5199';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ch = spawn(CHROME, ['--headless=new', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=9378', `--user-data-dir=${prof}`, '--no-first-run', 'about:blank']);
+let t; for (let i = 0; i < 40 && !t; i++) { await sleep(300); try { t = (await (await fetch('http://127.0.0.1:9378/json')).json()).find(x => x.type === 'page'); } catch { } }
+const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
+let id = 0; const w = {}, ERR = [];
+ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id) { w[d.id](d); delete w[d.id]; } else if (d.method === 'Runtime.exceptionThrown') ERR.push(d.params.exceptionDetails.exception?.description?.split('\n').slice(0, 2).join(' ')); else if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') ERR.push('console: ' + d.params.args.map(a => a.value ?? a.description).join(' ').slice(0, 200)); };
+const cmd = (method, params = {}) => new Promise(r => { w[++id] = r; ws.send(JSON.stringify({ id, method, params })); });
+const js = async e => { const r = await cmd('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) { const m = r.result.exceptionDetails.exception?.description; console.log('  JS!', m?.split('\n')[0]); return undefined; } return r.result.result?.value; };
+const until = async (e, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(e)) return true; await sleep(300); } return false; };
+const SHOTS = process.env.AURA_SHOTS; const shot = async n => { if (!SHOTS) return; const r = await cmd('Page.captureScreenshot', { format: 'png' }); writeFileSync(SHOTS + '/' + n + '.png', Buffer.from(r.result.data, 'base64')); };
+const size = (w, h) => cmd('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 700 });
+let ok = 0, ko = 0; const check = (name, v, extra = '') => { v ? ok++ : ko++; console.log((v ? '  OK  ' : '  ÉCHEC ') + name + (extra ? '  — ' + extra : '')); };
+const clean = () => js("[...document.body.children].filter(e => /Confirme sur un appareil/.test(e.textContent) && !e.querySelector('#rp-body')).forEach(e => e.remove()); closeModal?.(); 1");
+await cmd('Runtime.enable');
+await cmd('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(5000);
+const login = async () => { await js("document.querySelector('[data-new]')?.click(); 1"); await sleep(400); await js("if (document.querySelector('#nv-name')) { document.querySelector('#nv-name').value = 'Essai'; document.querySelector('#nv-ok').click(); } 1"); await until("!!document.querySelector('.section')", 30000); await sleep(2500); await clean(); };
+await login();
+await js(`(() => {
+  window.FAIL = {}; window.LOG = []; window.PLAYSTATE = null;
+  const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+  Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: d.get, set(v) { const k = String(v).split('/').pop(); const bad = FAIL[k] > 0; if (bad) FAIL[k]--; LOG.push((bad ? 'ECHEC ' : 'ok ') + k); d.set.call(this, bad ? '/api/stream/__/' + k : v); } });
+  const of = fetch; window.fetch = (u, o) => { if (PLAYSTATE && String(u).includes('/api/playable/')) { LOG.push('playable ' + PLAYSTATE); return Promise.resolve(new Response(JSON.stringify({ state: PLAYSTATE }), { headers: { 'Content-Type': 'application/json' } })); } return of(u, o); };
+  const o = toast; toast = (...a) => { LOG.push('toast: ' + a[0]); return o(...a); };
+  S.settings.shuffle = false; S.settings.smart = false; S.settings.crossfade = 0; S.settings.autoplay = false; save('settings');
+})(); 1`);
+console.log('titres', await js(`(async () => { const a = await (await fetch("/api/search?q=stromae")).json(), b = await (await fetch("/api/search?q=angele")).json(); window.TT = [...a, ...b].filter(t => t.id.length === 11 && t.id !== 'EmTOTbD5fFE').slice(0, 12); return TT.length })()`));
+const T = i => `TT[${i}].id`;
+
+if (!only || only.includes('q')) {
+  console.log('\n— Qualité et vérification « lisible »');
+  const r = await js(`fetch('/api/playable/' + ${T(0)}).then(r => r.json())`);
+  check('un son normal est lisible', r?.state === 'ok', JSON.stringify(r));
+  check('la qualité est connue (codec + débit)', !!(r?.q?.codec && (r.q.kbps || r.q.bytes)), JSON.stringify(r?.q));
+  const g = await js(`fetch('/api/playable/zzzzzzzzzz1').then(r => r.json())`);
+  check('un son inexistant n\'est pas « lisible »', g?.state === 'gone' || g?.state === 'err', JSON.stringify(g));
+  await js(`playList(TT.slice(0, 6), 0, 'Essai'); 1`); await until(`!E.a.paused && E.a.currentTime > 0.5`, 20000);
+  await js('openNP("cover"); 1'); await until(`!document.querySelector('#np-q').hidden`, 8000);
+  check('la qualité s\'affiche sous le titre', await js(`!document.querySelector('#np-q').hidden`), await js(`document.querySelector('#np-q').textContent`));
+  await js(`document.querySelector('#np-q').click(); 1`); await sleep(500);
+  check('la fenêtre « Qualité du son » s\'ouvre', await js(`/Qualité du son/.test(document.querySelector('.modal')?.textContent || '')`), await js(`document.querySelector('.qi')?.textContent.slice(0, 90)`));
+  await js('closeModal(); closeNP(); 1');
+}
+
+if (!only || only.includes('n')) {
+  console.log('\n— Réseau faible : on attend au lieu de passer');
+  await js(`LOG = []; P.errors = 0; P.retry = null; PLAYSTATE = 'net'; FAIL[${T(1)}] = 99; playList(TT.slice(0, 6), 1, 'Essai'); 1`);
+  await sleep(9000);
+  check('le son n\'a PAS été passé', await js(`P.track.id === ${T(1)}`), await js(`LOG.filter(x => /toast|playable/.test(x)).slice(0, 4).join(' | ')`));
+  check('le message « Connexion trop faible » apparaît', await js(`LOG.some(x => /Connexion trop faible/.test(x))`));
+  check('il reste affiché (bouton Passer)', await js(`[...document.querySelectorAll('.toast')].some(t => /Connexion trop faible/.test(t.textContent) && !t.classList.contains('out'))`));
+  await js(`FAIL[${T(1)}] = 0; PLAYSTATE = 'ok'; 1`);
+  const back = await until(`P.track.id === ${T(1)} && !E.a.paused && E.a.currentTime > 0.3`, 25000);
+  check('la connexion revient : le même son reprend', back, await js(`LOG.filter(x => /toast/.test(x)).slice(-2).join(' | ')`));
+  check('le message d\'attente a disparu', await js(`![...document.querySelectorAll('.toast')].some(t => /Connexion trop faible/.test(t.textContent) && !t.classList.contains('out'))`));
+  console.log('  — un son vraiment introuvable, lui, est passé');
+  await js(`LOG = []; P.errors = 0; P.retry = null; PLAYSTATE = 'gone'; FAIL[${T(2)}] = 99; playList(TT.slice(0, 6), 2, 'Essai'); 1`);
+  const sk = await until(`P.track.id === ${T(3)}`, 15000);
+  check('le son introuvable est passé au suivant', sk, await js(`LOG.filter(x => /toast/.test(x)).join(' | ')`));
+  console.log('  — en pause pendant l\'attente : on ne relance rien tout seul');
+  await js(`LOG = []; P.errors = 0; P.retry = null; PLAYSTATE = 'net'; FAIL[${T(4)}] = 99; playList(TT.slice(0, 6), 4, 'Essai'); 1`);
+  await until(`LOG.some(x => /Connexion trop faible/.test(x))`, 12000); await js(`togglePlay(); 1`); await sleep(6000);
+  check('en pause, le son reste et la lecture ne repart pas', await js(`P.track.id === ${T(4)} && P.paused && !P.waitNet`));
+  await js(`FAIL[${T(4)}] = 0; PLAYSTATE = null; togglePlay(); 1`);
+  check('la reprise relance le son', await until(`P.track.id === ${T(4)} && !E.a.paused && E.a.currentTime > 0.3`, 20000));
+  console.log('  — « Passer » pendant l\'attente');
+  await js(`LOG = []; P.errors = 0; P.retry = null; PLAYSTATE = 'net'; FAIL[${T(0)}] = 99; playList(TT.slice(0, 6), 0, 'Essai'); 1`);
+  await until(`LOG.some(x => /Connexion trop faible/.test(x))`, 12000);
+  await js(`[...document.querySelectorAll('.toast')].find(t => /Connexion trop faible/.test(t.textContent))?.querySelector('button')?.click(); 1`);
+  check('« Passer » passe au son suivant', await until(`P.track.id === ${T(1)}`, 8000));
+  await js(`PLAYSTATE = null; FAIL = {}; 1`);
+}
+
+if (!only || only.includes('s')) {
+  console.log('\n— Swipe sur la pochette (téléphone)');
+  await size(390, 800); await sleep(800);
+  await js(`playList(TT.slice(0, 6), 0, 'Essai'); openNP('cover'); 1`); await until(`!E.a.paused && E.a.currentTime > 0.3`, 20000); await sleep(800);
+  const touch = async (pts) => { for (const [type, x, y] of pts) { await cmd('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }); await sleep(30); } };
+  const swipeX = (x0, x1, y, steps = 8, slow = 0) => { const p = [['touchStart', x0, y]]; for (let i = 1; i <= steps; i++) p.push(['touchMove', x0 + (x1 - x0) * i / steps, y]); p.push(['touchEnd', x1, y]); return slow ? (async () => { for (const q of p) { await touch([q]); await sleep(slow); } })() : touch(p); };
+  await cmd('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await swipeX(300, 80, 330); await sleep(1500);
+  check('glisser vers la gauche : son suivant', await js(`P.track.id === ${T(1)}`), await js(`P.track.title`));
+  await swipeX(80, 320, 330); await sleep(1500);
+  check('glisser vers la droite : son précédent', await js(`P.track.id === ${T(0)}`), await js(`P.track.title`));
+  await swipeX(300, 150, 330, 12, 90); await sleep(1500);
+  check('geste lent mais long : son suivant', await js(`P.track.id === ${T(1)}`));
+  await swipeX(200, 170, 330); await sleep(900);
+  check('petit geste : rien ne change, la pochette revient', await js(`P.track.id === ${T(1)} && !document.querySelector('#np-cover-wrap').style.transform`));
+  await touch([['touchStart', 200, 300], ['touchMove', 200, 360], ['touchMove', 200, 420], ['touchEnd', 200, 420]]); await sleep(900);
+  check('glisser vers le bas ferme le lecteur', await js(`!document.querySelector('#np.open')`));
+  await cmd('Emulation.setTouchEmulationEnabled', { enabled: false }); await size(1280, 800); await sleep(600);
+}
+
+if (!only || only.includes('p')) {
+  console.log('\n— Liens de partage');
+  await js(`trackMenu(new MouseEvent('click', { clientX: 300, clientY: 300 }), TT[0]); 1`); await sleep(300);
+  check('« Partager le lien » est dans le menu d\'un son', await js(`[...document.querySelectorAll('#ctx-menu button')].some(b => /Partager le lien/.test(b.textContent))`));
+  await js(`[...document.querySelectorAll('#ctx-menu button')].find(b => /Partager le lien/.test(b.textContent)).click(); 1`); await sleep(400);
+  check('le lien universel est proposé (song.link)', await js(`document.querySelector('.shl-url input')?.value === 'https://song.link/y/' + TT[0].id`), await js(`document.querySelector('.shl-url input')?.value`));
+  await shot('t_share');
+  const sl = await (await fetch('https://song.link/y/' + await js(T(0)), { redirect: 'follow' }).catch(() => null))?.status;
+  check('le lien song.link répond', sl === 200, 'HTTP ' + sl);
+  await js(`closeModal(); 1`);
+}
+
+if (!only || only.includes('a')) {
+  console.log('\n— Aléatoire intelligent');
+  await js(`S.liked = []; save('liked'); setShuffleMode('smart'); playList(TT.slice(0, 10), 0, 'Ma playlist'); 1`);
+  check('des suggestions arrivent', await until(`P.sugg.length > 0`, 25000), await js(`P.sugg.length + ' suggestions | smartOn ' + smartOn() + ' busy ' + smartBusy + ' list ' + P.list.length + ' sh ' + S.settings.shuffle + S.settings.smart + ' off ' + OFFLINE`));
+  check('elles sont glissées dans la file (1 sur 4)', await js(`upcoming().slice(0, 8).filter(t => t.sugg).length >= 1`), await js(`upcoming().slice(0, 8).map(t => t.sugg ? '✦' : '·').join('')`));
+  for (let i = 0; i < 4 && !(await js(`P.cur === 'sugg'`)); i++) { await js('next(); 1'); await sleep(900); }
+  check('une suggestion se joue, marquée d\'une étoile', await js(`P.cur === 'sugg' && !!document.querySelector('#pl-title .sg-mark')`), await js(`P.track.title`));
+  await js(`toggleLike(P.track); 1`);
+  check('liker une suggestion ne garde pas la marque dans tes likes', await js(`S.liked[0] && !S.liked[0].sugg`));
+  await js(`next(); 1`); await sleep(900);
+  check('le son suivant (de la playlist) n\'a pas d\'étoile', await js(`P.cur !== 'sugg' && !document.querySelector('#pl-title .sg-mark')`));
+  await js(`go({ v: 'settings' }); 1`); await sleep(800);
+  check('Réglages : choix du mode aléatoire', await js(`document.querySelectorAll('[data-shuf]').length === 3 && document.querySelector('[data-shuf="smart"]').classList.contains('on')`));
+  await js(`document.querySelector('[data-every="2"]').click(); 1`); await sleep(500);
+  check('Réglages : fréquence 1 son sur 3', await js(`S.settings.smartEvery === 2 && smartGap() === 3`));
+  await js(`document.querySelector('[data-shuf="off"]').click(); 1`); await sleep(500);
+  check('Réglages : désactiver l\'aléatoire', await js(`!S.settings.shuffle && !S.settings.smart && !P.sugg.length && !document.querySelector('#btn-shuffle').classList.contains('on')`));
+  await js(`document.querySelector('[data-shuf="on"]').click(); 1`); await sleep(400);
+  check('Réglages : aléatoire simple, bouton du lecteur à jour', await js(`S.settings.shuffle && !S.settings.smart && document.querySelector('#btn-shuffle').classList.contains('on')`));
+  await js(`setShuffleMode('off'); go({ v: 'home' }); 1`); await sleep(800);
+}
+
+if (!only || only.includes('f')) {
+  console.log('\n— File d\'attente');
+  await js(`playList(TT.slice(0, 6), 0, 'Essai'); addToQueue(TT[8]); addToQueue(TT[9]); persistSession(); 1`); await sleep(1500);
+  await js(`localStorage.setItem('TTsave', JSON.stringify(TT))`); await cmd('Page.reload'); await sleep(5000); await until(`!!document.querySelector('.section')`, 30000); await sleep(2000); await clean(); await js(`window.TT = JSON.parse(localStorage.getItem('TTsave')); 1`);
+  await js(`(() => { const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src'); window.LOG = []; window.FAIL = {}; window.PLAYSTATE = null; const o = toast; toast = (...a) => { LOG.push('toast: ' + a[0]); return o(...a); }; })(); 1`);
+  check('après redémarrage : le son en cours est là', await js(`P.track?.id === TT[0].id`));
+  check('après redémarrage : la file perso est retrouvée', await js(`P.user.map(t => t.id).join() === [TT[8].id, TT[9].id].join()`), await js(`P.user.length + ' en file'`));
+  check('après redémarrage : la suite de la playlist aussi', await js(`upcoming().length >= 7`), await js(`upcoming().length + ' à suivre'`));
+  await js(`toggleRP('queue'); 1`); await sleep(600);
+  check('le bouton « Vider la file d\'attente » est là', await js(`!!document.querySelector('#rp-clear')`));
+  await shot('t_queue');
+  await js(`document.querySelector('#rp-clear').click(); 1`); await sleep(500);
+  check('la file est vidée', await js(`upcoming().length === 0 && P.track?.id === TT[0].id`));
+  await js(`[...document.querySelectorAll('.toast')].find(t => /vidée/.test(t.textContent))?.querySelector('button')?.click(); 1`); await sleep(400);
+  check('« Annuler » la remet', await js(`upcoming().length >= 7 && P.user.length === 2`));
+  await js(`document.querySelector('#rp-clear').click(); 1`); await sleep(400);
+  await js(`localStorage.setItem('TTsave', JSON.stringify(TT))`); await cmd('Page.reload'); await sleep(5000); await until(`!!document.querySelector('.section')`, 30000); await sleep(1500); await clean(); await js(`window.TT = JSON.parse(localStorage.getItem('TTsave')); 1`);
+  check('vidée puis redémarrage : elle reste vide', await js(`upcoming().length === 0`));
+  await js(`toggleRP('queue'); 1`);
+}
+
+if (!only || only.includes('r')) {
+  console.log('\n— Radios');
+  await js(`TT.slice(0, 10).forEach(t => toggleLike(t)); TT.slice(0, 10).forEach(t => { S.recents.unshift(t); S.plays[t.id] = 3; }); save('recents'); save('plays'); RX.model = null; go({ v: 'home' }); 1`); await sleep(2500); await clean();
+  const names = await js(`[...document.querySelectorAll('.rd-card .t')].map(x => x.textContent)`);
+  check('l\'accueil affiche « Tes radios »', names?.length >= 5, (names || []).join(' / '));
+  await js(`document.querySelector('[data-radio]')?.closest('.section').scrollIntoView(); 1`); await sleep(600); await shot('t_radios');
+  for (const rid of ['me', 'moment', 't:love', 'confort']) {
+    await js(`P.ctxName = ''; rdPlay('${rid}'); 1`);
+    const st = await until(`/^Radio ·/.test(P.ctxName) && P.list.length >= 4 && !E.a.paused`, 40000);
+    check(`radio « ${rid} » se lance`, st, await js(`P.ctxName + ' — ' + P.list.length + ' sons, ' + P.list.slice(0, 3).map(t => t.artist).join(', ')`));
+  }
+  const art = await js(`rdList().find(r => r.id.startsWith('a:'))?.id`);
+  if (art) { await js(`rdPlay(${JSON.stringify(art)}); 1`); check(`radio d'artiste se lance (${art})`, await until(`P.ctxName === 'Radio · ' + rdList().find(r => r.id === ${JSON.stringify(art)}).name.replace(/^Radio /, '') && P.list.length >= 5`, 40000), await js(`P.ctxName`)); }
+  await js(`P.pos = P.order.length - 2; next(); 1`); await sleep(500);
+  check('une radio ne s\'arrête jamais (la suite se rajoute)', await until(`P.order.length - P.pos > 3`, 30000), await js(`(P.order.length - P.pos) + ' sons devant'`));
+  await js(`S.settings.autoplay = false; P.pos = P.order.length - 1; const n0 = P.order.length; next({ auto: true }); window.N0 = n0; 1`);
+  check('même sans « Radio automatique », la radio continue en fin de liste', await until(`P.order.length > N0 && !P.paused`, 30000));
+  await js(`rdPlay('confort'); playList(TT.slice(0, 2), 1, 'Essai'); 1`); await sleep(4000); check('une radio en préparation ne remplace pas ce que tu viens de lancer', await js(`P.ctxName === 'Essai'`)); await sleep(1500); await js(`next({ auto: true }); 1`); await sleep(1500);
+  check('une playlist normale, elle, s\'arrête à la fin (réglage respecté)', await js(`P.paused && !/^Radio/.test(P.ctxName)`));
+}
+
+if (!only || only.includes('l')) {
+  console.log('\n— Comptes liés et export');
+  await js(`go({ v: 'taste' }); 1`); await sleep(1000);
+  check('Mes goûts : rubrique « Comptes liés »', await js(`!!document.querySelector('#rx-link')`));
+  const sp = await js(`rxLink('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M').then(x => x.src + ' ' + x.arts.length + ' : ' + x.arts.slice(0, 4).join(', ')).catch(e => 'ERREUR ' + e)`);
+  check('lier une playlist Spotify apprend des artistes', /^Spotify \d+/.test(sp || '') && !/ 0 :/.test(sp), sp);
+  check('ces artistes comptent pour le moteur', await js(`(() => { const m = rxModel(); return RX.ext[0].arts.slice(0, 5).some(a => m.follow.has(Reco.fold(a))); })()`));
+  const dz = await js(`rxLink('https://www.deezer.com/fr/profile/100').then(x => x.src + ' ' + x.arts.length).catch(e => 'refus : ' + e)`);
+  check('un profil Deezer est lu (ou refusé avec une explication)', /^Deezer \d+|refus : (Ce profil|Profil Deezer)/.test(dz || ''), dz);
+  check('lien inconnu : message clair', /Colle un lien/.test(await js(`rxLink('bonjour').catch(e => e)`) || ''));
+  await js(`rerender(); 1`); await sleep(800); await shot('t_taste');
+  check('le compte lié est listé avec « Retirer »', await js(`!!document.querySelector('[data-rxunlink]')`));
+  await js(`document.querySelector('[data-rxunlink]').click(); 1`); await sleep(500);
+  check('« Retirer » enlève le compte', await js(`RX.ext.length === ${/^Deezer \d+/.test(dz || '') ? 1 : 0}`));
+  await js(`S.playlists = [{ id: 'z', name: 'Test, "export"', tracks: TT.slice(0, 3) }]; save('playlists'); transferModal(); 1`); await sleep(500);
+  check('Transférer : boutons d\'export vers Spotify/Deezer', await js(`!!document.querySelector('#tr-list') && !!document.querySelector('#tr-csv')`));
+  await js(`window.CSV = null; const o = URL.createObjectURL; URL.createObjectURL = b => { b.text().then(t => CSV = t); return o(b); }; document.querySelector('.tr-list input[value="z"]').checked = true; document.querySelector('#tr-csv').click(); 1`); await sleep(700);
+  const csv = await js('CSV');
+  check('le fichier CSV est correct', /^\ufeff?Playlist,Track Name,Artist Name,Album\n"Test, ""export""",/.test(csv || '') && csv.split('\n').length === 4, JSON.stringify((csv || '').slice(0, 120)));
+  await shot('t_export'); await js(`closeModal(); 1`);
+}
+
+if (!only || only.includes('w')) {
+  console.log('\n— Nouveautés 1.41 et affichage');
+  await js(`store.set('newsSeen', NEWS[0].v - 1); newsCheck(); 1`); await sleep(1500);
+  check('la fenêtre des nouveautés montre la dernière version', await js(`document.querySelector('.nw-sleeve')?.textContent.includes('1.' + NEWS[0].v) && document.querySelectorAll('.nw-it').length >= NEWS[0].items.length`), await js(`document.querySelectorAll('.nw-it').length + ' nouveautés'`));
+  await shot('t_news'); await js(`closeModal(); 1`);
+  for (const [n, W, H] of [['t_np_tel', 390, 800], ['t_np_pc', 1280, 800]]) { await size(W, H); await js(`playList(TT.slice(0, 4), 0, 'Essai'); openNP('cover'); 1`); await sleep(3500); await clean(); await shot(n); await js('closeNP(); 1'); }
+  await size(390, 800); await js(`go({ v: 'home' }); 1`); await sleep(2000); await js(`document.querySelector('[data-radio]')?.closest('.section').scrollIntoView(); 1`); await sleep(500); await shot('t_radios_tel');
+  await js(`go({ v: 'settings' }); 1`); await sleep(800); await js(`document.querySelector('#shuf-seg')?.scrollIntoView({ block: 'center' }); 1`); await sleep(300); await shot('t_set_tel');
+  await size(1280, 800);
+}
+if (!only || only.includes('e')) {
+  console.log('\n— Stabilité (1.42)');
+  await js(`logErr('test', new Error('erreur de test 42')); 1`);
+  const rep = await js(`errReport()`);
+  check('le rapport contient la version et les erreurs', /Version : 1\.\d+/.test(rep || '') && (rep || '').includes('erreur de test 42'), (rep || '').split('\n')[1]);
+  check('le rapport ne contient pas de jeton', !/token=[^…\s]/i.test(rep || ''));
+  await js(`go({ v: 'settings' }); 1`); await sleep(1200);
+  check('Réglages : « Signaler un problème », « Versions d’essai » et « Sauvegardes »', await until(`!!document.querySelector('#set-bug') && !!document.querySelector('[data-sw="beta"]') && !!document.querySelector('#set-bk')`, 8000));
+  await js(`document.querySelector('#set-bug').click(); 1`); await sleep(800);
+  check('la fenêtre du rapport s’ouvre', await js(`!!document.querySelector('.err-rep')?.value.includes('erreur de test 42')`));
+  await js(`closeModal(); 1`); await sleep(300);
+  const u1 = await js(`api('/api/update?beta=1').then(x => x).catch(e => ({ e: String(e) }))`);
+  check('vérification des versions d’essai', u1 && (u1.code > 0 || u1.error), JSON.stringify(u1).slice(0, 120));
+  const y = await js(`api('/api/ytdlp')`);
+  check('état du lecteur YouTube', !!y?.running, y && `yt-dlp ${y.running}`);
+  const b1 = await js(`fetch('/api/backups/now', { method: 'POST' }).then(x => x.json())`);
+  const l1 = await js(`api('/api/backups')`);
+  check('sauvegarde de la bibliothèque', b1?.ok && l1?.length >= 1, b1?.name);
+  await js(`S.liked.unshift({ id: 'zzzzzzzzzz1', title: 'Ajout après sauvegarde', artist: 'Test' }); save('liked'); 1`); await sleep(2500);
+  const r1 = await js(`fetch('/api/backups/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: ${JSON.stringify(b1?.name || '')} }) }).then(x => x.json())`);
+  const l2 = await js(`api('/api/backups')`);
+  check('restauration (l’état actuel est sauvegardé avant)', r1?.ok && r1.files >= 1 && l2?.length > l1?.length, JSON.stringify(r1));
+  const bad = await js(`fetch('/api/backups/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: '../config.json' }) }).then(x => x.status)`);
+  check('un nom de sauvegarde bizarre est refusé', bad === 400);
+  await js(`localStorage.removeItem('auraErrLog'); 1`);
+}
+if (!only || only.includes('c')) {
+  console.log('\n— Fondu enchaîné');
+  await js(`S.settings.crossfade = 6; S.settings.autoplay = false; save('settings'); playList(TT.slice(0, 3), 0, 'Essai'); 1`);
+  await until('!E.a.paused && E.a.currentTime > 0.5 && isFinite(E.a.duration)', 25000);
+  await js(`E.a.currentTime = E.a.duration - 9; 1`); await sleep(400);
+  const r = await js(`(async () => { const rows = [], first = P.track.id;
+    for (let i = 0; i < 110; i++) { rows.push([E.decks[0].gain.gain.value, E.decks[1].gain.gain.value, P.track.id !== first]); await new Promise(r => setTimeout(r, 100)); }
+    return rows; })()`);
+  const both = r.filter(x => x[0] > .02 && x[1] > .02).length / 10, max = Math.max(...r.map(x => x[0] + x[1])), sw = r.some(x => x[2]);
+  check('le son suivant arrive par un fondu', sw && both >= 3, `${both} s de superposition`);
+  check('à deux, jamais plus fort qu\'un seul son', max <= 1.02, `cumul max ${max.toFixed(2)}`);
+  let jump = 0; for (let i = 1; i < r.length; i++) jump = Math.max(jump, Math.abs(r[i][0] - r[i - 1][0]), Math.abs(r[i][1] - r[i - 1][1]));
+  check('pas d\'à-coup de volume', jump < .25, `plus grand saut ${jump.toFixed(2)} en 0,1 s`);
+  await js(`S.settings.crossfade = 0; save('settings'); 1`);
+}
+console.log(`\n${ok} réussis, ${ko} échoués`);
+console.log('Erreurs JavaScript pendant les tests :', ERR.length ? '\n  ' + [...new Set(ERR)].slice(0, 15).join('\n  ') : 'aucune');
+await cmd('Browser.close'); ch.kill(); process.exit(ko ? 1 : 0);

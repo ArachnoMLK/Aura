@@ -653,6 +653,60 @@ function unreadable(t, still = () => P.track === t) {
   P.errors++; P.bad = t.id; RX.cur = null; P.retry = null;      // titre illisible : ce n'est pas un titre passé
   if (P.errors < 3) { toast("Ce titre n'est pas disponible — on passe au suivant", 'close'); setTimeout(() => still() && next(), 900); }
   else { setPaused(true); toast("Plusieurs titres d'affilée ne sont pas disponibles : lecture arrêtée.", 'close'); }
+  ytHealth();
+}
+/* ---------- PC : sauvegardes automatiques de la bibliothèque (data/sauvegardes, une par jour, 10 gardées) ---------- */
+const bkDate = t => new Date(t * 1000).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+async function bkRow(v) {
+  const g = $('#set-data-row', v); if (!g) return;
+  const row = document.createElement('div'); row.className = 'set-row'; row.id = 'set-bk';
+  const l = await api('/api/backups').catch(() => null);
+  row.innerHTML = `<div class="lab"><b>Sauvegardes automatiques</b><small>Tes playlists, likés et goûts sont sauvegardés chaque jour sur ce PC (les 10 dernières sont gardées).${l?.length ? ` Dernière : ${esc(bkDate(l[0].at))}.` : ' Première sauvegarde dans quelques minutes.'}</small></div>
+    <button class="btn" id="bk-now">Sauvegarder</button>${l?.length ? '<button class="btn ghost" id="bk-rest">Restaurer…</button>' : ''}`;
+  g.after(row);
+  $('#bk-now', row).onclick = async () => {
+    const r = await fetch('/api/backups/now', { method: 'POST' }).then(x => x.json()).catch(() => null);
+    toast(r?.ok ? 'Bibliothèque sauvegardée ✓' : 'Sauvegarde impossible', r?.ok ? 'check' : 'close'); if (r?.ok) { row.remove(); bkRow(v); }
+  };
+  $('#bk-rest', row)?.addEventListener('click', () => bkRestore(l));
+}
+function bkRestore(l) {
+  modal(`<h2>Restaurer une sauvegarde</h2>
+    <p class="muted">Tes playlists, likés et goûts reviennent à l’état de ce jour-là. L’état actuel est sauvegardé juste avant, tu peux donc revenir en arrière. Aura redémarre ensuite.</p>
+    <div class="bk-list">${l.map(b => `<button class="bk-it" data-bk="${esc(b.name)}"><b>${esc(bkDate(b.at))}</b><small>${Math.max(1, Math.round(b.size / 1024))} Ko</small></button>`).join('')}</div>
+    <div class="row"><button class="btn ghost" data-close>Annuler</button></div>`, m => {
+    $$('[data-bk]', m).forEach(b => b.onclick = async () => {
+      if (b.classList.contains('sure')) {
+        b.disabled = true; b.innerHTML = '<span class="pulse-txt">Restauration…</span>';
+        const r = await fetch('/api/backups/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: b.dataset.bk }) }).then(x => x.json()).catch(() => null);
+        if (!r?.ok) { closeModal(); return toast(`Restauration impossible : ${r?.error || 'erreur'}`, 'close'); }
+        for (let i = 0; i < 40; i++) { await sleep(1500); if (i > 1 && await fetch('/api/whoami', { cache: 'no-store' }).then(x => x.ok).catch(() => false)) return location.reload(); }
+        closeModal(); return toast('Aura ne répond pas : relance-le depuis le Bureau', 'close');
+      }
+      $$('.bk-it.sure', m).forEach(x => { x.classList.remove('sure'); x.querySelector('small').textContent = x.dataset.size; });
+      b.dataset.size = b.querySelector('small').textContent; b.classList.add('sure'); b.querySelector('small').textContent = 'Clique encore pour confirmer';
+    });
+  });
+}
+/* PC : si yt-dlp vient d'être mis à jour (YouTube a changé quelque chose), on propose de redémarrer Aura pour l'utiliser. */
+let ytAsked = false;
+async function ytHealth() {
+  if (STANDALONE || IS_LAN || GUEST || ytAsked) return;
+  await sleep(1500);
+  const y = await api('/api/ytdlp').catch(() => null);
+  if (!y?.restart || ytAsked) return;
+  ytAsked = true;
+  toast('Le lecteur YouTube a été mis à jour : redémarre Aura pour que les sons repassent', 'download', null, { label: 'Redémarrer', fn: ytRestart }, 0);
+}
+async function ytRestart() {
+  const r = await fetch('/api/ytdlp/restart', { method: 'POST' }).then(x => x.json()).catch(() => null);
+  if (!r?.ok) return toast('Redémarrage impossible : relance Aura depuis le Bureau', 'close');
+  toast('Aura redémarre…', 'download', null, null, 0);
+  for (let i = 0; i < 40; i++) {
+    await sleep(1500);
+    if (i > 1 && await fetch('/api/whoami', { cache: 'no-store' }).then(x => x.ok).catch(() => false)) return location.reload();
+  }
+  toast('Aura ne répond pas : relance-le depuis le Bureau', 'close');
 }
 /** Réseau trop faible : on garde le son et on attend que la connexion revienne, sans rien passer. */
 async function waitNet(t, at) {
@@ -1788,17 +1842,19 @@ function viewSettings(v) {
     <div class="set-group"><h2>Téléchargements</h2>
       <div class="set-row"><div class="lab"><b>Dossier</b><small>${STANDALONE ? 'En qualité max, dans Musique/Aura du téléphone : écoute hors connexion.' : 'MP3 qualité max, pochette et tags inclus, dans Musique\\Aura.'}</small></div>${STANDALONE ? '' : `<button class="btn" id="open-dl">${icon('folder')}Ouvrir</button>`}</div>
       ${!STANDALONE && !IS_LAN ? `<div class="set-row"><div class="lab"><b>Envoyer sur le téléphone par câble</b><small>Branche ton téléphone en USB : le PC télécharge vite et copie les titres dans Aura du téléphone (beaucoup plus rapide que le Wi-Fi). Depuis une playlist : ⋯ → « Envoyer sur le téléphone ».</small></div><button class="btn" id="set-usb">${icon('phone')}Titres likés</button></div>` : ''}
-      <div class="set-row"><div class="lab"><b>Données locales</b><small>${S.liked.length} likés · ${S.playlists.length} playlists · ${Object.keys(S.downloads).length} téléchargés</small></div><button class="btn" id="export">Exporter</button><button class="btn" id="import">Importer</button></div>
+      <div class="set-row" id="set-data-row"><div class="lab"><b>Données locales</b><small>${S.liked.length} likés · ${S.playlists.length} playlists · ${Object.keys(S.downloads).length} téléchargés</small></div><button class="btn" id="export">Exporter</button><button class="btn" id="import">Importer</button></div>
     </div>
     ${GUEST ? '' : `<div class="set-group"><h2>Mises à jour</h2>
       <div class="set-row"><div class="lab"><b>Nouveautés d'Aura</b><small>Ce qui a changé dans les dernières versions.</small></div><button class="btn" id="set-news">${icon('sparkle')}Voir</button></div>
+      ${IS_LAN && !STANDALONE ? '' : sw('beta', 'Versions d’essai', 'Reçois les nouvelles versions avant tout le monde, pour les tester. Elles peuvent avoir des bugs.')}
+      <div class="set-row"><div class="lab"><b>Signaler un problème</b><small>Un rapport avec les erreurs récentes et la version, à copier ou envoyer.</small></div><button class="btn" id="set-bug">Rapport</button></div>
       ${IS_LAN && !STANDALONE ? '' : `
       <div class="set-row"><div class="lab"><b>Version d'Aura</b><small>Aura vérifie tout seul sur GitHub s'il existe une version plus récente.${STANDALONE ? '' : ' Pour mettre à jour le téléphone par câble : « Installer sur Android.bat », dans le dossier Aura.'}</small></div><button class="btn" id="set-upd">${icon('download')}Vérifier</button></div>`}
     </div>`}</div>`;
   makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); return st.crossfade / 12; } });
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
   bindAlarmSettings(v); bindCustom(v);
-  $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'cb') recolor(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); });
+  $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'cb') recolor(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); if (b.dataset.sw === 'beta' && st.beta) (STANDALONE ? checkNativeUpdate : checkPcUpdate)(true); });
   $('#set-usb', v)?.addEventListener('click', () => usbSend(S.liked, 'Titres likés'));
   $$('[data-eq]', v).forEach(b => b.onclick = () => { st.eqPreset = b.dataset.eq; st.eq = [...EQ_PRESETS[b.dataset.eq]]; save('settings'); applyEq(); rerender(); });
   $$('[data-band]', v).forEach(inp => inp.oninput = () => { const i = +inp.dataset.band; st.eq[i] = +inp.value; st.eqPreset = 'custom'; $(`#eqv${i}`).textContent = `${st.eq[i] > 0 ? '+' : ''}${st.eq[i]} dB`; $$('[data-eq]', v).forEach(b => b.classList.remove('on')); save('settings'); applyEq(); });
@@ -1808,6 +1864,8 @@ function viewSettings(v) {
   $('#dev-name', v).onchange = e => { DEV.name = e.target.value.trim() || DEV.name; store.set('device', DEV); connectEvents(); toast('Nom enregistré', 'check'); };
   $('#set-devices', v).onclick = devicesModal;
   $('#set-news', v)?.addEventListener('click', () => newsOpen(34));
+  $('#set-bug', v)?.addEventListener('click', openErrReport);
+  if (!STANDALONE && !IS_LAN && !GUEST) bkRow(v);
   $('#set-upd', v)?.addEventListener('click', () => STANDALONE ? checkNativeUpdate(true) : checkPcUpdate(true));
   $('#set-prof-edit', v)?.addEventListener('click', editProfileModal);
   $('#set-prof-switch', v)?.addEventListener('click', switchProfile);
@@ -3177,7 +3235,7 @@ window.auraBack = () => {
 let updAsked = false;
 async function checkNativeUpdate(manual = false) {
   if (!STANDALONE || (updAsked && !manual)) return;
-  const u = await api('/api/native/update' + (manual ? '?force=1' : '')).catch(() => null);
+  const u = await api('/api/native/update?' + updQs(manual)).catch(() => null);
   if (!u?.available) { if (manual) updNone(u); return; }
   if (updAsked && !manual) return;
   updAsked = true;
@@ -3190,9 +3248,10 @@ async function checkNativeUpdate(manual = false) {
   });
 }
 function updNone(u) { toast(!u || u.error ? 'Impossible de vérifier les mises à jour pour le moment' : `Aura est à jour (1.${u.mine}) ✓`, !u || u.error ? 'close' : 'check'); }
+const updQs = (force = false) => (force ? 'force=1&' : '') + (S.settings.beta ? 'beta=1' : '');
 function updModal(u, how, run) {
-  modal(`<div class="upd"><div class="jam-orb">${icon('download')}</div><h2>Mise à jour disponible</h2>
-    <p style="color:var(--sub);line-height:1.6">Aura <b>${esc(u.name)}</b> est sortie${u.mine ? ` (tu as la 1.${u.mine})` : ''}.<br>${how} Ta musique et tes playlists sont conservées.</p>
+  modal(`<div class="upd"><div class="jam-orb">${icon('download')}</div><h2>${u.pre ? 'Version d’essai disponible' : 'Mise à jour disponible'}</h2>
+    <p style="color:var(--sub);line-height:1.6">Aura <b>${esc(u.name)}</b> ${u.pre ? 'est en test : elle peut encore avoir des bugs, dis-moi ce qui cloche (Réglages > Signaler un problème)' : 'est sortie'}${u.mine ? ` (tu as la 1.${u.mine})` : ''}.<br>${how} Ta musique et tes playlists sont conservées.</p>
     <div class="row"><button class="btn ghost" data-close>Plus tard</button><button class="btn solid" id="upd-go">${icon('download')}Mettre à jour</button></div></div>`, m => {
     $('#upd-go', m).onclick = () => { const b = $('#upd-go', m); b.disabled = true; b.innerHTML = '<span class="pulse-txt">Téléchargement…</span>'; run(); };
   });
@@ -3200,19 +3259,19 @@ function updModal(u, how, run) {
 /* PC : même chose, depuis GitHub. Aura remplace ses fichiers, redémarre, et la page se recharge. */
 async function checkPcUpdate(manual = false) {
   if (STANDALONE || GUEST || IS_LAN) return;
-  const u = await api('/api/update' + (manual ? '?force=1' : '')).catch(() => null);
+  const u = await api('/api/update?' + updQs(manual)).catch(() => null);
   if (!u?.available) { if (manual) updNone(u); return; }
   if (u.dev) { if (manual) toast(`Aura ${u.name} est sur GitHub : ce dossier est une copie Git, fais « git pull »`, 'download'); return; }
   while (!manual && $('#modal-root .backdrop')) await sleep(1500);
   if (!manual && store.get('updPc', 0) === u.code) return;   // proposée une seule fois par version
   store.set('updPc', u.code);
   updModal(u, 'Elle se télécharge depuis GitHub, puis Aura redémarre tout seul (la musique s\'arrête quelques secondes).', async () => {
-    const r = await fetch('/api/update/install', { method: 'POST' }).then(x => x.json()).catch(() => ({ error: 'réseau' }));
+    const r = await fetch('/api/update/install?' + updQs(), { method: 'POST' }).then(x => x.json()).catch(() => ({ error: 'réseau' }));
     if (!r.ok) { closeModal(); return toast(`Mise à jour impossible : ${r.error || 'erreur'}`, 'close'); }
     const b = $('#upd-go'); if (b) b.innerHTML = '<span class="pulse-txt">Redémarrage…</span>';
     for (let i = 0; i < 60; i++) {
       await sleep(1500);
-      const n = await fetch('/api/update', { cache: 'no-store' }).then(x => x.json()).catch(() => null);
+      const n = await fetch('/api/update?' + updQs(), { cache: 'no-store' }).then(x => x.json()).catch(() => null);
       if (n?.mine >= r.code && i > 1) return location.reload();
     }
     closeModal(); toast('Aura ne répond pas : relance-le depuis le Bureau', 'close');

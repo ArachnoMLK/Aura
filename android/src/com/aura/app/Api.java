@@ -48,6 +48,7 @@ public final class Api implements Http.Handler {
         pc.startWatch();
         pool.execute(new Runnable() { public void run() { try { Engine.init(); } catch (Exception ignored) {} } });
         Engine.cacheDir = new File(pf.cacheDir(), "sc");
+        Prefetch.init(pf.cacheDir());
         Thread usb = new Thread(new Runnable() { public void run() {
             while (true) {
                 try { importUsb(); } catch (Exception e) { pf.log("usb " + e); }
@@ -188,7 +189,9 @@ public final class Api implements Http.Handler {
             final String id = p.substring(13);
             if ("1".equals(r.param("fresh"))) Engine.forget(id);      // la lecture vient d'échouer : adresse neuve
             // déjà téléchargé dans le téléphone : rien à préparer, aucune requête Internet
-            if (VID.matcher(id).matches() && !id.startsWith("rs_") && localRef(id) == null) pool.execute(new Runnable() { public void run() { try { if (Engine.isExt(id)) Engine.extStreams(id); else Engine.streams(id); } catch (Exception ignored) {} } });
+            // son suivant (sans « light ») : on l'enregistre en entier dans le cache, pour enchaîner même en 4G faible
+            final boolean whole = !"1".equals(r.param("light"));
+            if (VID.matcher(id).matches() && !id.startsWith("rs_") && localRef(id) == null) pool.execute(new Runnable() { public void run() { try { if (Engine.isExt(id)) Engine.extStreams(id); else { Engine.streams(id); if (whole) Prefetch.fetch(id); } } catch (Exception ignored) {} } });
             w.json(J.o("ok", true));
             return;
         }
@@ -354,6 +357,8 @@ public final class Api implements Http.Handler {
         try {
             Engine.Streams s = Engine.isExt(id) ? Engine.extStreams(id) : Engine.streams(id);
             if (s.local != null) { w.json(J.o("state", "ok", "q", J.o("src", "cache", "codec", "mp3", "bytes", new File(s.local).length()))); return; }
+            File pre = Prefetch.get(id);
+            if (pre != null) { w.json(J.o("state", "ok", "q", J.o("src", "cache", "codec", s.codec == null ? "" : s.codec, "kbps", s.kbps, "bytes", pre.length()))); return; }
             if (s.audio == null) { w.json(J.o("state", online() ? "gone" : "net")); return; }
             w.json(J.o("state", "ok", "q", J.o("src", "stream", "codec", s.codec == null ? "" : s.codec, "kbps", s.kbps)));
         } catch (org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException e) {
@@ -378,6 +383,9 @@ public final class Api implements Http.Handler {
                 serveLocal(r, w, ref, pf.savedSize(ref), J.s(J.obj(store.load("downloads"), id), "mime"));
                 return;
             } catch (Exception e) { if (w.sent) return; pf.log("fichier illisible " + id + " " + e); }      // on le lit par Internet
+            File pre = Prefetch.get(id);                                                                       // préchargé pendant le son d'avant
+            if (pre != null) try { serveLocal(r, w, pre.getAbsolutePath(), pre.length(), Prefetch.mime(pre)); return; }
+            catch (Exception e) { if (w.sent) return; pre.delete(); }
         }
         if (Engine.isExt(id) && !video) {
             Engine.Streams es = Engine.extStreams(id);
@@ -784,14 +792,14 @@ public final class Api implements Http.Handler {
         if (sub.startsWith("pc/pair/")) { w.json(pc.pairPoll(sub.substring(8))); return; }
         if (sub.equals("update")) {      // une version plus récente de l'appli est-elle disponible, sur le PC ou sur GitHub ?
             int mine = pf.versionCode();
-            JsonObject l = null, g = GitHub.latest("1".equals(r.param("force")));
+            JsonObject l = null, g = GitHub.latest("1".equals(r.param("force")), "1".equals(r.param("beta")));
             if (pc.online) try { l = J.obj(J.parseAny(Net.get(pc.base() + "/api/app/latest", pc.headers(null)))); } catch (Exception e) { /* PC hors de portée */ }
             int pcCode = l == null ? 0 : (int) num(l.get("code")), ghCode = g == null ? 0 : (int) num(g.get("code"));
             boolean gh = ghCode > pcCode;      // à version égale, le PC (même Wi-Fi, plus rapide)
             updateUrl = gh ? g.getString("url") : null;
             JsonObject b = gh ? g : l;
             w.json(J.o("available", mine > 0 && Math.max(pcCode, ghCode) > mine, "mine", mine, "code", Math.max(pcCode, ghCode), "name", b == null ? null : b.get("name"),
-                    "size", b == null ? null : b.get("size"), "from", gh ? "github" : "pc", "error", b == null ? "injoignable" : null));
+                    "size", b == null ? null : b.get("size"), "from", gh ? "github" : "pc", "pre", gh && g.getBoolean("pre", false), "error", b == null ? "injoignable" : null));
             return;
         }
         if (sub.equals("update/install")) {

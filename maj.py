@@ -5,9 +5,10 @@ import io, json, os, re, shutil, subprocess, time, urllib.request, zipfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 REPO = "ArachnoMLK/Aura"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
+ALL = f"https://api.github.com/repos/{REPO}/releases?per_page=15"     # versions d'essai comprises
 ZIP = f"https://github.com/{REPO}/archive/refs/tags/{{tag}}.zip"
 KEEP = {"data", "cache", "python.txt", ".git"}          # jamais touchés par une mise à jour
-_last = {"at": 0, "tag": None}
+_last = {"at": 0, "tag": None, "beta": None, "pre": False}
 
 
 def _get(url, timeout):
@@ -24,21 +25,36 @@ def mine():
         return 0
 
 
-def check(force=False):
-    """Compare la version installée à la dernière release (réponse gardée 10 min)."""
-    if force or time.time() - _last["at"] > 600:
-        tag = json.loads(_get(API, 10)).get("tag_name") or ""
+def _newest(rels):
+    """La release la plus récente (numéro le plus haut) parmi une liste, brouillons exclus."""
+    best = None
+    for r in rels:
+        tag = r.get("tag_name") or ""
+        if r.get("draft") or not re.fullmatch(r"v1\.\d+", tag):
+            continue
+        if not best or int(tag[3:]) > int(best["tag_name"][3:]):
+            best = r
+    return best
+
+
+def check(force=False, beta=False):
+    """Compare la version installée à la dernière release (réponse gardée 10 min).
+    beta : prend aussi les versions d'essai (« pre-release » sur GitHub), pour les tester avant tout le monde."""
+    if force or time.time() - _last["at"] > 600 or _last["beta"] != beta:
+        rel = _newest(json.loads(_get(ALL, 10))) if beta else json.loads(_get(API, 10))
+        tag = (rel or {}).get("tag_name") or ""
         if not re.fullmatch(r"v1\.\d+", tag):
             raise ValueError("version GitHub illisible")
-        _last.update(at=time.time(), tag=tag)
+        _last.update(at=time.time(), tag=tag, beta=beta, pre=bool(rel.get("prerelease")))
     code = int(_last["tag"][3:])
     # un dossier Git est une copie de travail : on ne l'écrase jamais
-    return {"mine": mine(), "code": code, "name": f"1.{code}", "available": code > mine(), "dev": os.path.exists(os.path.join(ROOT, ".git"))}
+    return {"mine": mine(), "code": code, "name": f"1.{code}", "available": code > mine(), "pre": _last["pre"],
+            "dev": os.path.exists(os.path.join(ROOT, ".git"))}
 
 
-def install():
+def install(beta=False):
     """Télécharge la dernière version et remplace les fichiers ; l'ancienne est gardée dans data/version-precedente."""
-    st = check(force=True)
+    st = check(force=True, beta=beta)
     if st["dev"]:
         raise RuntimeError("ce dossier est une copie Git, mets-le à jour avec « git pull »")
     if not st["available"]:

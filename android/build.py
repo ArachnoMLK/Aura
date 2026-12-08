@@ -39,6 +39,11 @@ code = int(open(vf).read().strip()) + 1 if os.path.exists(vf) else 1
 news = re.search(r"\{ v: (\d+)", open(os.path.join(HERE, "..", "static", "news.js"), encoding="utf-8").read())
 if not news or int(news.group(1)) != code:
     sys.exit(f"Ajoute d'abord les nouveautés de la version 1.{code} en haut de static/news.js (elles s'affichent à l'ouverture).")
+# tests PC obligatoires (sur une copie neuve d'Aura) ; AURA_SANS_TESTS=1 seulement pour un essai local jamais publié
+if os.environ.get("AURA_SANS_TESTS") != "1":
+    print("Tests PC (obligatoires avant publication)…")
+    if subprocess.run([sys.executable, os.path.join(HERE, "..", "tests", "pc.py")]).returncode != 0:
+        sys.exit("Tests PC échoués : construction bloquée. Corrige puis relance.")
 open(vf, "w").write(str(code))
 name = f"1.{code}"
 

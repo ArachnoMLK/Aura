@@ -11,6 +11,8 @@ import maj                # mises à jour depuis GitHub
 import tv                 # télés et enceintes du réseau (DLNA)
 import taste
 import jamplus            # Jam : votes, sondages, jeux, récap
+import ytup               # yt-dlp mis à jour tout seul
+import backup             # sauvegarde quotidienne de la bibliothèque
 try:
     import music          # catalogue YouTube Music (artistes, albums…)
 except Exception as _ex:
@@ -27,7 +29,7 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "static")
 CACHE = os.path.join(ROOT, "cache")                     # audio pré-chargé (lecture instantanée)
-DL_DIR = os.path.join(os.path.expanduser("~"), "Music", "Aura")  # téléchargements MP3
+DL_DIR = os.environ.get("AURA_DL_DIR") or os.path.join(os.path.expanduser("~"), "Music", "Aura")  # téléchargements MP3 (ailleurs pendant les tests)
 os.makedirs(CACHE, exist_ok=True)
 os.makedirs(DL_DIR, exist_ok=True)
 
@@ -544,6 +546,27 @@ def app_latest():
     return {"code": code, "name": f"1.{code}", "size": os.path.getsize(apk)}
 
 
+@app.route("/api/errlog")
+def api_errlog():
+    """Fin du journal du serveur pour le rapport « Signaler un problème » (chemins perso et jetons masqués)."""
+    if not is_local():
+        return jsonify({}), 403
+    try:
+        v = int(open(os.path.join(APK_DIR, "version.txt")).read().strip())
+    except Exception:
+        v = None
+    log = ""
+    try:
+        with open(os.path.join(DATA, "server.log"), encoding="utf-8", errors="replace") as fh:
+            lines = fh.read()[-60000:].splitlines()
+        keep = [l for l in lines if not re.search(r'" (200|204|206|304) ', l)][-80:]       # on garde surtout les erreurs
+        log = "\n".join(keep).replace(os.path.expanduser("~"), "~")
+        log = re.sub(r"(token|pin|key)=[^&\s\"]+", r"\1=…", log, flags=re.I)
+    except Exception:
+        pass
+    return jsonify({"v": v, "log": log})
+
+
 @app.route("/api/app/latest")
 def api_app_latest():
     return jsonify(app_latest())
@@ -563,7 +586,7 @@ def api_update():
     if not is_local():
         abort(403)
     try:
-        return jsonify(maj.check(force=request.args.get("force") == "1"))
+        return jsonify(maj.check(force=request.args.get("force") == "1", beta=request.args.get("beta") == "1"))
     except Exception as ex:
         return jsonify(available=False, mine=maj.mine(), error=str(ex))
 
@@ -576,13 +599,65 @@ def api_update_install():
     if not _maj_lock.acquire(blocking=False):
         return jsonify(error="mise à jour déjà en cours"), 409
     try:
-        st = maj.install()
+        st = maj.install(beta=request.args.get("beta") == "1")
         maj.restart()
     except Exception as ex:
         _maj_lock.release()
         return jsonify(error=str(ex)), 502
     threading.Timer(1, lambda: os._exit(0)).start()
     return jsonify(ok=True, code=st["code"])
+
+
+@app.route("/api/ytdlp")
+def api_ytdlp():
+    """État du lecteur YouTube : version utilisée, version installée (après une mise à jour), échecs récents."""
+    return jsonify(ytup.status())
+
+
+@app.route("/api/ytdlp/restart", methods=["POST"])
+def api_ytdlp_restart():
+    """Redémarre Aura pour utiliser le yt-dlp tout juste mis à jour (seulement depuis la fenêtre d'Aura sur ce PC)."""
+    if not is_local() or request.headers.get("Origin") not in (None, request.host_url.rstrip("/")):
+        abort(403)
+    maj.restart()
+    threading.Timer(1, lambda: os._exit(0)).start()
+    return jsonify(ok=True)
+
+
+def _local_post():
+    return is_local() and request.headers.get("Origin") in (None, request.host_url.rstrip("/"))
+
+
+@app.route("/api/backups")
+def api_backups():
+    if not is_local():
+        abort(403)
+    return jsonify(backup.listing())
+
+
+@app.route("/api/backups/now", methods=["POST"])
+def api_backups_now():
+    if not _local_post():
+        abort(403)
+    try:
+        return jsonify(ok=True, name=backup.make(time.strftime("-%H%M%S")))
+    except Exception as ex:
+        return jsonify(error=str(ex)), 500
+
+
+@app.route("/api/backups/restore", methods=["POST"])
+def api_backups_restore():
+    """Remet une sauvegarde puis redémarre Aura (la mémoire du serveur repart des fichiers restaurés)."""
+    if not _local_post():
+        abort(403)
+    try:
+        n = backup.restore((request.get_json(silent=True) or {}).get("name"))
+    except Exception as ex:
+        return jsonify(error=str(ex)), 400
+    if os.environ.get("AURA_NO_RESTART") != "1":
+        maj.restart()
+        threading.Timer(.3, lambda: os._exit(0)).start()
+    return jsonify(ok=True, files=n)
 
 
 @app.route("/api/app/status")
@@ -836,8 +911,13 @@ def get_info(vid):
             _info_cache[vid] = (now + 24 * 3600, data)
         return data
     fmt = "bestaudio[ext=m4a]/bestaudio" if not vid.startswith(("sc_", "sp_")) else "bestaudio[protocol=https][ext=mp3]/bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio"
-    with yt_dlp.YoutubeDL({**YDL_BASE, "format": fmt}) as y:
-        i = y.extract_info(sources.page_url(vid), download=False)
+    try:
+        with yt_dlp.YoutubeDL({**YDL_BASE, "format": fmt}) as y:
+            i = y.extract_info(sources.page_url(vid), download=False)
+    except Exception as ex:
+        if not vid.startswith(("sc_", "sp_")) and not GONE.search(str(ex)) and online(3):
+            ytup.fail()                                   # YouTube a peut-être changé : yt-dlp se met à jour
+        raise
     fmts = i.get("formats") or []
     vids = [f for f in fmts if f.get("vcodec") not in (None, "none") and f.get("acodec") in (None, "none")
             and f.get("ext") == "mp4" and f.get("protocol") in ("https", "http") and (f.get("height") or 0) <= 1080 and str(f.get("vcodec", "")).startswith("avc1")]
@@ -1747,6 +1827,8 @@ if __name__ == "__main__":
         register_links()
         threading.Thread(target=discovery_responder, daemon=True).start()
         threading.Thread(target=tv.watch, daemon=True).start()
+        ytup.start()
+        backup.start()
     port = PORT
     print(f"\n  ♪  Aura tourne sur http://127.0.0.1:{port}")
     print(f"     Téléphone (même Wi-Fi) : appairage par QR code depuis Aura sur le PC")

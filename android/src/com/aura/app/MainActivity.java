@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        CrashLog.install(getApplicationContext());
         Window win = getWindow();
         win.setStatusBarColor(Color.rgb(6, 6, 8));
         win.setNavigationBarColor(Color.rgb(6, 6, 8));
@@ -210,6 +211,10 @@ public class MainActivity extends Activity {
     /** Pont JavaScript -> Android (window.AuraNative). */
     final class Bridge {
         @JavascriptInterface public void media(String json) { MediaService.update(getApplicationContext(), json); }
+
+        @JavascriptInterface public String crashLog() { return CrashLog.read(getApplicationContext()); }
+
+        @JavascriptInterface public void crashClear() { CrashLog.clear(getApplicationContext()); }
 
         @JavascriptInterface public String deviceName() { return api != null ? new AndroidPlatform(MainActivity.this).deviceName() : "Téléphone"; }
 

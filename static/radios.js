@@ -77,8 +77,10 @@ async function rdPlay(id) {
   const r = rdList().find(x => x.id === id); if (!r || rdBusy === id) return;
   rdBusy = id; const card = $(`[data-radio="${CSS.escape(id)}"]`); card?.classList.add('rd-load');
   const stop = toast(`${r.name} se prépare…`, 'radio', null, null, 0);
+  const was = P.list;                                             // si tu lances autre chose pendant la préparation, la radio s'efface
   try {
     const l = await rdBuild(id);
+    if (P.list !== was) return;
     if (!l.length) return toast('Cette radio n\'a rien trouvé pour l\'instant', 'close');
     playList(l, 0, 'Radio · ' + r.name.replace(/^Radio /, ''));
     P.radioFrom = 0;                                              // le moteur retrie la suite selon ce que tu gardes ou passes
