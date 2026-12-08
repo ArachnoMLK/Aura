@@ -42,4 +42,7 @@ public interface Platform {
     boolean unmetered();
 
     void log(String msg);
+
+    /** Autorise (ou non) la réception mDNS du Wi-Fi, pour trouver les Chromecast. */
+    void multicast(boolean on);
 }

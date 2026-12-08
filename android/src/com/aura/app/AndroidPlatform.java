@@ -26,6 +26,19 @@ final class AndroidPlatform implements Platform {
 
     AndroidPlatform(Context ctx) { this.ctx = ctx.getApplicationContext(); }
 
+    private android.net.wifi.WifiManager.MulticastLock mlock;
+    @Override public synchronized void multicast(boolean on) {
+        try {
+            if (mlock == null) {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) ctx.getSystemService(Context.WIFI_SERVICE);
+                if (wm == null) return;
+                mlock = wm.createMulticastLock("aura:cast");
+                mlock.setReferenceCounted(false);
+            }
+            if (on) mlock.acquire(); else mlock.release();
+        } catch (Exception e) { log("multicast " + e); }
+    }
+
     @Override public File dataDir() { return new File(ctx.getFilesDir(), "aura"); }
 
     @Override public InputStream openAsset(String path) throws IOException { return ctx.getAssets().open("www/" + path); }

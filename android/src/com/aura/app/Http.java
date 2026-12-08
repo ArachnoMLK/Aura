@@ -113,8 +113,11 @@ public final class Http {
     public Http(Handler handler) { this.handler = handler; }
 
     /** Démarre le serveur ; port 0 = port libre choisi par le système. */
-    public int start(int port) throws IOException {
-        ss = new ServerSocket(port, 50, InetAddress.getByName("127.0.0.1"));
+    public int start(int port) throws IOException { return start(port, "127.0.0.1"); }
+
+    /** bind = "0.0.0.0" : joignable depuis le Wi-Fi (seulement pour le son envoyé aux Chromecast). */
+    public int start(int port, String bind) throws IOException {
+        ss = new ServerSocket(port, 50, InetAddress.getByName(bind));
         Thread t = new Thread(new Runnable() {
             public void run() {
                 while (!ss.isClosed()) {

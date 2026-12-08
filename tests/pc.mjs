@@ -417,6 +417,21 @@ if (!only || only.includes('x')) {
   await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1`); await sleep(600);
   await js(`S.hist = window.__h; document.body.classList.toggle('calm', !!S.settings.calm); setPaused(true); E.pause(); 1`);
 }
+if (!only || only.includes('o')) {
+  console.log('\n— Mode hors ligne choisi dans les Réglages');
+  await js(`go({ v: 'settings' }); 1`); await until(`!!document.querySelector('#off-sw')`, 5000);
+  await js(`document.querySelector('#off-sw').click(); 1`); await sleep(400);
+  check('le réglage « Mode hors ligne » met Aura hors ligne', await js(`OFFLINE && S.settings.offline && document.body.classList.contains('offline') && !!document.querySelector('#offline-pill')`));
+  await js(`netCheck(); 1`); await sleep(1500);
+  check('il reste hors ligne même avec du réseau', await js(`OFFLINE`));
+  await js(`window.__dl = S.downloads; S.downloads = {}; document.querySelectorAll('#toasts .toast').forEach(t => t.remove()); playList(TT.slice(0, 3), 0, 'Essai'); 1`); await sleep(1500);
+  check('un son pas téléchargé n’est pas lu', await js(`E.a.paused && P.paused && [...document.querySelectorAll('#toasts .toast')].some(x => /Hors ligne/.test(x.textContent))`), await js(`E.a.paused + ' ' + P.paused + ' — ' + [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent).join(' | ')`));
+  await js(`S.downloads = window.__dl; L.id = null; loadLyrics(TT[1]); 1`); await sleep(300);
+  check('pas de recherche de paroles sur Internet', await js(`L.state === 'none'`));
+  await js(`document.querySelector('#off-sw').click(); 1`);
+  check('le désactiver : Aura revient en ligne', await until(`!OFFLINE && !S.settings.offline && !document.body.classList.contains('offline')`, 10000));
+  await js(`setPaused(true); E.pause(); 1`);
+}
 if (!only || only.includes('c')) {
   console.log('\n— Fondu enchaîné');
   await js(`S.settings.crossfade = 6; S.settings.autoplay = false; save('settings'); playList(TT.slice(0, 3), 0, 'Essai'); 1`);

@@ -545,7 +545,7 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   persistSession();
   reportState();
   // pré-charge le suivant pour une transition instantanée
-  const n = peekNext(); if (n) fetch(`/api/prepare/${n.id}`).catch(() => { });
+  const n = peekNext(); if (n && (!OFFLINE || S.downloads?.[n.id])) fetch(`/api/prepare/${n.id}`).catch(() => { });
   if (!n && (S.settings.autoplay || isRadioCtx())) extendWithRadio();
   else if (isRadioCtx() && P.order.length - P.pos < 4) extendWithRadio();
   loadLyrics(t);
@@ -1094,6 +1094,7 @@ function cleanForLyrics(t) {
 async function loadLyrics(t) {
   if (L.id === t.id) return;
   Object.assign(L, { id: t.id, lines: null, plain: null, state: 'loading', idx: -1, tr: null, trBusy: false });
+  if (OFFLINE) { L.state = 'none'; return renderLyrics(); }
   renderLyrics();
   try {
     const q = cleanForLyrics(t);
@@ -1831,7 +1832,9 @@ function viewSettings(v) {
     </div>`}
     ${GUEST ? '' : `<div class="set-group"><h2>Recommandations</h2><div class="set-row"><div class="lab"><b>Mes goûts</b><small>Ce qu'Aura a compris, ce qu'elle utilise, et tout effacer.</small></div><button class="btn" data-go='{"v":"taste"}'>${icon('sparkle')}Voir</button></div></div>`}
     ${STANDALONE ? alarmSettingsHTML() : ''}
-    ${STANDALONE ? '<div class="set-group"><h2>Hors ligne</h2>' + sw('autoTop', 'Mes 200 titres préférés hors ligne', 'Les titres que tu écoutes le plus se téléchargent tout seuls en Wi-Fi, même s\'ils ne sont dans aucune playlist.') + '</div>' : ''}
+    <div class="set-group"><h2>Hors ligne</h2>
+      <div class="set-row"><div class="lab"><b>Mode hors ligne</b><small>Aura n’utilise plus Internet : seuls tes ${Object.keys(S.downloads || {}).length} sons téléchargés sont lus. Pratique pour économiser tes données ou en avion.</small></div><button class="switch ${st.offline ? 'on' : ''}" id="off-sw"></button></div>
+      ${STANDALONE ? sw('autoTop', 'Mes 200 titres préférés hors ligne', 'Les titres que tu écoutes le plus se téléchargent tout seuls en Wi-Fi, même s\'ils ne sont dans aucune playlist.') : ''}</div>
     <div class="set-group"><h2>Égaliseur</h2>
       ${sw('eqByOut', 'Un réglage par casque / enceinte', `Chaque sortie garde son égaliseur et le reprend toute seule.${OUT.name ? ` Réglé en ce moment pour : <b>${esc(OUT.name)}</b>.` : ''}`)}
       <div class="set-row"><div class="lab"><b>Préréglage</b><small>Ajuste le son à ton goût.</small></div><div class="seg" id="eq-seg">${[['flat', 'Neutre'], ['bass', 'Basses+'], ['vocal', 'Voix'], ['electro', 'Électro'], ['acoustic', 'Acoustique'], ['night', 'Nuit']].map(([k, l]) => `<button data-eq="${k}" class="${st.eqPreset === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
@@ -1875,6 +1878,7 @@ function viewSettings(v) {
   makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); return st.crossfade / 12; } });
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
   bindAlarmSettings(v); bindCustom(v);
+  $('#off-sw', v).onclick = e => { e.currentTarget.classList.toggle('on'); setManualOffline(!st.offline); };
   $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'cb') recolor(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); if (b.dataset.sw === 'beta' && st.beta) (STANDALONE ? checkNativeUpdate : checkPcUpdate)(true); if (b.dataset.sw === 'dj') { if (!st.dj) djStop(); rerender(); } });
   $('#set-usb', v)?.addEventListener('click', () => usbSend(S.liked, 'Titres likés'));
   $$('[data-eq]', v).forEach(b => b.onclick = () => { st.eqPreset = b.dataset.eq; st.eq = [...EQ_PRESETS[b.dataset.eq]]; save('settings'); applyEq(); rerender(); });
@@ -3550,7 +3554,7 @@ function topListened(n) {
   return [...sc.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([id]) => pool.get(id));
 }
 async function syncOffline(force = false) {
-  if (!STANDALONE || offBusy) return;
+  if (!STANDALONE || offBusy || S.settings.offline) return;
   const want = [...S.playlists.filter(p => p.offline).flatMap(p => p.tracks), ...(S.settings.autoTop !== false ? topListened(200) : [])]
     .filter((t, i, a) => t.id && !S.downloads[t.id] && !t.ep && !/^rs_/.test(t.id) && a.findIndex(x => x.id === t.id) === i);
   if (!want.length) return;
@@ -3982,28 +3986,42 @@ window.auraVoice = async q => {
 /* ============================ MODE HORS LIGNE ============================ */
 const needsNet = r => ['artist', 'album', 'ytpl', 'podcast', 'podcasts'].includes(r?.v) || (r?.v === 'collection' && ['mix', 'daily'].includes(r.kind));
 function offlineToast(what = 'Cette fonction') { toast(`${what} : indisponible hors ligne`, 'download'); }
-function setOffline(off) {
+/** Mode hors ligne choisi dans les Réglages : Aura n'utilise plus Internet, même s'il y a du réseau. */
+let offBack = false;
+async function setManualOffline(on) {
+  S.settings.offline = !!on; save('settings');
+  if (on) return setOffline(true, { manual: true });
+  offBack = true; OFFLINE = true;              // on revérifie le réseau avant de repasser en ligne
+  await netCheck();
+  if (OFFLINE) toast('Pas de connexion pour l’instant : Aura repassera en ligne dès qu’elle revient', 'wifi');
+  offBack = false;
+}
+function setOffline(off, { manual = false } = {}) {
+  if (!off && S.settings.offline) off = true;  // hors ligne choisi par l'utilisateur : il le reste
   if (off === OFFLINE) return;
   OFFLINE = off;
   document.body.classList.toggle('offline', off);
   let pill = $('#offline-pill');
   if (!pill) {
     pill = document.createElement('button'); pill.id = 'offline-pill'; pill.innerHTML = `${icon('download')}<span>Hors ligne</span>`;
-    pill.onclick = () => toast(`Mode hors ligne : tes ${Object.keys(S.downloads || {}).length} sons téléchargés restent disponibles`, 'download');
+    pill.onclick = () => S.settings.offline
+      ? toast(`Mode hors ligne choisi : tes ${Object.keys(S.downloads || {}).length} sons téléchargés restent disponibles`, 'download', null, { label: 'Repasser en ligne', fn: () => { setManualOffline(false); if (route.v === 'settings') rerender(); } })
+      : toast(`Mode hors ligne : tes ${Object.keys(S.downloads || {}).length} sons téléchargés restent disponibles`, 'download');
     $('#topbar')?.appendChild(pill);
   }
   if (off) {
-    toast('Pas de connexion : mode hors ligne activé', 'download');
+    toast(manual ? 'Mode hors ligne activé : seuls tes sons téléchargés sont lus' : 'Pas de connexion : mode hors ligne activé', 'download');
     if (needsNet(route)) go({ v: 'library' }, { replace: true });
     else if (route.v === 'search' && route.q) render();
   } else {
-    toast('Connexion retrouvée ✓', 'check');
+    toast(offBack ? 'Mode hors ligne désactivé ✓' : 'Connexion retrouvée ✓', 'check');
     memo.clear();
     if (['search', 'home'].includes(route.v)) render();
   }
 }
 let netBusy = false;
 async function netCheck() {
+  if (S.settings?.offline) return setOffline(true, { manual: true });
   if (netBusy) return; netBusy = true;
   let ok = navigator.onLine;
   if (ok) {
@@ -4018,4 +4036,4 @@ async function netCheck() {
 addEventListener('online', netCheck);
 addEventListener('offline', () => setOffline(true));
 setInterval(() => { if (document.visibilityState === 'visible' || OFFLINE) netCheck(); }, 30000);
-setTimeout(netCheck, 1500);
+setTimeout(netCheck, S.settings?.offline ? 0 : 1500);

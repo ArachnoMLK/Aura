@@ -77,6 +77,13 @@ def main():
             if code:                              # en cas d'échec : les erreurs des télés / Chromecast du journal
                 print(chr(10).join(l for l in open(os.path.join(tmp, "serveur.log"), encoding="utf-8", errors="replace").read().splitlines() if l.startswith(("tv ", "cast ")))[-1500:])
             time.sleep(1.5)                       # Chrome lâche ses fichiers avant le nettoyage du dossier temporaire
+    only = " ".join(sys.argv[1:])
+    if not only or "g" in only:                   # Chromecast de l'appli Android (téléphone seul), testé ici avec le JDK
+        print("\n— Chromecast depuis le téléphone seul (code Android)", flush=True)
+        sys.path.insert(0, HERE)
+        import castjava
+        if not castjava.run():
+            code = code or 1
     print("\nTESTS PC :", "tout est bon" if code == 0 else "ÉCHEC", flush=True)
     return code
 

@@ -39,11 +39,40 @@ public final class Api implements Http.Handler {
         protected boolean removeEldestEntry(Map.Entry<String, byte[]> e) { return size() > 250; }
     });
     private final Map<String, JsonObject> dl = new ConcurrentHashMap<>();
+    /** Chromecast et Google Home pilotés par le téléphone seul (sans PC). */
+    private final CastHub casts;
 
     public Api(Platform pf) {
         this.pf = pf;
         this.store = new Store(pf.dataDir());
         this.pc = new PcLink(store, pf);
+        this.casts = new CastHub(new CastHub.Env() {
+            public String mime(String id) {
+                try {
+                    if (localRef(id) != null) { String m = J.s(J.obj(store.load("downloads"), id), "mime"); return m == null ? "audio/mpeg" : m; }
+                    File pre = Prefetch.get(id);
+                    if (pre != null) return Prefetch.mime(pre);
+                    Engine.Streams s = Engine.isExt(id) ? Engine.extStreams(id) : Engine.streams(id);
+                    if (s.audioType != null) return s.audioType;
+                } catch (Exception e) { pf.log("cast type " + e); }
+                return "audio/mp4";
+            }
+            public java.util.List<JsonObject> radio(String id) {
+                java.util.List<JsonObject> out = new java.util.ArrayList<>();
+                try {
+                    JsonArray a = YtMusic.radio(id);
+                    if (a.isEmpty()) a = Engine.mix(id);
+                    for (Object o : a) if (o instanceof JsonObject) out.add((JsonObject) o);
+                } catch (Exception e) { pf.log("cast radio " + e); }
+                return out;
+            }
+            public void prefetch(final String id) {
+                if (!VID.matcher(id).matches() || id.startsWith("rs_") || localRef(id) != null) return;
+                pool.execute(new Runnable() { public void run() { try { if (Engine.isExt(id)) Engine.extStreams(id); else { Engine.streams(id); Prefetch.fetch(id); } } catch (Exception ignored) {} } });
+            }
+            public void multicast(boolean on) { pf.multicast(on); }
+            public void log(String m) { pf.log(m); }
+        });
         pc.setOnOnline(new Runnable() { public void run() { pool.execute(new Runnable() { public void run() { pushDirty(null); } }); } });
         pc.startWatch();
         pool.execute(new Runnable() { public void run() { try { Engine.init(); } catch (Exception ignored) {} } });
@@ -256,6 +285,19 @@ public final class Api implements Http.Handler {
             return;
         }
         if (p.equals("/api/events")) { localEvents(w); return; }
+        if (p.equals("/api/tv/scan")) { castScan(); w.json(J.o("ok", true)); return; }
+        if (p.equals("/api/cmd") && "POST".equals(r.method)) {        // commande pour un Chromecast piloté par le téléphone
+            JsonObject b = J.parse(r.bodyText());
+            if (b != null) casts.cmd(b.getString("to"), b.getString("cmd"), b.getObject("data"));
+            w.json(J.o("ok", true));
+            return;
+        }
+        if (p.equals("/api/state") && "POST".equals(r.method)) {
+            JsonObject b = J.parse(r.bodyText());
+            if (b != null) casts.phoneState(b.getString("device"), b.getObject("state"));
+            w.json(J.o("ok", true));
+            return;
+        }
         if (p.equals("/api/state") || p.equals("/api/cmd")) { w.json(J.o("ok", true)); return; }
         if (p.equals("/api/jam")) { w.json(null); return; }
         if (p.equals("/api/profiles/devices")) { w.json(new JsonArray()); return; }
@@ -268,12 +310,33 @@ public final class Api implements Http.Handler {
         h.put("Content-Type", "text/event-stream");
         w.head(200, h);
         w.raw().write("retry: 3000\n\n".getBytes(StandardCharsets.UTF_8));
+        if (casts.devs.isEmpty()) castScan();                       // Chromecast du Wi-Fi
+        w.raw().write(("data: " + J.str(casts.devicesMsg()) + "\n\n").getBytes(StandardCharsets.UTF_8));
         w.raw().flush();
-        for (int i = 0; i < 5 && !pc.online; i++) {
-            try { Thread.sleep(5000); } catch (InterruptedException e) { return; }
-            w.raw().write(": ping\n\n".getBytes(StandardCharsets.UTF_8));
-            w.raw().flush();
-        }
+        java.util.concurrent.BlockingQueue<String> q = casts.listen();
+        try {
+            long end = System.currentTimeMillis() + 25000;
+            while (System.currentTimeMillis() < end && !pc.online) {
+                String m;
+                try { m = q.poll(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { return; }
+                w.raw().write((m == null ? ": ping\n\n" : "data: " + m + "\n\n").getBytes(StandardCharsets.UTF_8));
+                w.raw().flush();
+            }
+        } finally { casts.unlisten(q); }
+    }
+
+    private long lastCastScan;
+    /** Cherche les Chromecast du Wi-Fi (au plus toutes les 10 s) ; le son leur est servi par un petit serveur à adresse secrète. */
+    private void castScan() {
+        if (System.currentTimeMillis() - lastCastScan < 10000) return;
+        lastCastScan = System.currentTimeMillis();
+        try {
+            casts.serve(new Http.Handler() { public void handle(Http.Req r, Http.Resp w) throws Exception {
+                if (!r.path.startsWith("/api/stream/")) { w.error(404); return; }
+                stream(r, w, r.path.substring(12), false);
+            } });
+        } catch (Exception e) { pf.log("cast serveur " + e); return; }
+        casts.scanAsync();
     }
 
     // ------------------------------------------------------------------ bibliothèque
