@@ -1810,6 +1810,7 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Lecture aléatoire</b><small>Le bouton aléatoire passe aussi d'un mode à l'autre. L'aléatoire intelligent glisse entre tes titres des sons qui vont avec, marqués ${icon('sparkle')}.</small></div><div class="seg" id="shuf-seg">${[['off', 'Désactivée'], ['on', 'Aléatoire'], ['smart', 'Intelligent']].map(([k, l]) => `<button data-shuf="${k}" class="${(st.shuffle ? st.smart ? 'smart' : 'on' : 'off') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${st.shuffle && st.smart ? `<div class="set-row"><div class="lab"><b>Suggestions</b><small>À quelle fréquence l'aléatoire intelligent ajoute un son.</small></div><div class="seg" id="smart-seg">${[[2, '1 son sur 3'], [3, '1 sur 4'], [5, '1 sur 6']].map(([k, l]) => `<button data-every="${k}" class="${(st.smartEvery || 3) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       ${sw('autoplay', 'Radio automatique', 'Quand la file est finie, Aura enchaîne sur des titres similaires.')}
+      ${!IS_LAN && !STANDALONE ? `<div class="set-row"><div class="lab"><b>Raccourcis globaux</b><small>Partout dans Windows, même fenêtre cachée : Ctrl+Alt+P (ou Espace) lecture/pause, Ctrl+Alt+→ / ← son suivant/précédent, Ctrl+Alt+↑ / ↓ volume, Ctrl+Alt+L j’aime.</small></div><button class="switch ${st.hotkeys !== false ? 'on' : ''}" id="hk-sw"></button></div>` : ''}
       <div class="set-row"><div class="lab"><b>Ton DJ</b><small>De temps en temps, une voix présente le son qui commence : découvertes, classiques, vieux sons qui reviennent… La musique baisse pendant qu’elle parle.</small></div><button class="btn small" id="dj-demo">Écouter</button><button class="switch ${st.dj ? 'on' : ''}" data-sw="dj"></button></div>
       ${st.dj ? `<div class="set-row"><div class="lab"><b>Le DJ parle</b><small>À quelle fréquence il présente un son.</small></div><div class="seg" id="dj-seg">${[['often', 'Souvent'], ['some', 'Parfois'], ['rare', 'Rarement']].map(([k, l]) => `<button data-djevery="${k}" class="${(st.djEvery || 'some') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       ${sw('norm', 'Volume égalisé', 'Tous les titres au même niveau sonore : plus besoin de toucher au volume entre deux sons.')}
@@ -1871,6 +1872,7 @@ function viewSettings(v) {
   $$('[data-shuf]', v).forEach(b => b.onclick = () => { setShuffleMode(b.dataset.shuf); rerender(); });
   $$('[data-every]', v).forEach(b => b.onclick = () => { st.smartEvery = +b.dataset.every; save('settings'); rerender(); });
   $$('[data-djevery]', v).forEach(b => b.onclick = () => { st.djEvery = b.dataset.djevery; save('settings'); rerender(); });
+  $('#hk-sw', v)?.addEventListener('click', e => { st.hotkeys = st.hotkeys === false; e.currentTarget.classList.toggle('on', st.hotkeys); save('settings'); hotkeysSync(true); });
   $('#dj-demo', v)?.addEventListener('click', () => { E.ensure(); djDemo(); });
   $$('[data-sleep]', v).forEach(b => b.onclick = () => { setSleep(b.dataset.sleep); rerender(); });
   $('#dev-name', v).onchange = e => { DEV.name = e.target.value.trim() || DEV.name; store.set('device', DEV); connectEvents(); toast('Nom enregistré', 'check'); };
@@ -2499,6 +2501,9 @@ function bind() {
     ms.setActionHandler('play', togglePlay); ms.setActionHandler('pause', togglePlay);
     ms.setActionHandler('nexttrack', () => next()); ms.setActionHandler('previoustrack', prev);
     try { ms.setActionHandler('seekto', d => { E.a.currentTime = d.seekTime; }); } catch { }
+    try { ms.setActionHandler('stop', () => !P.paused && togglePlay()); } catch { }
+    try { ms.setActionHandler('seekbackward', d => seekAbs(Math.max(0, E.a.currentTime - (d.seekOffset || 10)))); } catch { }
+    try { ms.setActionHandler('seekforward', d => seekAbs(E.a.currentTime + (d.seekOffset || 10))); } catch { }
   }
   window.addEventListener('resize', debounce(() => { setRPTab(rpTab); setNPMode(npMode); setMarquee($('#pl-title')); }, 150));
   window.addEventListener('beforeunload', persistSession);
@@ -2779,6 +2784,7 @@ function onEvent(m) {
   if (m.type === 'profile') { if (ME) { ME.profile = m.profile; applyProfileUI(); } return; }
   if (m.type === 'shared') return toast(`${m.emoji || ''} ${m.from} t'a envoyé ${m.kind === 'podcast' ? `le podcast « ${m.item?.title} »` : m.kind === 'track' ? `« ${m.item?.title} »` : m.kind === 'playlist' ? `la playlist « ${m.item?.name} »` : m.kind === 'album' ? `l'album « ${m.item?.title} »` : m.item?.name}`, 'sparkle', m.kind === 'track' ? m.item : null, { label: 'Voir', fn: () => go({ v: 'library' }) });
   if (m.type === 'cmd') return handleCmd(m);
+  if (m.type === 'hotkey') return onHotkey(m.k);
   if (m.type === 'jam') return onJam(m.jam);
   if (m.type === 'jam-chat') return onJamChat(m.msg);
   if (m.type === 'react') return floatEmoji(m.emoji, m.by);
@@ -3234,6 +3240,22 @@ function nativeMedia() {
   } catch { }
 }
 setInterval(() => { if (P.track && !P.paused) nativeMedia(); }, 5000);
+/* Raccourcis clavier globaux (PC) : le serveur capte Ctrl+Alt+… dans tout Windows et les envoie ici. */
+async function hotkeysSync(tell = false) {
+  if (IS_LAN || STANDALONE || GUEST) return;
+  try {
+    const r = await fetch('/api/hotkeys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: S.settings.hotkeys !== false }) }).then(x => x.json());
+    if (tell && S.settings.hotkeys !== false) toast(r.failed?.length ? `Raccourcis activés, sauf ${r.failed.length} déjà pris par une autre appli` : 'Raccourcis globaux activés', 'check');
+  } catch { }
+}
+function onHotkey(k) {
+  if (k === 'toggle') return togglePlay();
+  if (k === 'next') return next();
+  if (k === 'prev') return prev();
+  if (k === 'vol-up' || k === 'vol-down') { const v = clamp(volNow() + (k === 'vol-up' ? .05 : -.05), 0, 1); setVolume(v); return toast(`Volume ${Math.round(v * 100)} %`, 'vol'); }
+  if (k === 'like' && P.track) { toggleLike(P.track, $('#np.open') ? $('#np-like') : $('#pl-like')); }
+}
+
 window.auraNative = (cmd, arg) => ({ toggle: togglePlay, play: () => P.paused && togglePlay(), pause: () => !P.paused && togglePlay(), next: () => next(), prev: () => prev(), seek: () => seekAbs(+arg) })[cmd]?.();
 window.auraBack = () => {
   if (document.body.classList.contains('lyr-pick')) { lyricsPick(false); return true; }
@@ -3614,6 +3636,7 @@ async function boot() {
   document.body.classList.toggle('standalone', STANDALONE);
   if (STANDALONE) S.downloads = store.get('phoneDl', {});
   document.body.classList.toggle('guest', GUEST);
+  setTimeout(hotkeysSync, 1500);
   if (!GUEST) {
     try { await loadMe(); if (!ME.profile) { $('#splash').classList.add('gone'); await whoListens(); } } catch { }
     await syncInit();

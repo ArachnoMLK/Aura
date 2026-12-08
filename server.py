@@ -9,6 +9,7 @@ from flask import Flask, request, jsonify, Response, send_file, send_from_direct
 import yt_dlp
 import maj                # mises à jour depuis GitHub
 import tv                 # télés et enceintes du réseau (DLNA)
+import hotkeys            # raccourcis clavier globaux (Windows)
 import taste
 import jamplus            # Jam : votes, sondages, jeux, récap
 import ytup               # yt-dlp mis à jour tout seul
@@ -1376,6 +1377,22 @@ def api_tray():
     return Response("\n".join([t.get("title", ""), t.get("artist", ""), "pause" if st.get("paused", True) else "play"]), mimetype="text/plain")
 
 
+@app.route("/api/hotkeys", methods=["POST"])
+def api_hotkeys():
+    """Raccourcis globaux : seule la fenêtre d'Aura de ce PC peut les activer ou les couper."""
+    if not is_local() or request.headers.get("Origin") not in (None, request.host_url.rstrip("/")):
+        abort(403)
+    hotkeys.enable((request.get_json(silent=True) or {}).get("on"))
+    time.sleep(.15)
+    return jsonify(ok=True, failed=hotkeys.failed())
+
+
+def _hotkey(k):
+    dev, _ = _tray_target()
+    if dev:
+        push({"type": "hotkey", "k": k}, only=dev)
+
+
 # ---------------------------------------------------------------- routes
 @app.route("/")
 def index():
@@ -1887,6 +1904,7 @@ if __name__ == "__main__":
         threading.Thread(target=tv.watch, daemon=True).start()
         ytup.start()
         backup.start()
+    hotkeys.start(_hotkey)
     port = PORT
     print(f"\n  ♪  Aura tourne sur http://127.0.0.1:{port}")
     print(f"     Téléphone (même Wi-Fi) : appairage par QR code depuis Aura sur le PC")

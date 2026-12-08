@@ -1,5 +1,5 @@
 // Tests automatiques d'Aura PC (lancés par tests/pc.py, sur une copie neuve d'Aura). Chaque partie a une lettre :
-// q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · y wrapped · b blend · d dj et sorties · c fondu · w nouveautés
+// q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · y wrapped · b blend · d dj et sorties · c fondu · w nouveautés · k raccourcis
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 const prof = process.argv[2], only = (process.argv[3] || '').replace(/\s/g, ''), CHROME = process.argv[4] || 'C:/Program Files/Google/Chrome/Application/chrome.exe', PORT = process.argv[5] || '5199';
@@ -159,7 +159,7 @@ if (!only || only.includes('r')) {
   for (const rid of ['me', 'moment', 't:love', 'confort']) {
     await js(`P.ctxName = ''; rdPlay('${rid}'); 1`);
     const st = await until(`/^Radio ·/.test(P.ctxName) && P.list.length >= 4 && !E.a.paused`, 40000);
-    check(`radio « ${rid} » se lance`, st, await js(`P.ctxName + ' — ' + P.list.length + ' sons, ' + P.list.slice(0, 3).map(t => t.artist).join(', ')`));
+    check(`radio « ${rid} » se lance`, st, await js(`P.ctxName + ' — ' + P.list.length + ' sons, ' + P.list.slice(0, 3).map(t => t.artist).join(', ') + (E.a.paused ? ' — EN PAUSE' : '') + ' — ' + LOG.filter(x => /toast/.test(x)).slice(-3).join(' | ')`));
   }
   const art = await js(`rdList().find(r => r.id.startsWith('a:'))?.id`);
   if (art) { await js(`rdPlay(${JSON.stringify(art)}); 1`); check(`radio d'artiste se lance (${art})`, await until(`P.ctxName === 'Radio · ' + rdList().find(r => r.id === ${JSON.stringify(art)}).name.replace(/^Radio /, '') && P.list.length >= 5`, 40000), await js(`P.ctxName`)); }
@@ -314,6 +314,25 @@ if (!only || only.includes('d')) {
   await js(`S.settings.dj = false; save('settings'); 1`);
   await js(`releaseNotify({ id: 'MPREbtest', type: 'Single', artist: 'Stromae', title: 'Nouveau test' }); 1`); await sleep(400);
   check('une sortie s’affiche (bulle « Écouter »)', await js(`/Nouveau single de Stromae/.test(document.body.textContent)`));
+}
+if (!only || only.includes('k')) {
+  console.log('\n— Touches média et raccourcis globaux');
+  await js(`go({ v: 'settings' }); 1`); await sleep(800);
+  check('Réglages : « Raccourcis globaux » (activé par défaut)', await js(`document.querySelector('#hk-sw')?.classList.contains('on')`));
+  const hk = await js(`fetch('/api/hotkeys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"on":true}' }).then(r => r.json())`);
+  check('le serveur accepte les raccourcis', hk?.ok === true, JSON.stringify(hk));
+  await js(`playList(TT.slice(0, 3), 0, 'Essai'); 1`); await until('!E.a.paused && E.a.currentTime > 0.3', 25000);
+  await js(`setVolume(.5); onHotkey('vol-up'); 1`); await sleep(300);
+  check('Ctrl+Alt+↑ monte le volume', Math.abs(await js(`S.settings.volume`) - .55) < .01, String(await js(`S.settings.volume`)));
+  await js(`onHotkey('toggle'); 1`); await sleep(600);
+  check('Ctrl+Alt+P met en pause', await js(`P.paused`));
+  await js(`onHotkey('toggle'); 1`); await until('!P.paused && !E.a.paused', 8000);
+  check('… et relance', await js(`!P.paused`));
+  const id0 = await js(`P.track.id`); await js(`onHotkey('next'); 1`); await sleep(1500);
+  check('Ctrl+Alt+→ passe au son suivant', await js(`P.track.id`) !== id0);
+  await js(`S.liked = S.liked.filter(x => x.id !== P.track.id); onHotkey('like'); 1`); await sleep(300);
+  check('Ctrl+Alt+L ajoute aux titres likés', await js(`S.liked.some(x => x.id === P.track.id)`));
+  await js(`setPaused(true); E.pause(); 1`);
 }
 if (!only || only.includes('c')) {
   console.log('\n— Fondu enchaîné');
