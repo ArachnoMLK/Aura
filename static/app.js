@@ -57,6 +57,7 @@ function pushKey(k) {
 const syncKeys = () => STANDALONE ? SYNC_KEYS.filter(k => k !== 'downloads') : SYNC_KEYS;
 const save = k => { store.set(k, S[k]); if (syncKeys().includes(k) && !GUEST) pushKey(k); };
 const isLiked = id => S.liked.some(t => t.id === id);
+const keep = t => { const o = slim(t); delete o.sugg; return o; };   // copie gardée dans la bibliothèque : sans la marque « suggestion »
 const slim = t => { const o = { id: t.id, title: t.title, artist: t.artist, duration: t.duration, thumb: t.thumb, channel: t.channel || '' }; for (const k of ['by', 'artistId', 'album', 'albumId', 'sq', 'vt', 'ep', 'podcastId', 'date', 'src', 'sugg']) if (t[k]) o[k] = t[k]; return o; };
 
 /* ============================ API ============================ */
@@ -313,14 +314,19 @@ const E = {
     applyEq(); applyVolume();
   },
   get a() { return this.decks[this.active].audio; },
-  fade(d, to, dur) {
+  /** xf : courbes du fondu enchaîné, qui démarrent et finissent en douceur. Le titre qui part et celui qui arrive se
+   *  croisent : à deux, ils font toujours le volume d'un seul titre (pas de bosse, pas d'écrasement par le limiteur). */
+  fade(d, to, dur, xf = false) {
     const g = d.gain.gain, now = this.ctx.currentTime, from = g.value;
     g.cancelScheduledValues(now);
     if (dur < .03 || Math.abs(from - to) < .001) { g.setValueAtTime(to, now); return; }
-    const n = 96, c = new Float32Array(n);
+    const n = Math.max(64, Math.min(1024, Math.round(dur * 120))), c = new Float32Array(n);
+    const S = x => { x = Math.min(1, Math.max(0, x)); return x * x * x * (x * (x * 6 - 15) + 10); };   // départ et arrivée tout en douceur
     for (let i = 0; i < n; i++) {
       const x = i / (n - 1);
-      c[i] = to > from ? from + (to - from) * Math.sin(x * Math.PI / 2) : to + (from - to) * Math.cos(x * Math.PI / 2);
+      const k = !xf ? (to > from ? Math.sin(x * Math.PI / 2) : 1 - Math.cos(x * Math.PI / 2))
+        : S(x);
+      c[i] = from + (to - from) * k;
     }
     g.setValueCurveAtTime(c, now, dur);
   },
@@ -348,10 +354,10 @@ const E = {
       await Promise.race([this.ctx.resume().catch(() => { }), sleep(400)]);
       if (this.ctx.state !== 'running') { nxt.audio.pause(); return playbackBlocked(); }
     }
-    const f = wasPlaying ? fade : .15;
-    this.fade(nxt, 1, f);
+    const f = wasPlaying ? fade : .15, xf = wasPlaying && f >= .5;
+    this.fade(nxt, 1, f, xf);
     if (wasPlaying) {
-      this.fade(old, 0, f);
+      this.fade(old, 0, f, xf);
       const ot = old.token = uid();
       setTimeout(() => { if (old.token === ot && this.active !== old.i) old.audio.pause(); }, f * 1000 + 80);
     } else old.audio.pause();
@@ -472,12 +478,13 @@ function upcoming() {
   if (S.settings.repeat === 'all') rest.push(...P.order.slice(0, P.pos).map(i => P.list[i]));
   if (smartOn() && P.sugg?.length) {          // aléatoire intelligent : une suggestion tous les 3 titres
     const out = []; let k = 0, n = P.smartN || 0;
-    for (const t of rest) { if ((n + 1) % 4 === 0 && P.sugg[k]) out.push(P.sugg[k++]), n++; out.push(t); n++; }
+    for (const t of rest) { if ((n + 1) % smartGap() === 0 && P.sugg[k]) out.push(P.sugg[k++]), n++; out.push(t); n++; }
     rest = out;
   }
   return [...P.user, ...rest].filter(Boolean);
 }
 /* ---------- aléatoire intelligent : des sons qui ne sont pas dans la playlist, dans le même esprit ---------- */
+const smartGap = () => (S.settings.smartEvery || 3) + 1;        // une suggestion tous les N titres
 const smartOn = () => S.settings.shuffle && S.settings.smart && P.list.length >= 4 && !P.list[0]?.ep;
 let smartBusy = false;
 async function loadSmart() {
@@ -498,10 +505,13 @@ async function loadSmart() {
       if (!listHasVariants && variantRe.test(t.title)) return;
       cand.set(t.id, t); rel[t.id] = (rel[t.id] || 0) + .35 + Math.max(0, .3 - pos / 80);   // proche de plusieurs titres de la liste = dans l'esprit
     }));
+    // et les sons de « Pour toi » qui vont avec cette liste (mêmes artistes ou artistes proches)
+    const arts = new Set(list.map(t => Reco.main(t.artist)));
+    for (const s of RX.home?.l || []) if (!inList.has(s.t.id) && !cand.has(s.t.id) && !s.t.ep) { cand.set(s.t.id, s.t); rel[s.t.id] = (rel[s.t.id] || 0) + (arts.has(Reco.main(s.t.artist)) ? .3 : .12); }
     const mix = rxRank([...cand.values()], { n: 24, perArtist: 2, fresh: .7, rel }).map(s => ({ ...slim(s.t), sugg: true }));
     P.sugg = [...(P.sugg || []), ...mix].slice(0, 30);
     refreshRightPanel();
-  } finally { smartBusy = false; }
+  } finally { smartBusy = false; if (P.list !== list) setTimeout(loadSmart, 0); }   // la liste a changé pendant la recherche : on recommence pour la nouvelle
 }
 function peekNext() { return upcoming()[0] || null; }
 
@@ -520,7 +530,7 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   P.track = t; P.xfading = false; P.bad = null;
   setPaused(!autoplay);
   if (autoplay) {
-    S.recents = [t, ...S.recents.filter(r => r.id !== t.id)].slice(0, 60); save('recents');
+    S.recents = [keep(t), ...S.recents.filter(r => r.id !== t.id)].slice(0, 60); save('recents');
     S.plays[t.id] = (S.plays[t.id] || 0) + 1; save('plays');
     histAdd(t); rxStart(t, startAt); rxArrange();
   }
@@ -531,23 +541,24 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   reportState();
   // pré-charge le suivant pour une transition instantanée
   const n = peekNext(); if (n) fetch(`/api/prepare/${n.id}`).catch(() => { });
-  if (!n && S.settings.autoplay) extendWithRadio();
+  if (!n && (S.settings.autoplay || isRadioCtx())) extendWithRadio();
+  else if (isRadioCtx() && P.order.length - P.pos < 4) extendWithRadio();
   loadLyrics(t);
 }
 function next({ auto = false } = {}) {
   if (gameBusy()) return;
   if (!auto && viaRemote('next')) return;
   if (!P.track && !P.user.length) return;
-  const fade = auto ? S.settings.crossfade : Math.min(1.2, S.settings.crossfade || .3);
+  const fade = auto ? (P.xfLen ?? S.settings.crossfade) : Math.min(1.2, S.settings.crossfade || .3); P.xfLen = null;
   RX.why = auto ? RX.why || 'a' : RX.why === 'c' ? 'c' : 'n';
   if (P.user.length) { pushBack(); P.cur = 'user'; return playTrack(P.user.shift(), { fade }); }
   if (smartOn()) {
     P.smartN = (P.smartN || 0) + 1;
-    if (P.smartN % 4 === 0 && P.sugg?.length && (P.pos + 1 < P.order.length || S.settings.repeat === 'all')) { const sg = P.sugg.shift(); if (P.sugg.length < 3) loadSmart(); pushBack(); P.cur = 'sugg'; return playTrack(sg, { fade }); }
+    if (P.smartN % smartGap() === 0 && P.sugg?.length && (P.pos + 1 < P.order.length || S.settings.repeat === 'all')) { const sg = P.sugg.shift(); if (P.sugg.length < 3) loadSmart(); pushBack(); P.cur = 'sugg'; return playTrack(sg, { fade }); }
   }
   if (P.pos + 1 < P.order.length) { pushBack(); P.cur = 'list'; P.pos++; return playTrack(P.list[P.order[P.pos]], { fade }); }
   if (S.settings.repeat === 'all' && P.order.length) { pushBack(); P.cur = 'list'; P.pos = 0; return playTrack(P.list[P.order[0]], { fade }); }
-  if (S.settings.autoplay) { pushBack(); P.cur = 'list'; return extendWithRadio(true, fade); }
+  if (S.settings.autoplay || isRadioCtx()) { pushBack(); P.cur = 'list'; return extendWithRadio(true, fade); }
   if (auto) { setPaused(true); E.pause(); }
 }
 function prev() {
@@ -570,6 +581,7 @@ function prev() {
   if (P.pos <= 0) { E.a.currentTime = 0; return; }
   P.pos--; playTrack(P.list[P.order[P.pos]], { fade });
 }
+const isRadioCtx = () => /^Radio ·/.test(P.ctxName || '');
 async function extendWithRadio(thenPlay = false, fade = 1) {
   if (P.radioLoading || !P.track) return;
   P.radioLoading = true;
@@ -626,15 +638,46 @@ function onAudioError(d = E.decks[E.active]) {
     }, P.retry.n === 1 ? 500 : 2500);
     return;
   }
-  P.errors++; P.bad = t.id; RX.cur = null;           // titre illisible : ce n'est pas un titre passé
-  if (P.errors < 3) { toast('Impossible de lire ce titre — on passe au suivant', 'close'); setTimeout(() => still() && next(), 900); }
-  else { setPaused(true); toast("Plusieurs titres d'affilée n'ont pas pu être lus : lecture arrêtée. Vérifie ta connexion.", 'close'); }
+  // toujours en panne : réseau trop faible (on attend) ou titre vraiment illisible (on passe) ?
+  const at = d.audio.currentTime || d.startAt || 0;
+  setLoading(true);
+  api(`/api/playable/${t.id}?fresh=1`).catch(() => null).then(r => {
+    if (!still()) return;
+    P.retry.cyc = (P.retry.cyc || 0) + 1;
+    if (r?.state === 'gone' || r?.state === 'err' || (r?.state === 'ok' && P.retry.cyc > 6)) return unreadable(t, still);
+    waitNet(t, at);                                  // pas de réponse, pas de réseau, ou réseau trop lent pour le flux
+  });
+}
+function unreadable(t, still = () => P.track === t) {
+  setLoading(false);
+  P.errors++; P.bad = t.id; RX.cur = null; P.retry = null;      // titre illisible : ce n'est pas un titre passé
+  if (P.errors < 3) { toast("Ce titre n'est pas disponible — on passe au suivant", 'close'); setTimeout(() => still() && next(), 900); }
+  else { setPaused(true); toast("Plusieurs titres d'affilée ne sont pas disponibles : lecture arrêtée.", 'close'); }
+}
+/** Réseau trop faible : on garde le son et on attend que la connexion revienne, sans rien passer. */
+async function waitNet(t, at) {
+  if (P.waitNet?.id === t.id) return;
+  const w = P.waitNet = { id: t.id }, t0 = Date.now();
+  setLoading(true);
+  const bar = toast('Connexion trop faible : Aura attend le réseau pour reprendre ce son', 'wifi', null, { label: 'Passer', fn: () => { if (P.waitNet === w) { P.waitNet = null; next(); } } }, 0);
+  const end = () => { if (P.waitNet === w) P.waitNet = null; bar(); };
+  for (let k = 0; ; k++) {
+    await Promise.race([sleep(Math.min(2500 + k * 1000, 8000)), new Promise(r => addEventListener('online', r, { once: true }))]);
+    if (P.waitNet !== w || P.track?.id !== t.id) return end();      // on a changé de son entre-temps
+    if (P.paused) { end(); return setLoading(false); }                // en pause : la reprise relancera le son
+    const r = await api(`/api/playable/${t.id}?fresh=1`).catch(() => null);
+    if (P.waitNet !== w || P.track?.id !== t.id) return end();
+    if (r?.state === 'ok') { end(); toast('Connexion retrouvée, la lecture reprend', 'check'); return E.load(t, { startAt: at }); }
+    if (r?.state === 'gone') { end(); return unreadable(t); }
+    if (Date.now() - t0 > 15 * 60000) { end(); setLoading(false); setPaused(true); return toast('Toujours pas de réseau : lecture en pause', 'close'); }
+  }
 }
 function togglePlay() {
   if (gameBusy()) return;
   if (viaRemote('toggle')) { if (M) { M.t = remoteTime(); M.rx = performance.now(); M.paused = !M.paused; setPaused(M.paused, { silent: true }); } return; }
   E.ensure();
   if (!P.track) { const r = S.recents[0]; if (r) playList(S.recents, 0, 'Écoutés récemment'); return; }
+  if (P.waitNet && !P.paused) { P.waitNet = null; setLoading(false); return setPaused(true); }   // en attente du réseau : pause = on arrête d'attendre
   if (E.a.error && !jamGuest()) { const at = E.a.currentTime || E.decks[E.active].startAt || 0; P.errors = 0; P.retry = null; return playTrack(P.track, { startAt: at }); }
   if (!E.a.src || !E.a.src.endsWith('/' + P.track.id)) return playTrack(P.track, { startAt: S._resumeAt || 0 });
   if (P.paused) { setPaused(false); E.play(); } else { setPaused(true); E.pause(); }
@@ -673,9 +716,11 @@ function updateBuffer() {
 function persistSession() {
   // on garde la suite réelle de lecture (50 avant, 150 après) dans l'ordre : l'ordre reste valable au redémarrage
   const from = Math.max(0, P.pos - 50), seq = P.order.slice(from, P.pos + 151).map(i => P.list[i]).filter(Boolean);
-  store.set('session', { track: P.track, list: seq, order: seq.map((_, i) => i), pos: Math.min(P.pos - from, seq.length - 1), ctxName: P.ctxName, t: E.a.currentTime || 0 });
+  store.set('session', { track: P.track, list: seq, order: seq.map((_, i) => i), pos: Math.min(P.pos - from, seq.length - 1), ctxName: P.ctxName, ctxRoute: P.ctxRoute || null, t: E.a.currentTime || 0,
+    user: P.user.slice(0, 200).map(slim), sugg: (P.sugg || []).slice(0, 30).map(slim), cur: P.cur, smartN: P.smartN || 0 });
 }
-setInterval(() => P.track && !P.paused && !JR && !remoteDev() && persistSession(), 5000);   // un titre joué sur un autre appareil n'est pas sauvegardé ici
+setInterval(() => P.track && !P.paused && !JR && !remoteDev() && persistSession(), 5000);
+addEventListener('pagehide', () => P.track && !JR && !remoteDev() && persistSession());   // un titre joué sur un autre appareil n'est pas sauvegardé ici
 function restoreSession() {
   const s = store.get('session', null);
   if (!s?.track?.id || !s.track.title || !s.track.artist) { if (s) store.set('session', null); return; }
@@ -683,7 +728,7 @@ function restoreSession() {
   let order = (s.order || []).filter(i => list[i]);                 // anciennes sessions : indices hors de la liste
   if (!order.length) order = list.map((_, i) => i);
   let pos = order.findIndex(i => list[i]?.id === s.track.id); if (pos < 0) pos = 0;
-  Object.assign(P, { list, order, pos, ctxName: s.ctxName || '', track: s.track });
+  Object.assign(P, { list, order, pos, ctxName: s.ctxName || '', ctxRoute: s.ctxRoute || null, track: s.track, user: (s.user || []).filter(t => t?.id && t.title), sugg: (s.sugg || []).filter(t => t?.id), cur: s.cur || 'list', smartN: s.smartN || 0 });
   S._resumeAt = s.t || 0;
   renderNowPlaying(true);
   getColors(s.track).then(applyColors);
@@ -694,6 +739,31 @@ function restoreSession() {
 }
 
 /* ============================ AFFICHAGE "EN COURS" ============================ */
+/* ---------- qualité du son écouté (téléchargé, en cache ou en ligne) ---------- */
+const Q = { id: null, q: null };
+const CODEC = { aac: 'AAC', mp3: 'MP3', opus: 'Opus', m4a: 'AAC', webm: 'Opus', ogg: 'Ogg' };
+function qKbps(q, t) { return q.kbps || (q.bytes && t?.duration ? Math.round(q.bytes * 8 / t.duration / 1000) : 0); }
+function qLabel(q, t) {
+  const k = qKbps(q, t), c = CODEC[q.codec] || (q.codec || '').toUpperCase();
+  const lvl = !k ? '' : k >= 240 ? 'Très haute qualité' : k >= 150 ? 'Haute qualité' : k >= 110 ? 'Qualité normale' : 'Qualité réduite';
+  return { src: q.src === 'download' ? 'Téléchargé' : q.src === 'cache' ? 'Préchargé' : 'En ligne', lvl, tech: [c, k ? `${k} kb/s` : ''].filter(Boolean).join(' · ') };
+}
+async function loadQuality(t = P.track) {
+  const el = $('#np-q'); if (!el) return;
+  if (!t || remoteDev() || jamGuest() || t.ep || /^rs_/.test(t.id)) { el.hidden = true; return; }
+  if (Q.id !== t.id) { Q.id = t.id; Q.q = null; el.hidden = true; }
+  const r = await api(`/api/playable/${t.id}`).catch(() => null);
+  if (P.track?.id !== t.id || r?.state !== 'ok' || !r.q) return;
+  Q.q = r.q; const l = qLabel(r.q, t);
+  el.innerHTML = `${icon(r.q.src === 'download' ? 'downloaded' : 'wifi')}<span>${esc(l.src)}${l.tech ? ' · ' + esc(l.tech) : ''}</span>`; el.hidden = false;
+}
+function qualityInfo() {
+  const t = P.track, q = Q.id === t.id && Q.q; if (!q) return toast('Qualité en cours de lecture…', 'clock');
+  const l = qLabel(q, t);
+  modal(`<h2>Qualité du son</h2><div class="qi"><b>${esc(l.lvl || l.src)}</b><p>${esc(l.tech)}</p>
+    <p class="dim">${q.src === 'download' ? 'Ce son est enregistré sur cet appareil : il se lit sans Internet, toujours dans cette qualité.' : q.src === 'cache' ? 'Ce son a été préchargé sur cet appareil : la lecture ne dépend plus du réseau.' : 'Ce son arrive par Internet, dans la meilleure qualité proposée par YouTube Music. Un téléchargement garde la même qualité.'}</p></div>
+    <div class="row"><button class="btn ghost" data-close>Fermer</button></div>`);
+}
 function renderNowPlaying(changed) {
   const t = P.track; if (!t) return;
   const liked = isLiked(t.id);
@@ -701,13 +771,15 @@ function renderNowPlaying(changed) {
     const pc = $('#pl-cover');
     pc.innerHTML = coverHTML(t);
     pc.firstElementChild.classList.add('swap-in');
-    const title = $('#pl-title'); title.innerHTML = `<span>${esc(t.title)}</span>`; title.classList.add('swap-in');
+    const sg = P.cur === 'sugg' ? `<i class="sg-mark" title="Ajouté par l'aléatoire intelligent">${icon('sparkle')}</i>` : '';
+    const title = $('#pl-title'); title.innerHTML = `<span>${sg}${esc(t.title)}</span>`; title.classList.add('swap-in');
     $('#pl-artist').innerHTML = `<span class="swap-in" style="display:inline-block">${artLink(t)}</span>`;
     setTimeout(() => title.classList.remove('swap-in'), 700);
     requestAnimationFrame(() => setMarquee(title));
-    $('#np-title').textContent = t.title; $('#np-artist').innerHTML = artLink(t) + (t.album ? ` <span class="dim">·</span> ${albLink(t)}` : '');
-    $('#np-from').innerHTML = P.ctxName ? `Lecture depuis<br><span style="color:#fff">${esc(P.ctxName)}</span>` : '';
+    $('#np-title').innerHTML = sg + esc(t.title); $('#np-artist').innerHTML = artLink(t) + (t.album ? ` <span class="dim">·</span> ${albLink(t)}` : '');
+    $('#np-from').innerHTML = P.cur === 'sugg' ? `Ajouté par l'aléatoire intelligent<br><span style="color:#fff">${esc(P.ctxName || '')}</span>` : P.ctxName ? `Lecture depuis<br><span style="color:#fff">${esc(P.ctxName)}</span>` : '';
     setBigCover(t);
+    setTimeout(() => P.track === t && loadQuality(t), 1500);
     document.title = `${t.title} · ${t.artist} — Aura`;
     $('#t-dur').textContent = $('#np-dur').textContent = fmt(t.duration);
     if ('mediaSession' in navigator) {
@@ -767,7 +839,7 @@ function syncPlayingMarks() {
 
 /* ============================ J'AIME / PLAYLISTS ============================ */
 function toggleLike(t, btn) {
-  t = slim(t);
+  t = keep(t);
   if (isLiked(t.id)) { S.liked = S.liked.filter(x => x.id !== t.id); toast('Retiré des Titres likés', 'heart'); }
   else { S.liked.unshift(t); toast('Ajouté aux Titres likés', 'heart-f', t); if (btn) burst(btn); }
   save('liked');
@@ -794,7 +866,7 @@ function createPlaylist(name, tracks = []) {
 }
 function addToPlaylist(plId, tracks) {
   const pl = S.playlists.find(p => p.id === plId); if (!pl) return;
-  const add = tracks.filter(t => !pl.tracks.some(x => x.id === t.id)).map(slim);
+  const add = tracks.filter(t => !pl.tracks.some(x => x.id === t.id)).map(keep);
   pl.tracks.push(...add); add.slice(0, 30).forEach(t => rxFeel('pl', t)); save('playlists'); renderSidebar(); if (pl.offline) syncOffline();
   toast(add.length ? `Ajouté à « ${pl.name} »` : `Déjà dans « ${pl.name} »`, 'check', add[0]);
   if (route.v === 'collection' && route.id === plId) rerender();
@@ -1094,6 +1166,14 @@ function moreQueue() {
   const el = $('#rp-q'), up = lists.rpq?.tracks; if (!el || !up || rpN >= up.length) return;
   el.insertAdjacentHTML('beforeend', queueRows(up, rpN, rpN + 60)); rpN += 60;
 }
+/** Vide tout ce qui suit le son en cours (file perso, reste de la liste, suggestions). Annulable. */
+function clearQueue() {
+  if (!P.track) return;
+  const snap = { list: P.list, order: P.order, pos: P.pos, user: P.user, sugg: P.sugg };
+  P.user = []; P.sugg = []; P.list = [P.track]; P.order = [0]; P.pos = 0; P.cur = 'list';
+  persistSession(); refreshRightPanel(); reportState();
+  toast('File d\'attente vidée', 'trash', null, { label: 'Annuler', fn: () => { Object.assign(P, snap); persistSession(); refreshRightPanel(); reportState(); } });
+}
 function refreshRightPanel(anim) {
   if (!document.body.classList.contains('rp-open')) return;
   const b = $('#rp-body'), t = P.track;
@@ -1105,6 +1185,7 @@ function refreshRightPanel(anim) {
     lists.rpq = { tracks: up, ctx: { key: 'rpq' } };
     b.innerHTML = `${playedRows()}${t ? `<div class="rp-sub">En cours</div>${miniRow(t, -1, true)}` : ''}
       ${rd ? `<div class="rp-sub">Ensuite sur ${esc(rd.name)}</div>` : P.user.length ? `<div class="rp-sub">File d'attente <small>${P.user.length}</small></div>` : ''}
+      ${!rd && up.length ? `<div class="rp-clear"><button class="btn ghost" id="rp-clear">${icon('trash')}Vider la file d'attente</button></div>` : ''}
       <div id="rp-q">${queueRows(up, 0, rpN)}</div>
       ${!up.length ? `<div class="empty-state" style="padding:40px 10px"><p>La file est vide.<br>La radio auto prendra le relais ✨</p></div>` : ''}`;
   } else {
@@ -1218,6 +1299,7 @@ function viewHome(v, alive) {
     <div class="greet view-anim"><h1>${hello}, <em>${USER}</em></h1><p>${sub}</p></div>
     <div class="quick stagger">${tiles.map((x, i) => `<div class="tile" data-go='${esc(JSON.stringify(x.route))}' style="--i:${i};${x.c ? `--c:${x.c}` : ''}">${x.cover}<div class="t">${esc(x.t)}</div><button class="play-btn accent" data-act="playroute">${icon('play', 'ic-play')}${icon('pause', 'ic-pause')}</button></div>`).join('')}</div>
     ${rxHomeHTML()}
+    ${rdHomeHTML()}
     ${(() => { const dm = dailyMixes(); return dm.length ? `<section class="section"><div class="section-head"><h2>Tes mix du jour</h2><span class="more" style="cursor:default">Renouvelés chaque matin</span></div><div class="row-scroll stagger">${dm.map((m, i) => linkCard(dailyCover(m), m.name, m.artists.join(', ') + ' et plus', { v: 'collection', kind: 'daily', id: m.id }, i)).join('')}</div></section>` : ''; })()}
     ${recapBanner()}
     ${(() => { const f = store.get('relFeed', []); return f.length ? `<section class="section"><div class="section-head"><h2>Nouveautés de tes artistes</h2></div><div class="row-scroll stagger">${f.slice(0, 16).map((a, i) => albumCard(a, i)).join('')}</div></section>` : ''; })()}
@@ -1522,7 +1604,7 @@ function viewArtist(v, alive) {
         <button class="icon-btn lg" id="ar-shuffle" data-tip="Lecture aléatoire">${icon('shuffle')}</button>
         <button class="btn follow-btn ${isFollowed(id) ? 'on' : ''}" id="ar-follow">${isFollowed(id) ? 'Abonné' : 'Suivre'}</button>
         <button class="icon-btn lg" id="ar-radio" data-tip="Radio de l'artiste">${icon('radio')}</button>
-        <button class="icon-btn lg" id="ar-share" data-tip="Envoyer à…">${icon('users')}</button>
+        <button class="icon-btn lg" id="ar-share" data-tip="Envoyer à…">${icon('users')}</button><button class="icon-btn lg" id="ar-link" data-tip="Partager le lien">${icon('share')}</button>
       </div>
       ${a.top.length ? `<section class="section"><div class="section-head"><h2>Populaires</h2>${a.songsId ? `<span class="more" data-ytpl="${esc(a.songsId.replace(/^VL/, ''))}">Tous les titres</span>` : ''}</div></section><div class="tracks stagger">${trackRows(a.top, { key, name: a.name })}</div>` : ''}
       ${row('Albums', a.albums.map(albumCard).join(''), a.albumsParams ? more('albums') : '')}
@@ -1537,6 +1619,7 @@ function viewArtist(v, alive) {
     $('#ar-follow', v).onclick = e => toggleFollow(a, e.currentTarget);
     $('#ar-radio', v).onclick = () => a.top[0] && startRadio(a.top[0]);
     $('#ar-share', v).onclick = () => shareTo('artist', { id, name: a.name, thumb: a.thumb });
+    $('#ar-link', v).onclick = () => shareLink('artist', { id, name: a.name, thumb: a.thumb });
     syncPlayingMarks();
   }).catch(() => alive() && (v.innerHTML = errBox('Impossible de charger cet artiste')));
 }
@@ -1571,7 +1654,7 @@ function drawRemoteCollection(v, alive, kind) {
         <button class="icon-btn lg ${S.settings.shuffle ? 'on' : ''}" id="col-shuffle" data-tip="Lecture aléatoire">${icon('shuffle')}</button>
         ${kind === 'album' ? `<button class="icon-btn lg like-btn ${isSavedAlbum(id) ? 'liked' : ''}" id="al-save" data-tip="Enregistrer dans ta bibliothèque">${icon(isSavedAlbum(id) ? 'heart-f' : 'heart')}</button>` : `<button class="icon-btn lg" id="pl-copy" data-tip="Copier dans mes playlists">${icon('plus')}</button>`}
         <button class="icon-btn lg" id="col-dl" data-tip="Tout télécharger">${icon('download')}</button>
-        <button class="icon-btn lg" id="col-share" data-tip="Envoyer à…">${icon('users')}</button>
+        <button class="icon-btn lg" id="col-share" data-tip="Envoyer à…">${icon('users')}</button>${kind === 'album' ? `<button class="icon-btn lg" id="col-link" data-tip="Partager le lien">${icon('share')}</button>` : ''}
       </div>
       ${d.description ? `<p class="col-desc">${esc(d.description)}</p>` : ''}
       <div class="tracks stagger">${tracksHead()}${trackRows(tracks, { key, name: d.title })}</div>`;
@@ -1581,6 +1664,7 @@ function drawRemoteCollection(v, alive, kind) {
     $('#al-save', v)?.addEventListener('click', e => toggleSaveAlbum({ ...d, id }, e.currentTarget));
     $('#pl-copy', v)?.addEventListener('click', () => { const pl = createPlaylist(d.title, tracks); toast(`Playlist « ${pl.name} » créée`, 'plus'); });
     $('#col-dl', v).onclick = () => downloadAll(tracks);
+    $('#col-link', v)?.addEventListener('click', () => shareLink('album', { id, title: d.title, artist: d.artist, thumb: d.thumb }));
     $('#col-share', v).onclick = () => kind === 'album' ? shareTo('album', { id, title: d.title, artist: d.artist, artistId: d.artistId, thumb: d.thumb, year: d.year, type: d.type }) : shareTo('playlist', { name: d.title, tracks: tracks.map(slim) });
     syncPlayingMarks();
   }).catch(() => alive() && (v.innerHTML = errBox(kind === 'album' ? 'Impossible de charger cet album' : 'Impossible de charger cette playlist')));
@@ -1664,6 +1748,8 @@ function viewSettings(v) {
   v.innerHTML = `<div class="settings view-anim"><h1>Réglages</h1>
     <div class="set-group"><h2>Lecture</h2>
       <div class="set-row"><div class="lab"><b>Fondu enchaîné</b><small>Les titres se superposent en douceur, comme sur Spotify.</small></div><div class="slider" id="set-xf"><div class="fill"></div><div class="knob"></div></div><span class="val" id="xf-val">${st.crossfade ? st.crossfade + ' s' : 'Off'}</span></div>
+      <div class="set-row"><div class="lab"><b>Lecture aléatoire</b><small>Le bouton aléatoire passe aussi d'un mode à l'autre. L'aléatoire intelligent glisse entre tes titres des sons qui vont avec, marqués ${icon('sparkle')}.</small></div><div class="seg" id="shuf-seg">${[['off', 'Désactivée'], ['on', 'Aléatoire'], ['smart', 'Intelligent']].map(([k, l]) => `<button data-shuf="${k}" class="${(st.shuffle ? st.smart ? 'smart' : 'on' : 'off') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      ${st.shuffle && st.smart ? `<div class="set-row"><div class="lab"><b>Suggestions</b><small>À quelle fréquence l'aléatoire intelligent ajoute un son.</small></div><div class="seg" id="smart-seg">${[[2, '1 son sur 3'], [3, '1 sur 4'], [5, '1 sur 6']].map(([k, l]) => `<button data-every="${k}" class="${(st.smartEvery || 3) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       ${sw('autoplay', 'Radio automatique', 'Quand la file est finie, Aura enchaîne sur des titres similaires.')}
       ${sw('norm', 'Volume égalisé', 'Tous les titres au même niveau sonore : plus besoin de toucher au volume entre deux sons.')}
       <div class="set-row"><div class="lab"><b>Minuteur de sommeil</b><small>${sleepLabel()}</small></div><div class="seg" id="sleep-seg">${[['off', 'Off'], ['15', '15 min'], ['30', '30 min'], ['45', '45 min'], ['60', '1 h'], ['end', 'Fin du titre']].map(([k, l]) => `<button data-sleep="${k}" class="${sleepMode === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
@@ -1716,6 +1802,8 @@ function viewSettings(v) {
   $('#set-usb', v)?.addEventListener('click', () => usbSend(S.liked, 'Titres likés'));
   $$('[data-eq]', v).forEach(b => b.onclick = () => { st.eqPreset = b.dataset.eq; st.eq = [...EQ_PRESETS[b.dataset.eq]]; save('settings'); applyEq(); rerender(); });
   $$('[data-band]', v).forEach(inp => inp.oninput = () => { const i = +inp.dataset.band; st.eq[i] = +inp.value; st.eqPreset = 'custom'; $(`#eqv${i}`).textContent = `${st.eq[i] > 0 ? '+' : ''}${st.eq[i]} dB`; $$('[data-eq]', v).forEach(b => b.classList.remove('on')); save('settings'); applyEq(); });
+  $$('[data-shuf]', v).forEach(b => b.onclick = () => { setShuffleMode(b.dataset.shuf); rerender(); });
+  $$('[data-every]', v).forEach(b => b.onclick = () => { st.smartEvery = +b.dataset.every; save('settings'); rerender(); });
   $$('[data-sleep]', v).forEach(b => b.onclick = () => { setSleep(b.dataset.sleep); rerender(); });
   $('#dev-name', v).onchange = e => { DEV.name = e.target.value.trim() || DEV.name; store.set('device', DEV); connectEvents(); toast('Nom enregistré', 'check'); };
   $('#set-devices', v).onclick = devicesModal;
@@ -1821,14 +1909,15 @@ function makeSlider(el, { value = 0, onInput, onCommit, label }) {
 }
 
 /* ============================ UI : toasts, menu, modal, tooltip ============================ */
-function toast(msg, ic = 'check', t = null, action = null) {
+function toast(msg, ic = 'check', t = null, action = null, ms = null) {
   const el = document.createElement('div'); el.className = 'toast';
   el.innerHTML = `${t ? coverHTML(t) : `<span class="ti">${icon(ic)}</span>`}<span>${esc(msg)}</span>${action ? `<button class="btn" style="height:30px;padding:0 12px;margin-left:6px">${esc(action.label)}</button>` : ''}`;
   if (action) el.querySelector('button').onclick = () => { action.fn(); kill(); };
   $('#toasts').appendChild(el);
   const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 400); };
-  setTimeout(kill, action ? 6000 : 3000);
+  if (ms !== 0) setTimeout(kill, ms || (action ? 6000 : 3000));
   while ($('#toasts').children.length > 4) $('#toasts').firstElementChild.remove();
+  return kill;
 }
 function openMenu(e, items) {
   e.preventDefault(); e.stopPropagation();
@@ -1874,8 +1963,33 @@ function trackMenu(e, t, { pl } = {}) {
   items.push(...rxMenu(t));
   if (t.ep) items.unshift({ ic: 'check', t: S.epPos[t.id]?.done ? 'Marquer comme non écouté' : 'Marquer comme écouté', fn: () => { S.epPos[t.id] = S.epPos[t.id]?.done ? null : { t: 0, done: true, at: Date.now() }; if (!S.epPos[t.id]) delete S.epPos[t.id]; save('epPos'); rerender(); } });
   if (t.podcastId) items.unshift({ ic: 'radio', t: 'Voir le podcast', fn: () => { closeNP(); go({ v: 'podcast', id: t.podcastId }); } });
-  items.push({ ic: 'sparkle', t: 'Copier le lien YouTube', fn: () => { navigator.clipboard.writeText(`https://youtu.be/${t.id}`); toast('Lien copié', 'check'); } });
+  if (/^[\w-]{11}$/.test(t.id)) items.push({ ic: 'share', t: 'Partager le lien', fn: () => shareLink('track', t) });
   openMenu(e, items);
+}
+/* ---------- liens de partage : un lien qui s'ouvre chez n'importe qui (Spotify, Deezer, Apple Music, YouTube…) ---------- */
+function shareLinks(kind, x) {
+  if (kind === 'track') return { main: `https://song.link/y/${x.id}`, yt: `https://music.youtube.com/watch?v=${x.id}`, text: `${x.title} — ${x.artist}` };
+  if (kind === 'album') return { main: `https://music.youtube.com/browse/${x.id}`, text: `${x.title} — ${x.artist || ''}`.replace(/ — $/, '') };
+  if (kind === 'artist') return { main: `https://music.youtube.com/channel/${x.id}`, text: x.name };
+  return null;
+}
+async function copyText(s) {
+  try { await navigator.clipboard.writeText(s); return true; }
+  catch { const i = document.createElement('textarea'); i.value = s; document.body.appendChild(i); i.select(); const ok = document.execCommand('copy'); i.remove(); return ok; }
+}
+function shareLink(kind, x) {
+  const l = shareLinks(kind, x); if (!l) return;
+  const msg = `🎧 ${l.text}\n${l.main}`;
+  const native = window.AuraNative?.shareText ? () => AuraNative.shareText(msg) : navigator.share && isMobile() ? () => navigator.share({ text: msg }).catch(() => { }) : null;
+  modal(`<h2>Partager ${kind === 'track' ? 'ce son' : kind === 'album' ? 'cet album' : 'cet artiste'}</h2>
+    <div class="shl">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<div><b>${esc(l.text)}</b><small>${kind === 'track' ? 'Le lien s\'ouvre dans l\'appli de ton ami : Spotify, Deezer, Apple Music, YouTube…' : 'Le lien s\'ouvre dans YouTube Music.'}</small></div></div>
+    <div class="shl-url"><input readonly value="${esc(l.main)}" aria-label="Lien"><button class="btn" data-cp="main">Copier</button></div>
+    ${l.yt ? `<button class="btn ghost shl-yt" data-cp="yt">${icon('music')}Copier le lien YouTube Music</button>` : ''}
+    <div class="row">${native ? `<button class="btn solid" id="shl-go">${icon('share')}Envoyer…</button>` : ''}<button class="btn ghost" data-close>Fermer</button></div>`, m => {
+    $$('[data-cp]', m).forEach(b => b.onclick = async () => toast(await copyText(l[b.dataset.cp]) ? 'Lien copié ✓' : 'Copie impossible', 'check'));
+    $('#shl-go', m)?.addEventListener('click', () => { native(); closeModal(); });
+    if (kind === 'track') rxFeel?.('share', x);
+  });
 }
 function modal(html, setup) {
   const root = $('#modal-root');
@@ -1892,6 +2006,13 @@ function shortcutsModal() {
 }
 
 /* ============================ MODES LECTURE ============================ */
+function setShuffleMode(mode) {        // 'off' | 'on' | 'smart'
+  const st = S.settings; st.shuffle = mode !== 'off'; st.smart = mode === 'smart'; save('settings');
+  const cur = P.order[P.pos];
+  if (P.list.length && !(st.shuffle && st.smart)) buildOrder(cur);
+  if (st.smart) { P.smartN = 0; loadSmart(); } else P.sugg = [];
+  syncModeButtons(); refreshRightPanel(); setTimeout(reportState, 50);
+}
 function toggleShuffle() {
   if (viaRemote('shuffle')) { if (M) { M.shuffle = !M.shuffle; syncModeButtons(); } return toast(`Aléatoire ${M?.shuffle ? 'activé' : 'désactivé'} sur ${remoteName()}`, 'shuffle'); }
   setTimeout(reportState, 50);
@@ -2064,13 +2185,20 @@ function frame(ts) {
     if (d) { setSlider($('#seek'), t / d); setSlider($('#np-seek'), t / d); }
     tickLyrics(t);
     // fondu enchaîné automatique
-    const xf = S.settings.crossfade;
-    if (playing && xf > 0 && d > xf * 3 && !P.xfading && S.settings.repeat !== 'one' && d - t <= xf && d - t > .3 && (peekNext() || S.settings.autoplay)) {
-      P.xfading = true; next({ auto: true });
+    const xf = S.settings.crossfade, near = d - t;
+    if (playing && xf > 0 && d > xf * 3 && !P.xfading && S.settings.repeat !== 'one' && near > .3 && (peekNext() || S.settings.autoplay || isRadioCtx())) {
+      let go = near <= xf, len = xf;
+      if (!go && near <= 20 && t > d * .6) {          // fin silencieuse (beaucoup de titres finissent par du blanc) : on enchaîne dès que le son s'éteint
+        const ad = E.decks[E.active]; ad.an?.getFloatTimeDomainData(xfBuf); let s = 0; for (let i = 0; i < xfBuf.length; i += 4) s += xfBuf[i] * xfBuf[i];
+        xfQuiet = Math.sqrt(s / (xfBuf.length / 4)) < .006 ? (xfQuiet || ts) : 0;
+        if (xfQuiet && ts - xfQuiet > 900) { go = true; len = Math.min(xf, 2.5); }
+      } else if (near > 20) xfQuiet = 0;
+      if (go) { P.xfading = true; P.xfLen = len; xfQuiet = 0; next({ auto: true }); }
     }
   }
 }
 
+const xfBuf = new Float32Array(2048); let xfQuiet = 0;
 /* ============================ ÉVÉNEMENTS ============================ */
 function bind() {
   // navigation
@@ -2218,6 +2346,7 @@ function bind() {
   // topbar au scroll
   let vRaf = 0; const vSoon = () => { vRaf ||= requestAnimationFrame(() => { vRaf = 0; vTick(); }); };
   $('#view-wrap').addEventListener('scroll', vSoon, { passive: true }); window.addEventListener('resize', vSoon);
+  $('#rp-body').addEventListener('click', e => e.target.closest('#rp-clear') && clearQueue());
   $('#rp-body').addEventListener('scroll', e => { const b = e.target; if (rpTab === 'queue' && b.scrollTop + b.clientHeight > b.scrollHeight - 600) moreQueue(); }, { passive: true });
   $('#view-wrap').addEventListener('scroll', e => $('#topbar').classList.toggle('scrolled', e.target.scrollTop > 30), { passive: true });
 
@@ -2229,6 +2358,8 @@ function bind() {
   $$('#btn-repeat, #np-repeat').forEach(b => b.onclick = cycleRepeat);
   $$('#pl-like, #np-like').forEach(b => b.onclick = () => P.track && toggleLike(P.track, b));
   $$('#pl-add, #np-add').forEach(b => b.onclick = e => P.track && playlistMenu(e, P.track));
+  $('#np-share').onclick = () => P.track && (/^[\w-]{11}$/.test(P.track.id) ? shareLink('track', P.track) : toast('Ce son ne peut pas être partagé par lien', 'close'));
+  $('#np-q').onclick = () => P.track && qualityInfo();
   $$('#btn-dl, #np-dl').forEach(b => b.onclick = () => P.track && download(P.track));
   $('#btn-mute').onclick = () => { S.settings.muted = !S.settings.muted; save('settings'); applyVolume(); };
   $('#btn-full').onclick = () => openNP('cover');
@@ -3330,7 +3461,15 @@ function bindMobile() {
   $('.pl-meta').addEventListener('click', () => isMobile() && openNP('cover'));
   // gestes : glisser sur le mini-lecteur / la pochette = suivant / précédent ; vers le bas = fermer
   swipe($('#player'), { left: () => isMobile() && next(), right: () => isMobile() && prev() });
-  swipe($('#np .np-stage'), { left: () => npMode === 'cover' && next(), right: () => npMode === 'cover' && prev(), down: () => npMode !== 'lyrics' && closeNP() });
+  const cw = $('#np-cover-wrap'), flick = dir => {            // la pochette part du côté du geste, la suivante arrive
+    cw.style.transition = 'transform .22s ease-in, opacity .22s'; cw.style.transform = `translateX(${dir * -110}vw) rotate(${dir * -8}deg)`; cw.style.opacity = '0';
+    setTimeout(() => { (dir > 0 ? next : prev)(); cw.style.transition = 'none'; cw.style.transform = `translateX(${dir * 40}vw)`; requestAnimationFrame(() => requestAnimationFrame(() => { cw.style.transition = ''; cw.style.transform = ''; cw.style.opacity = ''; })); }, 200);
+  };
+  swipe($('#np .np-stage'), {
+    left: () => npMode === 'cover' && flick(1), right: () => npMode === 'cover' && flick(-1), down: () => npMode !== 'lyrics' && closeNP(),
+    drag: dx => { if (npMode !== 'cover') return; cw.style.transition = 'none'; cw.style.transform = `translateX(${dx}px) rotate(${dx / 30}deg)`; cw.style.opacity = String(1 - Math.min(.5, Math.abs(dx) / 700)); },
+    reset: () => { cw.style.transition = ''; cw.style.transform = ''; cw.style.opacity = ''; },
+  });
   swipe($('#np .np-head'), { down: closeNP });
   // téléphone : la file s'ouvre par-dessus le lecteur plein écran, elle doit donc sortir de #app (qui passe dessous)
   const rp = $('#rightpanel'), home = document.createComment('rp'), mq = matchMedia('(max-width: 768px)'); rp.after(home);
@@ -3345,16 +3484,23 @@ function bindMobile() {
   document.addEventListener('pointerdown', () => { if (E.ctx?.state === 'suspended') E.ctx.resume(); }, { capture: true });
 }
 function swipe(el, h) {
-  let x0, y0, t0, id = null;
-  el.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || e.target.closest('.slider, button, input')) return; x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); id = e.pointerId; }, { passive: true });
+  let x0, y0, t0, id = null, horiz = false;
+  el.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || e.target.closest('.slider, button, input, a')) return; x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); id = e.pointerId; horiz = false; }, { passive: true });
+  el.addEventListener('pointermove', e => {
+    if (e.pointerId !== id || !h.drag) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    if (!horiz && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.3) horiz = true;
+    if (horiz) h.drag(dx);
+  }, { passive: true });
   el.addEventListener('pointerup', e => {
     if (e.pointerId !== id) return; id = null;
-    const dx = e.clientX - x0, dy = e.clientY - y0, dt = performance.now() - t0;
-    if (dt > 700) return;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? h.left : h.right)?.();
-    else if (dy > 90 && dy > Math.abs(dx) * 1.5) h.down?.();
+    const dx = e.clientX - x0, dy = e.clientY - y0, fast = performance.now() - t0 < 350;
+    // un geste lent compte aussi s'il va assez loin (la pochette suit le doigt)
+    if ((Math.abs(dx) > (fast ? 50 : 110)) && Math.abs(dx) > Math.abs(dy) * 1.3) return (dx < 0 ? h.left : h.right)?.();
+    h.reset?.();
+    if (fast && dy > 90 && dy > Math.abs(dx) * 1.5) h.down?.();
   }, { passive: true });
-  el.addEventListener('pointercancel', () => id = null);
+  el.addEventListener('pointercancel', () => { id = null; h.reset?.(); });
 }
 
 /* ============================ DÉMARRAGE ============================ */

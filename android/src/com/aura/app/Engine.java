@@ -76,6 +76,7 @@ public final class Engine {
     public static final class Streams {
         public String audio, audioType, m4a, video, local;
         public long audioLen;
+        public int kbps; public String codec;
         long expires;
     }
 
@@ -112,6 +113,8 @@ public final class Engine {
         if (best != null) {
             s.audio = best.getContent();
             s.audioType = best.getFormat() != null ? best.getFormat().getMimeType() : "audio/mp4";
+            s.kbps = Math.max(0, best.getAverageBitrate() > 0 ? best.getAverageBitrate() : best.getBitrate()) / 1000;
+            s.codec = best.getFormat() == MediaFormat.M4A ? "aac" : best.getFormat() == MediaFormat.WEBMA_OPUS || best.getFormat() == MediaFormat.OPUS ? "opus" : best.getFormat() != null ? best.getFormat().getSuffix() : "";
         }
         if (bestM4a != null) s.m4a = bestM4a.getContent();
         if (vbest != null) s.video = vbest.getContent();

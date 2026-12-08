@@ -57,7 +57,7 @@ function rxTake(e) {
   if (RX.ev.has(e.i) || RX.cut && e.k !== 'x' && e.t <= RX.cut) return false;
   RX.ev.set(e.i, e);
   if (e.k === 'm') RX.known.add(e.i);
-  if (e.k === 's' && e.t >= (RX.setT || 0)) { RX.setT = e.t; RX.off = e.off || {}; RX.city = e.city || null; }
+  if (e.k === 's' && e.t >= (RX.setT || 0)) { RX.setT = e.t; RX.off = e.off || {}; RX.city = e.city || null; RX.ext = Array.isArray(e.ext) ? e.ext : []; }
   if (e.k === 'x' && e.t > (RX.cut || 0)) { RX.cut = e.t; RX.wipe = true; }
   return true;
 }
@@ -66,7 +66,7 @@ function rxWipe() {
   if (!RX.wipe) return; RX.wipe = false;
   const keep = new Set([...RX.ev.values()].filter(e => e.k === 'p' && e.t > RX.cut).map(e => e.x)), s = RX.db && rxStore('ev'), o = RX.db && rxStore('out'), re = [];
   for (const e of [...RX.ev.values()]) if (e.k !== 'x' && e.t <= RX.cut) { RX.ev.delete(e.i); s?.delete(e.i); o?.delete(e.i); if (e.k === 'm') { RX.known.delete(e.i); if (keep.has(e.x)) re.push({ ...e, t: RX.cut + 1 }); } }
-  if (![...RX.ev.values()].some(e => e.k === 's')) { RX.off = {}; RX.city = null; RX.setT = 0; }
+  if (![...RX.ev.values()].some(e => e.k === 's')) { RX.off = {}; RX.city = null; RX.ext = []; RX.setT = 0; }
   RX.graph = {}; RX.home = null; RX.model = null; RX.tk = RX.late = null; RX.dirty = true; if (RX.db) rxStore('kv').put({}, 'graph');
   if (re.length) rxLog(re);
 }
@@ -125,13 +125,44 @@ function rxMeta(t) {
 }
 
 /* ---------- le modèle ---------- */
-function rxLib() { return { liked: S.liked, playlists: S.playlists.map(p => p.tracks || []), follows: S.follows.map(a => a.name), plays: RX.cut ? {} : S.plays, graph: RX.graph, off: RX.off }; }
+/* ---------- comptes liés : Aura apprend tes artistes depuis Deezer, Spotify ou YouTube, sans rien importer ---------- */
+const rxFollows = () => [...S.follows.map(a => a.name), ...(RX.ext || []).flatMap(x => x.arts || [])];
+function rxJsonp(url) {
+  return new Promise((ok, ko) => {
+    const cb = 'rxj' + Math.random().toString(36).slice(2), s = document.createElement('script');
+    const done = () => { clearTimeout(tm); delete window[cb]; s.remove(); }, tm = setTimeout(() => { done(); ko('délai'); }, 15000);
+    window[cb] = d => { done(); ok(d); }; s.onerror = () => { done(); ko('réseau'); };
+    s.src = url + (url.includes('?') ? '&' : '?') + 'output=jsonp&callback=' + cb; document.head.appendChild(s);
+  });
+}
+const rxTopArts = names => { const c = new Map(); for (const n of names) { const a = mainArtist(n); if (a) c.set(a, (c.get(a) || 0) + 1); } return [...c].sort((a, b) => b[1] - a[1]).slice(0, 80).map(x => x[0]); };
+async function rxLink(txt) {
+  txt = txt.trim(); if (!txt) return;
+  const dz = txt.match(/deezer\.com\/(?:\w{2}\/)?profile\/(\d+)/) || txt.match(/^(\d{4,})$/);
+  let item;
+  if (dz) {
+    const id = dz[1], api = p => rxJsonp(`https://api.deezer.com/user/${id}${p}`);
+    const [u, ar, tr] = await Promise.all([api(''), api('/artists?limit=100').catch(() => ({})), api('/tracks?limit=300').catch(() => ({}))]);
+    if (u?.error) throw 'Profil Deezer introuvable. Vérifie le lien.';
+    const names = [...(ar.data || []).flatMap(a => [a.name, a.name]), ...(tr.data || []).map(t => t.artist?.name)].filter(Boolean);
+    if (!names.length) throw 'Ce profil Deezer est privé ou vide. Rends tes favoris publics dans Deezer, puis réessaie.';
+    item = { src: 'Deezer', label: u.name || 'Profil Deezer', arts: rxTopArts(names), n: names.length };
+  } else if (/https?:\/\/\S*(spotify|deezer|youtube|youtu\.be)/.test(txt)) {
+    const pls = await trParse(txt), tracks = pls.flatMap(p => p.tracks || p.items || []).filter(t => t?.artist);
+    if (!tracks.length) throw 'Playlist vide ou privée.';
+    item = { src: /spotify/.test(txt) ? 'Spotify' : /deezer/.test(txt) ? 'Deezer' : 'YouTube', label: pls[0]?.name || 'Playlist', arts: rxTopArts(tracks.map(t => t.artist)), n: tracks.length };
+  } else throw 'Colle un lien de profil Deezer, ou un lien de playlist Spotify, Deezer ou YouTube.';
+  item.at = Date.now(); item.arts = item.arts.slice(0, 80);
+  rxSet({ ext: [item, ...(RX.ext || []).filter(x => x.label !== item.label || x.src !== item.src)].slice(0, 8) });
+  RX.model = null; return item;
+}
+function rxLib() { return { liked: S.liked, playlists: S.playlists.map(p => p.tracks || []), follows: rxFollows(), plays: RX.cut ? {} : S.plays, graph: RX.graph, off: RX.off }; }
 /** le modèle est relu par petits morceaux, sans bloquer l'appli ; en attendant, on se sert de l'ancien */
 let rxSig = '';
 function rxModel() {
-  const k = S.liked.length + '|' + (S.liked[0]?.id || '') + '|' + S.follows.length + '|' + S.playlists.length;
+  const k = S.liked.length + '|' + (S.liked[0]?.id || '') + '|' + S.follows.length + '|' + S.playlists.length + '|' + (RX.ext || []).map(x => x.at).join();
   if (!RX.model) { RX.model = new Reco.Model(rxLib()); rxNames(RX.model); rxSig = k; RX.dirty = true; }
-  else if (rxSig !== k) { rxSig = k; const m = RX.model; m.liked = new Set(S.liked.map(t => t.id)); m.follow = new Set(S.follows.map(a => Reco.fold(a.name))); S.liked.slice(0, 50).forEach(t => m.learnMeta(t)); }
+  else if (rxSig !== k) { rxSig = k; const m = RX.model; m.liked = new Set(S.liked.map(t => t.id)); m.follow = new Set(rxFollows().map(Reco.fold)); S.liked.slice(0, 50).forEach(t => m.learnMeta(t)); }
   if (RX.dirty) { RX.dirty = false; rxBuild(); }
   return RX.model;
 }
@@ -269,7 +300,7 @@ async function rxCity(name) {
   if (!c) return toast('Ville introuvable', 'close');
   rxSet({ city: { n: c.name, la: Math.round(c.latitude * 10) / 10, lo: Math.round(c.longitude * 10) / 10 } }); RX.wx = null; await rxWeather(); toast(`Météo de ${c.name} activée`, 'check'); rerender();
 }
-function rxSet(o) { rxLog({ i: rxId(), k: 's', t: Math.max(rxNowS(), (RX.setT || 0) + 1), off: RX.off, city: RX.city, ...o }); RX.dirty = true; RX.home = null; }
+function rxSet(o) { rxLog({ i: rxId(), k: 's', t: Math.max(rxNowS(), (RX.setT || 0) + 1), off: RX.off, city: RX.city, ext: RX.ext || [], ...o }); RX.dirty = true; RX.home = null; }
 
 /* ---------- la suite de la file s'adapte à ce que tu gardes et à ce que tu passes ---------- */
 function rxArrange() {
@@ -347,10 +378,19 @@ function viewTaste(v) {
     <div class="set-group"><h2>Découvertes</h2><div class="set-row"><div class="lab"><b>${sh} % de nouveautés</b><small>Monte quand tu écoutes les découvertes, baisse quand tu les passes.</small></div></div></div>
     <div class="set-group"><h2>Ce qu'Aura utilise</h2>${RX_FAM.map(([k, n, d]) => `<div class="set-row"><div class="lab"><b>${n}</b><small>${d}</small><i class="rx-bar"><i style="width:${RX.off[k] ? 0 : Math.round((W[k] || 0) / mx * 100)}%"></i></i></div><button class="switch ${RX.off[k] ? '' : 'on'}" data-rxoff="${k}" aria-label="${n}"></button></div>`).join('')}
       <div class="set-row"><div class="lab"><b>Ville pour la météo</b><small>${RX.city ? `${esc(RX.city.n)}. Position approximative, envoyée à open-meteo.com (gratuit).` : 'Facultatif. Aura enverra une position approximative à open-meteo.com.'}</small></div><input class="set-input" id="rx-city" placeholder="Ta ville" maxlength="50" value="${esc(RX.city?.n || '')}"></div></div>
+    <div class="set-group"><h2>Comptes liés</h2>
+      <div class="set-row"><div class="lab"><b>Apprendre de tes autres applis</b><small>Colle le lien de ton profil Deezer, ou d'une playlist Spotify, Deezer ou YouTube que tu écoutes beaucoup (par exemple « On Repeat » ou tes titres de l'année). Aura y apprend tes artistes, sans rien importer.</small></div></div>
+      <div class="set-row rx-link"><input class="set-input" id="rx-link" placeholder="https://www.deezer.com/fr/profile/… ou un lien de playlist" spellcheck="false"><button class="btn solid" id="rx-link-go">Lier</button></div>
+      ${(RX.ext || []).map((x, i) => `<div class="set-row"><div class="lab"><b>${esc(x.src)} · ${esc(x.label)}</b><small>${x.arts.length} artistes appris, dont ${esc(x.arts.slice(0, 4).join(', '))}</small></div><button class="btn" data-rxunlink="${i}">Retirer</button></div>`).join('')}</div>
     ${less.length ? `<div class="set-group"><h2>Moins comme ça</h2>${less.slice(-30).map(k => { const a = k[0] === 'a', id = k.slice(2), x = m.meta.get(id); return `<div class="set-row"><div class="lab"><b>${a ? nm(id) : esc(x?.title || 'Titre')}</b><small>${a ? 'Artiste' : esc(x?.artist || '')}</small></div><button class="btn" data-rxback="${esc(k)}">Annuler</button></div>`; }).join('')}</div>` : ''}
     <div class="set-group"><h2>Effacer</h2><div class="set-row"><div class="lab"><b>Tout oublier</b><small>Aura repart de zéro sur tous tes appareils. Tes likes et playlists restent.</small></div><button class="btn" id="rx-wipe">Tout effacer</button></div></div></div>`;
   $$('[data-rxoff]', v).forEach(b => b.onclick = () => { const o = { ...RX.off }; if (o[b.dataset.rxoff]) delete o[b.dataset.rxoff]; else o[b.dataset.rxoff] = 1; rxSet({ off: o }); rerender(); });
   $$('[data-rxback]', v).forEach(b => b.onclick = () => { const k = b.dataset.rxback; if (k[0] === 't') rxFeel('more', { ...m.meta.get(k.slice(2)), id: k.slice(2) }); else { const x = [...m.meta.values()].find(y => y.art === k.slice(2) && y.id); if (x) rxFeel('more', x); } RX.dirty = true; RX.home = null; rerender(); });
   $('#rx-city', v).onchange = e => { const n = e.target.value.trim(); if (n) rxCity(n); else { rxSet({ city: null }); RX.wx = null; toast('Météo désactivée', 'check'); rerender(); } };
+  const lk = async () => { const i = $('#rx-link', v), b = $('#rx-link-go', v); if (b.disabled || !i.value.trim()) return; b.disabled = true; b.textContent = 'Lecture…';
+    try { const x = await rxLink(i.value); toast(`${x.arts.length} artistes appris depuis ${x.src} ✓`, 'sparkle'); rerender(); }
+    catch (e) { toast(typeof e === 'string' ? e : 'Lien illisible. Vérifie ta connexion.', 'close'); b.disabled = false; b.textContent = 'Lier'; } };
+  $('#rx-link-go', v).onclick = lk; $('#rx-link', v).onkeydown = e => e.key === 'Enter' && lk();
+  $$('[data-rxunlink]', v).forEach(b => b.onclick = () => { const l = [...(RX.ext || [])]; l.splice(+b.dataset.rxunlink, 1); rxSet({ ext: l }); RX.model = null; toast('Compte retiré', 'check'); rerender(); });
   $('#rx-wipe', v).onclick = () => modal(`<h2>Tout effacer ?</h2><p style="color:var(--sub)">Aura oublie tout ce qu'elle a appris de tes écoutes, sur tous tes appareils. C'est définitif.</p><div class="row"><button class="btn ghost" data-close>Annuler</button><button class="btn solid" id="rx-ok">Tout effacer</button></div>`, d => { $('#rx-ok', d).onclick = () => { RX.cur = null; store.set('rxCur', null); rxLog({ i: rxId(), k: 'x', t: rxNowS() }); rxWipe(); closeModal(); rerender(); toast('Aura repart de zéro', 'check'); }; });
 }

@@ -183,6 +183,7 @@ public final class Api implements Http.Handler {
 
         // ---- lecture
         if (p.startsWith("/api/stream/")) { stream(r, w, p.substring(12), false); return; }
+        if (p.startsWith("/api/playable/")) { playable(r, w, p.substring(14)); return; }
         if (p.startsWith("/api/prepare/")) {
             final String id = p.substring(13);
             if ("1".equals(r.param("fresh"))) Engine.forget(id);      // la lecture vient d'échouer : adresse neuve
@@ -340,6 +341,35 @@ public final class Api implements Http.Handler {
     }
 
     // ------------------------------------------------------------------ flux audio / vidéo
+    /** Après une panne de lecture : titre lisible (ok), introuvable (gone) ou réseau en cause (net). Donne aussi la qualité du son. */
+    private void playable(Http.Req r, Http.Resp w, String id) throws Exception {
+        if (!VID.matcher(id).matches()) { w.error(400); return; }
+        String ref = localRef(id);
+        if (ref != null) {
+            String mime = J.s(J.obj(downloadsIndex(), id), "mime");
+            w.json(J.o("state", "ok", "q", J.o("src", "download", "codec", mime != null && mime.contains("mpeg") ? "mp3" : mime != null && mime.contains("webm") ? "opus" : "aac", "bytes", pf.savedSize(ref))));
+            return;
+        }
+        if ("1".equals(r.param("fresh"))) Engine.forget(id);
+        try {
+            Engine.Streams s = Engine.isExt(id) ? Engine.extStreams(id) : Engine.streams(id);
+            if (s.local != null) { w.json(J.o("state", "ok", "q", J.o("src", "cache", "codec", "mp3", "bytes", new File(s.local).length()))); return; }
+            if (s.audio == null) { w.json(J.o("state", online() ? "gone" : "net")); return; }
+            w.json(J.o("state", "ok", "q", J.o("src", "stream", "codec", s.codec == null ? "" : s.codec, "kbps", s.kbps)));
+        } catch (org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException e) {
+            w.json(J.o("state", "gone"));
+        } catch (Exception e) {
+            pf.log("playable " + id + " " + e);
+            w.json(J.o("state", online() ? "err" : "net"));
+        }
+    }
+
+    private static boolean online() {
+        for (String u : new String[]{"https://www.gstatic.com/generate_204", "https://1.1.1.1/cdn-cgi/trace"})
+            try { HttpURLConnection c = Net.open(u, "GET", new HashMap<String, String>(), 4000); c.getResponseCode(); c.disconnect(); return true; } catch (Exception ignored) { }
+        return false;
+    }
+
     private void stream(Http.Req r, Http.Resp w, String id, boolean video) throws Exception {
         if (!VID.matcher(id).matches()) { w.error(400); return; }
         if (!video) {

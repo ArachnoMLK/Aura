@@ -229,6 +229,12 @@ public class MainActivity extends Activity {
             try { storeImage(b64, name); } catch (Exception e) { android.util.Log.w("Aura", "saveImage " + e); }
         }
 
+        /** Lien d'un son : feuille de partage Android (WhatsApp, Snapchat, SMS…). */
+        @JavascriptInterface public void shareText(String text) {
+            final Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+            runOnUiThread(new Runnable() { public void run() { try { startActivity(Intent.createChooser(send, "Partager")); } catch (Exception e) { android.util.Log.w("Aura", "shareText " + e); } } });
+        }
+
         /** Story : feuille de partage Android (Instagram, Snapchat, WhatsApp…). */
         @JavascriptInterface public void shareImage(String b64, String name, String text) {
             try {

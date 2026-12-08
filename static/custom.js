@@ -13,7 +13,7 @@ const CU = {                                               // clé : [titre, aid
   size: ['Taille du contenu', 'Agrandit ou réduit les pages.', [['s', 'Petite'], ['', 'Normale'], ['l', 'Grande'], ['xl', 'Très grande']]],
   lyr: ['Taille des paroles', 'En plein écran.', [['s', 'Petite'], ['', 'Normale'], ['l', 'Grande']]],
 };
-const HOME_SECS = ['Pour toi', 'Tes mix du jour', 'Nouveautés de tes artistes', 'Écoutés récemment', 'Inspiré de', 'Reprendre l\'écoute', 'Tes podcasts', 'Tes artistes', 'Tes mixes', 'Tendances du moment', 'Ton top', 'Nouveautés rap FR'];
+const HOME_SECS = ['Pour toi', 'Tes radios', 'Tes mix du jour', 'Nouveautés de tes artistes', 'Écoutés récemment', 'Inspiré de', 'Reprendre l\'écoute', 'Tes podcasts', 'Tes artistes', 'Tes mixes', 'Tendances du moment', 'Ton top', 'Nouveautés rap FR'];
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 
 /** Mode daltonien : bleu et orange, que tous les types de daltonisme distinguent. */

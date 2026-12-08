@@ -1696,3 +1696,27 @@ body.cb .cu-col button[data-th^="#"] { width: auto; height: 32px; padding: 0 13p
   .nw-txt { flex: 1; min-height: 0; max-height: none; padding: 20px 20px calc(18px + env(safe-area-inset-bottom)); } .modal .nw h2 { font-size: 24px; margin-bottom: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .nw-disc { animation: none; } }
+
+/* ============================ PARTAGE, QUALITÉ, SWIPE (1.41) ============================ */
+.np-cover-pane, #player { touch-action: pan-y; } #np .np-cover-pane { touch-action: none; }
+.np-q { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; max-width: 100%; overflow: hidden; margin-top: 8px; padding: 3px 10px 3px 8px; border-radius: 99px; background: rgba(255,255,255,.1); color: rgba(255,255,255,.8); font-size: 12px; font-weight: 700; }
+.np-q[hidden] { display: none; } .np-q svg { width: 14px; height: 14px; } .np-q:hover { background: rgba(255,255,255,.18); }
+.qi b { font-size: 20px; } .qi p { margin-top: 6px; } .qi .dim { color: var(--sub); line-height: 1.5; margin-top: 12px; }
+.shl { display: flex; gap: 14px; align-items: center; margin-bottom: 16px; } .shl img { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; flex: none; }
+.shl b { display: block; font-size: 16px; } .shl small { display: block; color: var(--sub); margin-top: 4px; line-height: 1.4; }
+.shl-url { display: flex; gap: 8px; } .shl-url input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05); color: inherit; font: inherit; font-size: 13px; }
+.shl-yt { margin-top: 10px; width: 100%; justify-content: center; }
+.tr-h2 { margin-top: 18px; }
+.sg-mark { display: inline-flex; vertical-align: -2px; margin-right: 5px; color: color-mix(in srgb, var(--accent) 55%, #fff); } .sg-mark svg { width: 1em; height: 1em; }
+#np-title .sg-mark { vertical-align: 0; } #np-title .sg-mark svg { width: .7em; height: .7em; }
+.rp-clear { display: flex; justify-content: flex-end; margin: 4px 0 2px; } .rp-clear .btn { height: 30px; padding: 0 12px; font-size: 12.5px; gap: 6px; } .rp-clear svg { width: 15px; height: 15px; }
+
+/* ============================ RADIOS ============================ */
+.rd-cover { display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--rc) 70%, #fff) 0, var(--rc) 45%, color-mix(in srgb, var(--rc) 40%, #000) 100%); overflow: hidden; }
+.rd-cover > svg { width: 34%; height: 34%; color: #fff; filter: drop-shadow(0 4px 14px rgba(0,0,0,.35)); margin-top: -12%; }
+.rd-cover b { position: absolute; left: 0; right: 0; bottom: 22%; text-align: center; font-size: 14px; font-weight: 800; color: #fff; letter-spacing: -.01em; padding: 0 12px; text-shadow: 0 2px 10px rgba(0,0,0,.4); }
+.rd-art img { width: 100%; height: 100%; object-fit: cover; } .rd-art i { position: absolute; inset: auto 8px 8px auto; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--rc); box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.rd-art i svg { width: 18px; height: 18px; color: #fff; }
+.rd-card .cover-box { border-radius: 50%; } .rd-card .play-btn { pointer-events: none; }
+.rd-card.rd-load .cover { animation: rdPulse 1s ease-in-out infinite alternate; } @keyframes rdPulse { to { filter: brightness(1.35); } }
+.rx-link { gap: 8px; } .rx-link .set-input { flex: 1; min-width: 0; width: auto; }

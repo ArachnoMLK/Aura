@@ -845,7 +845,7 @@ def get_info(vid):
     video = vids[-1] if vids else None
     data = {
         "audio_url": i["url"], "audio_headers": i.get("http_headers") or {},
-        "audio_ext": i.get("ext"),
+        "audio_ext": i.get("ext"), "audio_kbps": round(i.get("abr") or i.get("tbr") or 0), "audio_codec": (i.get("acodec") or "").split(".")[0],
         "video_url": video["url"] if video else None,
         "video_headers": (video or {}).get("http_headers") or {},
         "video_height": (video or {}).get("height"),
@@ -1484,6 +1484,42 @@ def api_stream(vid):
             info = get_info(vid)
             return proxy(info["audio_url"], info["audio_headers"], "audio/mp4")
         raise
+
+
+GONE = re.compile(r"unavailable|private|removed|terminated|copyright|not available|does not exist|members|sign in to confirm your age|age.restricted|404", re.I)
+
+
+def online(timeout=4):
+    for u in ("https://www.gstatic.com/generate_204", "https://1.1.1.1/cdn-cgi/trace"):
+        try:
+            urllib.request.urlopen(u, timeout=timeout).close()
+            return True
+        except Exception:
+            pass
+    return False
+
+
+def local_quality(p, src):
+    return {"src": src, "codec": os.path.splitext(p)[1][1:].lower().replace("m4a", "aac").replace("webm", "opus"), "bytes": os.path.getsize(p)}
+
+
+@app.route("/api/playable/<vid>")
+def api_playable(vid):
+    """Après une panne de lecture : le titre est-il lisible (ok), introuvable (gone), ou le réseau est-il en cause (net) ?
+    Donne aussi la qualité du son (téléchargé, en cache ou en ligne)."""
+    check_id(vid)
+    dl, ca = downloaded_file(vid), cached_audio(vid)
+    if dl or ca:
+        return jsonify(state="ok", q=local_quality(dl or ca, "download" if dl else "cache"))
+    if request.args.get("fresh") == "1":
+        _info_cache.pop(vid, None)
+    try:
+        i = get_info(vid)
+        return jsonify(state="ok", q={"src": "stream", "codec": {"mp4a": "aac"}.get(i.get("audio_codec"), i.get("audio_codec") or i.get("audio_ext") or ""), "kbps": i.get("audio_kbps") or 0})
+    except Exception as ex:
+        if not online():
+            return jsonify(state="net")
+        return jsonify(state="gone" if GONE.search(str(ex)) else "err", why=str(ex)[:200])
 
 
 @app.route("/api/prepare/<vid>")

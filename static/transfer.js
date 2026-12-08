@@ -162,7 +162,9 @@ function transferModal(only = null) {
       <div id="tr-prog"></div></section>
     ${all.length ? `<section><h3>Envoyer à un ami</h3><p>Il colle le code dans son Aura, au même endroit.</p>
       <div class="tr-list">${all.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${p.id === id ? 'checked' : ''}><span>${esc(p.name)}</span><small>${p.tracks.length}</small></label>`).join('')}</div>
-      <div class="tr-acts"><button class="btn solid" id="tr-copy">Copier le code</button>${STANDALONE ? '' : `<button class="btn" id="tr-save">${icon('download')}Enregistrer un fichier</button>`}</div></section>` : ''}
+      <div class="tr-acts"><button class="btn solid" id="tr-copy">Copier le code</button>${STANDALONE ? '' : `<button class="btn" id="tr-save">${icon('download')}Enregistrer un fichier</button>`}</div>
+      <h3 class="tr-h2">Vers Spotify, Deezer, Apple Music…</h3><p>Copie la liste ou ${STANDALONE ? 'colle-la' : 'enregistre le fichier'} sur <b>tunemymusic.com</b> (gratuit) : il recrée tes playlists cochées sur l'autre plateforme.</p>
+      <div class="tr-acts"><button class="btn" id="tr-list">Copier la liste</button>${STANDALONE ? '' : `<button class="btn" id="tr-csv">${icon('download')}Fichier CSV</button>`}</div></section>` : ''}
     </div><div class="row"><button class="btn ghost" data-close>Fermer</button></div>`, m => {
     const inp = $('#tr-in', m), run = async (txt, f) => {
       const b = $('#tr-go', m); if (b.disabled) return; b.disabled = true; $('#tr-prog', m).innerHTML = '<small>Lecture de la playlist…</small>';
@@ -183,6 +185,15 @@ function transferModal(only = null) {
         inp.value = await code; inp.focus(); inp.select();
         toast(document.execCommand('copy') ? 'Code copié ✓ Envoie-le à ton ami' : 'Copie le code affiché en haut', 'check');
       }
+    });
+    const lines = l => l.flatMap(p => p.tracks.map(t => `${t.artist} - ${t.title}`)).join('\n');
+    $('#tr-list', m)?.addEventListener('click', async () => { const l = picked(); if (!l.length) return; toast(await copyText(lines(l)) ? 'Liste copiée ✓ Colle-la sur tunemymusic.com' : 'Copie impossible', 'check'); });
+    $('#tr-csv', m)?.addEventListener('click', () => {
+      const l = picked(); if (!l.length) return;
+      const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
+      const csv = '\ufeffPlaylist,Track Name,Artist Name,Album\n' + l.flatMap(p => p.tracks.map(t => [p.name, t.title, t.artist, t.album || ''].map(q).join(','))).join('\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = `${l.length === 1 ? l[0].name.replace(/[\\/:*?"<>|]+/g, '') : 'Playlists Aura'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     });
     $('#tr-save', m)?.addEventListener('click', async () => {
       const l = picked(); if (!l.length) return;
