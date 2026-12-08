@@ -1,5 +1,5 @@
 // Tests automatiques d'Aura PC (lancés par tests/pc.py, sur une copie neuve d'Aura). Chaque partie a une lettre :
-// q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · y wrapped · b blend · d dj et sorties · c fondu · w nouveautés · k raccourcis
+// q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · y wrapped · b blend · d dj et sorties · c fondu · w nouveautés · k raccourcis · g chromecast · v voix et historique
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 const prof = process.argv[2], only = (process.argv[3] || '').replace(/\s/g, ''), CHROME = process.argv[4] || 'C:/Program Files/Google/Chrome/Application/chrome.exe', PORT = process.argv[5] || '5199';
@@ -333,6 +333,48 @@ if (!only || only.includes('k')) {
   await js(`S.liked = S.liked.filter(x => x.id !== P.track.id); onHotkey('like'); 1`); await sleep(300);
   check('Ctrl+Alt+L ajoute aux titres likés', await js(`S.liked.some(x => x.id === P.track.id)`));
   await js(`setPaused(true); E.pause(); 1`);
+}
+if (!only || only.includes('g')) {
+  console.log('\n— Chromecast (faux appareil Cast sur ce PC)');
+  if (!process.env.AURA_FAKECAST) check('faux Chromecast prêt (il faut openssl, fourni avec Git)', false);
+  else {
+    const st = () => js(`fetch('http://127.0.0.1:18010/state').then(r => r.json())`);
+    await js(`fetch('/api/tv/scan', { method: 'POST' }); 1`);
+    check('le Chromecast apparaît dans « Appareils »', await until(`devices.some(d => d.name === 'Enceinte test')`, 20000));
+    const cid = await js(`devices.find(d => d.name === 'Enceinte test')?.id`);
+    await js(`S.settings.linked = true; save('settings'); playList(TT.slice(0, 4), 0, 'Essai'); 1`); await until('!E.a.paused && E.a.currentTime > 0.3', 25000);
+    await js(`transferTo(${JSON.stringify(cid)}); 1`);
+    check('le son lui est envoyé', await until(`fetch('http://127.0.0.1:18010/state').then(r => r.json()).then(s => s.loads.length >= 1 && s.bytes > 20000)`, 60000), JSON.stringify((await st())?.loads));
+    check('ici, la lecture s’arrête et pilote le Chromecast', await until(`E.a.paused && remoteDev()?.id === ${JSON.stringify(cid)} && !remoteDev().state.paused`, 20000), await js(`JSON.stringify({ p: P.paused, act: activeId, me: DEV.id, linked: S.settings.linked, devs: devices.map(d => [d.id, d.name, !!d.state?.track, d.state?.paused]) })`));
+    await js(`togglePlay(); 1`);
+    check('pause depuis Aura', await until(`fetch('http://127.0.0.1:18010/state').then(r => r.json()).then(s => s.player === 'PAUSED')`, 10000));
+    await js(`togglePlay(); 1`); await until(`fetch('http://127.0.0.1:18010/state').then(r => r.json()).then(s => s.player === 'PLAYING')`, 10000);
+    await js(`setVolume(.3); 1`);
+    check('volume depuis Aura', await until(`fetch('http://127.0.0.1:18010/state').then(r => r.json()).then(s => Math.abs(s.volume - .3) < .01)`, 10000));
+    await js(`fetch('http://127.0.0.1:18010/finish'); 1`);
+    check('son fini : le suivant est envoyé tout seul', await until(`fetch('http://127.0.0.1:18010/state').then(r => r.json()).then(s => s.loads.length >= 2 && s.player === 'PLAYING')`, 60000), JSON.stringify((await st())?.loads?.map(l => l.title)));
+    await js(`listenHere(); 1`);
+    check('« Écouter ici » : le Chromecast s’arrête et le son revient ici', await until(`!P.paused && !E.a.paused && !remoteDev()`, 30000) && (await st())?.stops >= 1, await js(`JSON.stringify({ p: P.paused, ap: E.a.paused, rd: remoteDev()?.name, act: activeId, me: DEV.id })`) + ' ' + JSON.stringify((await st())?.msgs?.slice(-8)) + ' stops ' + (await st())?.stops);
+    await js(`setPaused(true); E.pause(); S.settings.linked = false; save('settings'); 1`);
+  }
+}
+if (!only || only.includes('v')) {
+  console.log('\n— Assistant Google (« Ok Google, mets … sur Aura ») et historique des nouveautés');
+  await js(`S.playlists.push({ id: 'pl-voix', name: 'Sport du matin', tracks: TT.slice(2, 6), created: Date.now() }); TT.slice(0, 3).forEach(t => isLiked(t.id) || toggleLike(t)); 1`);
+  await js(`auraVoice('mets la playlist sport du matin sur Aura'); 1`); await sleep(800);
+  check('« mets la playlist Sport du matin »', await js(`P.ctxName === 'Sport du matin'`), await js('P.ctxName'));
+  await js(`auraVoice('mes titres likés'); 1`); await sleep(800);
+  check('« mes titres likés »', await js(`P.ctxName === 'Titres likés'`), await js('P.ctxName'));
+  await js(`auraVoice('Angèle Balance ton quoi'); 1`);
+  check('« Angèle Balance ton quoi » : recherche puis radio', await until(`/^Radio ·/.test(P.ctxName) && /ang/i.test(P.track?.artist || '')`, 20000), await js(`P.ctxName + ' — ' + P.track?.title`));
+  await js(`setPaused(true); E.pause(); S.playlists = S.playlists.filter(p => p.id !== 'pl-voix'); 1`);
+  await js(`newsOpen(NEWS[2].v - 1); 1`); await sleep(500);
+  check('3 mises à jour ratées : chacune sous son titre « Version 1.xx »', await js(`document.querySelectorAll('.nw-v').length === 3 && /3 mises à jour/.test(document.querySelector('.nw h2').textContent)`), await js(`[...document.querySelectorAll('.nw-v')].map(x => x.textContent).join(', ')`));
+  await js('closeModal(); 1'); await sleep(400);
+  await js(`go({ v: 'settings' }); 1`); await sleep(800); await js(`document.querySelector('#set-news').click(); 1`); await sleep(500);
+  check('Réglages : historique complet, version par version', await js(`document.querySelectorAll('.nw-v').length === NEWS.length && /Historique/.test(document.querySelector('.nw h2').textContent)`), String(await js(`document.querySelectorAll('.nw-v').length`)));
+  await shot('nouveautes_historique');
+  await js('closeModal(); 1'); await sleep(400);
 }
 if (!only || only.includes('c')) {
   console.log('\n— Fondu enchaîné');

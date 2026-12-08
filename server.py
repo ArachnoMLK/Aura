@@ -10,6 +10,7 @@ import yt_dlp
 import maj                # mises à jour depuis GitHub
 import tv                 # télés et enceintes du réseau (DLNA)
 import hotkeys            # raccourcis clavier globaux (Windows)
+import cast               # Chromecast, Google Home / Nest (se branche sur tv.py)
 import taste
 import jamplus            # Jam : votes, sondages, jeux, récap
 import ytup               # yt-dlp mis à jour tout seul

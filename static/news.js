@@ -7,6 +7,7 @@
    ===================================================================== */
 'use strict';
 const NEWS = [
+  { v: 45, items: [['tv', 'Chromecast et Google Home', 'Tes Chromecast, enceintes Google/Nest et télés Google TV apparaissent dans Appareils : envoie-leur la musique en un clic. Aura doit tourner sur le PC.'], ['mic', '« Ok Google, mets … sur Aura »', 'Sur le téléphone et dans Android Auto : demande une playlist, tes titres likés ou un artiste, Aura le lance.'], ['sparkle', 'Nouveautés version par version', 'Si tu as raté plusieurs mises à jour, chacune a son titre. L’historique complet est dans Réglages > Nouveautés d’Aura.']], fix: ['Une notification de sortie touchée appli fermée ouvre bien l’album.'] },
   { v: 44, items: [['keyboard', 'Raccourcis partout sur le PC', 'Ctrl+Alt+P lecture/pause, Ctrl+Alt+→ et ← son suivant/précédent, Ctrl+Alt+↑ et ↓ volume, Ctrl+Alt+L j’aime. Ça marche même quand Aura est caché derrière une autre fenêtre. À couper dans Réglages > Lecture.']], fix: ['Les touches multimédia du clavier gèrent aussi « Stop », l’avance et le retour rapide.'] },
   { v: 43, items: [['sparkle', 'Ton Wrapped', 'Ton année en musique en plein écran : minutes, sons et artistes préférés, ton moment, tes découvertes et ton aura musicale. Sur l’accueil en décembre et janvier, ou dans ton récap « Cette année ».'], ['users', 'Blend', 'Une playlist qui mélange tes goûts et ceux d’un autre profil, avec votre % de goûts en commun. Bibliothèque > Blend.'], ['mic', 'Ton DJ', 'Une voix présente tes sons de temps en temps, comme à la radio. À activer dans Réglages > Lecture.'], ['radio', 'Alertes de sorties', 'Une notification le jour où un de tes artistes sort un son. Sur le téléphone, même appli fermée.']], fix: ['Une fenêtre ouverte juste après en avoir fermé une ne disparaît plus.'] },
   { v: 42, items: [['wifi', 'Le son suivant est déjà prêt', 'Sur le téléphone, le prochain son se charge en entier pendant que tu écoutes : en 4G faible, l’enchaînement ne coupe plus.'], ['folder', 'Sauvegarde automatique', 'Sur PC, tes playlists, likés et goûts sont sauvegardés chaque jour (les 10 dernières gardées). Réglages > Téléchargements pour en restaurer une.'], ['download', 'Lecteur YouTube toujours à jour', 'Sur PC, Aura met à jour son lecteur YouTube tout seul, et tout de suite si des sons refusent de se lancer.'], ['sparkle', 'Versions d’essai', 'Dans Réglages > Mises à jour, reçois les nouvelles versions avant tout le monde pour les tester.'], ['check', 'Signaler un problème', 'Réglages > Mises à jour : un rapport avec les erreurs récentes, à copier ou envoyer en un geste.']], fix: ['Une radio lente à se préparer ne remplace plus le son que tu as lancé entre-temps.'] },
@@ -19,14 +20,18 @@ const NEWS = [
   { v: 35, items: [['heart', 'Une sélection « Pour toi »', 'Sur l\'accueil, des sons choisis selon l\'heure et ce que tu écoutes.']] },
 ];
 
-/** fenêtre des nouveautés : la version sort comme un disque, les changements sont la liste des titres */
-function newsOpen(since = NEWS[0].v - 1) {
-  const l = NEWS.filter(n => n.v > since), items = l.flatMap(n => n.items || []), fix = l.flatMap(n => n.fix || []);
+/** fenêtre des nouveautés : la version sort comme un disque, les changements sont la liste des titres.
+    Plusieurs versions d'un coup (ou l'historique complet) : chacune garde son titre « Version 1.xx ». */
+function newsOpen(since = NEWS[0].v - 1, { all = false } = {}) {
+  const l = NEWS.filter(n => n.v > since);
+  const block = n => (n.items || []).map(([ic, t, d]) => `<div class="nw-it">${icon(ic)}<div><b>${esc(t)}</b><p>${esc(d)}</p></div></div>`).join('')
+    + (n.fix?.length ? `<div class="nw-it">${icon('check')}<div><b>Corrigé</b>${n.fix.map(f => `<p>${esc(f)}</p>`).join('')}</div></div>` : '');
+  const body = l.length > 1 ? l.map(n => `<h3 class="nw-v">Version 1.${n.v}</h3>${block(n)}`).join('') : l.map(block).join('');
+  const title = all ? 'Historique des versions' : l.length > 1 ? `${l.length} mises à jour d’un coup` : 'Aura a du nouveau';
   modal(`<div class="nw"><div class="nw-art" aria-hidden="true"><div class="nw-disc"><i></i></div><div class="nw-sleeve"><span>aura</span><b>1.${NEWS[0].v}</b></div></div>
-    <div class="nw-txt"><h2>Aura a du nouveau</h2>
-      <div class="nw-list" tabindex="0">${items.map(([ic, t, d]) => `<div class="nw-it">${icon(ic)}<div><b>${esc(t)}</b><p>${esc(d)}</p></div></div>`).join('')}
-      ${fix.length ? `<div class="nw-it">${icon('check')}<div><b>Corrigé</b>${fix.map(f => `<p>${esc(f)}</p>`).join('')}</div></div>` : ''}</div>
-      <button class="btn solid" data-close>C'est parti</button></div></div>`, m => $('.nw .btn', m).focus({ preventScroll: true }));
+    <div class="nw-txt"><h2>${title}</h2>
+      <div class="nw-list" tabindex="0">${body}</div>
+      <button class="btn solid" data-close>${all ? 'Fermer' : 'C’est parti'}</button></div></div>`, m => $('.nw .btn', m).focus({ preventScroll: true }));
 }
 /** au démarrage : une seule fois par version, et jamais par-dessus une autre fenêtre */
 async function newsCheck() {

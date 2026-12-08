@@ -1819,3 +1819,5 @@ body.calm #wrapped *, body.calm #wrapped { animation: none !important; transitio
 .bl-by { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--a) 30%, transparent); white-space: nowrap; }
 .bl-by.them { background: color-mix(in srgb, var(--b) 30%, transparent); }
 .bl-by.both { background: linear-gradient(90deg, color-mix(in srgb, var(--a) 40%, transparent), color-mix(in srgb, var(--b) 40%, transparent)); }
+.nw-v { position: sticky; top: 0; z-index: 1; margin: 14px 0 2px; padding: 6px 0; font-size: 13px; font-weight: 600; color: var(--sub); background: rgb(30,30,36); }
+.nw-v:first-child { margin-top: 0; }

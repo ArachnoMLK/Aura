@@ -89,6 +89,9 @@ public class MediaService extends android.service.media.MediaBrowserService {
             @Override public void onSkipToPrevious() { MainActivity.js("auraNative('prev')"); }
             @Override public void onStop() { MainActivity.js("auraNative('pause')"); }
             @Override public void onPlayFromMediaId(String mid, android.os.Bundle extras) { playFromId(mid); }
+            @Override public void onPlayFromSearch(String query, android.os.Bundle extras) {   // voix : Assistant, Android Auto
+                runJs("window.auraVoice && auraVoice(" + com.grack.nanojson.JsonWriter.string(query == null ? "" : query) + ")");
+            }
             @Override public void onSeekTo(long pos) { MainActivity.js("auraNative('seek'," + (pos / 1000.0) + ")"); }
         });
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -133,7 +136,8 @@ public class MediaService extends android.service.media.MediaBrowserService {
         session.setMetadata(md.build());
         session.setPlaybackState(new PlaybackState.Builder()
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
-                        | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID)
+                        | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID
+                        | PlaybackState.ACTION_PLAY_FROM_SEARCH)
                 .setState(play ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, (long) (pos * 1000), play ? 1f : 0f)
                 .build());
 
@@ -266,7 +270,11 @@ public class MediaService extends android.service.media.MediaBrowserService {
         if (mid == null || !mid.startsWith("p:")) return;
         int c = mid.lastIndexOf(':');
         String lid = mid.substring(2, c), idx = mid.substring(c + 1);
-        String js = "window.auraPlayFrom && auraPlayFrom(" + com.grack.nanojson.JsonWriter.string(lid) + "," + idx + ")";
+        runJs("window.auraPlayFrom && auraPlayFrom(" + com.grack.nanojson.JsonWriter.string(lid) + "," + idx + ")");
+    }
+
+    /** Exécute dans l'interface, en l'ouvrant d'abord si elle est fermée. */
+    private void runJs(String js) {
         if (MainActivity.web != null) MainActivity.js(js);
         else {
             MainActivity.pendingJs = js;

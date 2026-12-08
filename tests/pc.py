@@ -42,7 +42,16 @@ def main():
         shutil.copytree(os.path.join(AURA, "static"), os.path.join(copy, "static"))
         os.makedirs(os.path.join(copy, "android"))
         shutil.copy2(os.path.join(AURA, "android", "version.txt"), os.path.join(copy, "android"))
-        env = dict(os.environ, AURA_DL_DIR=os.path.join(tmp, "musique"), AURA_NO_BROWSER="1", AURA_NO_YTUP="1", AURA_NO_RESTART="1", PYTHONIOENCODING="utf-8")
+        env = dict(os.environ, AURA_DL_DIR=os.path.join(tmp, "musique"), AURA_NO_BROWSER="1", AURA_NO_YTUP="1", AURA_NO_RESTART="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        fake = None                               # faux Chromecast (certificat fait par openssl, fourni avec Git)
+        ossl = shutil.which("openssl") or next((p for p in [r"C:\Program Files\Git\usr\bin\openssl.exe", r"C:\Program Files\Git\mingw64\bin\openssl.exe"] if os.path.exists(p)), None)
+        if ossl:
+            cert, key = os.path.join(tmp, "cast.pem"), os.path.join(tmp, "cast.key")
+            subprocess.run([ossl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2", "-subj", "/CN=fakecast"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if os.path.exists(cert):
+                fake = subprocess.Popen([sys.executable, os.path.join(HERE, "fakecast.py"), cert, key, "18009", "18010"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                env["AURA_CAST_HOSTS"] = "127.0.0.1:18009:Enceinte test"
         log = open(os.path.join(tmp, "serveur.log"), "w", encoding="utf-8")
         srv = subprocess.Popen([sys.executable, "-c", f"import server; server.PORT = {PORT}; import tv; tv.C.PORT = {PORT}; server.app.run(host='127.0.0.1', port={PORT}, threaded=True)"],
                                cwd=copy, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -50,7 +59,8 @@ def main():
             if not up():
                 log.close(); print(open(os.path.join(tmp, "serveur.log"), encoding="utf-8").read()[-3000:])
                 sys.exit("La copie de test d'Aura n'a pas démarré.")
-            r = subprocess.run(["node", os.path.join(HERE, "pc.mjs"), os.path.join(tmp, "chrome"), " ".join(sys.argv[1:]), CHROME, str(PORT)])
+            r = subprocess.run(["node", os.path.join(HERE, "pc.mjs"), os.path.join(tmp, "chrome"), " ".join(sys.argv[1:]), CHROME, str(PORT)],
+                               env=dict(os.environ, AURA_FAKECAST="1" if fake else ""))
             code = r.returncode
         finally:
             try:
@@ -61,7 +71,11 @@ def main():
                 srv.wait(8)
             except Exception:
                 srv.kill()
+            if fake:
+                fake.kill()
             log.close()
+            if code:                              # en cas d'échec : les erreurs des télés / Chromecast du journal
+                print(chr(10).join(l for l in open(os.path.join(tmp, "serveur.log"), encoding="utf-8", errors="replace").read().splitlines() if l.startswith(("tv ", "cast ")))[-1500:])
             time.sleep(1.5)                       # Chrome lâche ses fichiers avant le nettoyage du dossier temporaire
     print("\nTESTS PC :", "tout est bon" if code == 0 else "ÉCHEC", flush=True)
     return code

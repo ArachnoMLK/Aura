@@ -172,6 +172,13 @@ public class MainActivity extends Activity {
             i.setData(null);
             return;
         }
+        if (i != null && android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(i.getAction())) {   // « Ok Google, mets … sur Aura »
+            String q = i.getStringExtra(android.app.SearchManager.QUERY);
+            String code = "window.auraVoice && auraVoice(" + J.str(q == null ? "" : q) + ")";
+            if (web != null && web.getProgress() == 100) js(code); else pendingJs = code;
+            i.setAction(null);
+            return;
+        }
         if (i != null && "aura.RELEASE".equals(i.getAction()) && i.getStringExtra("album") != null) {     // notification d'une sortie
             String code = "window.go && go({ v: 'album', id: " + J.str(i.getStringExtra("album")) + " })";
             if (web != null && web.getProgress() == 100) js(code); else pendingJs = code;

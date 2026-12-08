@@ -1856,7 +1856,7 @@ function viewSettings(v) {
       <div class="set-row" id="set-data-row"><div class="lab"><b>Données locales</b><small>${S.liked.length} likés · ${S.playlists.length} playlists · ${Object.keys(S.downloads).length} téléchargés</small></div><button class="btn" id="export">Exporter</button><button class="btn" id="import">Importer</button></div>
     </div>
     ${GUEST ? '' : `<div class="set-group"><h2>Mises à jour</h2>
-      <div class="set-row"><div class="lab"><b>Nouveautés d'Aura</b><small>Ce qui a changé dans les dernières versions.</small></div><button class="btn" id="set-news">${icon('sparkle')}Voir</button></div>
+      <div class="set-row"><div class="lab"><b>Nouveautés d'Aura</b><small>Ce qui a changé, version par version.</small></div><button class="btn" id="set-news">${icon('sparkle')}Voir</button></div>
       ${IS_LAN && !STANDALONE ? '' : sw('beta', 'Versions d’essai', 'Reçois les nouvelles versions avant tout le monde, pour les tester. Elles peuvent avoir des bugs.')}
       <div class="set-row"><div class="lab"><b>Signaler un problème</b><small>Un rapport avec les erreurs récentes et la version, à copier ou envoyer.</small></div><button class="btn" id="set-bug">Rapport</button></div>
       ${IS_LAN && !STANDALONE ? '' : `
@@ -1877,7 +1877,7 @@ function viewSettings(v) {
   $$('[data-sleep]', v).forEach(b => b.onclick = () => { setSleep(b.dataset.sleep); rerender(); });
   $('#dev-name', v).onchange = e => { DEV.name = e.target.value.trim() || DEV.name; store.set('device', DEV); connectEvents(); toast('Nom enregistré', 'check'); };
   $('#set-devices', v).onclick = devicesModal;
-  $('#set-news', v)?.addEventListener('click', () => newsOpen(34));
+  $('#set-news', v)?.addEventListener('click', () => newsOpen(0, { all: true }));
   $('#set-bug', v)?.addEventListener('click', openErrReport);
   $('#rel-notif', v)?.addEventListener('click', async e => {
     const b = e.currentTarget, on = st.relNotif === false;
@@ -3655,7 +3655,7 @@ async function boot() {
   L.trOn = !!S.settings.lyricsTr;
   watchAudioOut();
   if (STANDALONE) { alarmSchedule(true); setTimeout(pushBrowse, 4000); setInterval(pushBrowse, 5 * 60000); }
-  if (window.AuraNative?.takePending) setTimeout(() => { const pj = AuraNative.takePending(); if (/^window\.(auraAlarm|auraPlayFrom|auraJoin) && /.test(pj || '')) new Function(pj)(); }, 1800);   // ouvert par le réveil / Android Auto
+  if (window.AuraNative?.takePending) setTimeout(() => { const pj = AuraNative.takePending(); if (/^window\.(auraAlarm|auraPlayFrom|auraJoin|auraVoice|go) && /.test(pj || '')) new Function(pj)(); }, 1800);   // ouvert par le réveil / Android Auto
   setTimeout(() => checkReleases(), 15000); setInterval(() => checkReleases(), 3600e3);
   if (STANDALONE) document.addEventListener('visibilitychange', () => { if (!document.hidden) releaseTakeNative(); });
   if (new URLSearchParams(location.search).has('paired')) { history.replaceState(null, '', '/'); setTimeout(() => toast('Téléphone connecté à ton PC ✓', 'check'), 1200); }
@@ -3915,6 +3915,27 @@ function pushBrowse() {
 window.auraPlayFrom = (lid, idx) => {
   const src = lid === 'liked' ? S.liked : lid === 'recents' ? S.recents : S.playlists.find(p => p.id === lid)?.tracks;
   if (src?.length) playList(src, Math.max(0, Math.min(src.length - 1, +idx || 0)), lid === 'liked' ? 'Titres likés' : lid === 'recents' ? 'Écoutés récemment' : S.playlists.find(p => p.id === lid)?.name || '');
+};
+
+/* « Ok Google, mets Stromae sur Aura », « … mes titres likés sur Aura », ou une recherche vocale dans Android Auto. */
+window.auraVoice = async q => {
+  const n = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  let w = n(q).replace(/ sur aura$/, '');
+  for (let i = 0; i < 3; i++) w = w.replace(/^(mets|met|joue|lance|ecoute|play|la|le|les|ma|mon|playlist) /, '');
+  if (!w || /^(musique|de la musique|aura|quelque chose)$/.test(w)) {
+    if (P.track) return P.paused && togglePlay();
+    if (S.liked.length) return playList(S.liked, Math.floor(Math.random() * S.liked.length), 'Titres likés');
+  }
+  if (/^(mes )?(titres|sons|chansons)? ?(likes|aimes|preferes|favoris)$/.test(w)) return S.liked.length && playList(S.liked, 0, 'Titres likés');
+  const pl = S.playlists.find(p => n(p.name) === w) || S.playlists.find(p => w.length > 3 && n(p.name).includes(w));
+  if (pl?.tracks?.length) return playList(pl.tracks, 0, pl.name);
+  const mine = [...S.liked, ...S.playlists.flatMap(p => p.tracks || [])].find(t => n(`${t.title} ${t.artist}`).includes(w) || n(`${t.title} de ${t.artist}`) === w);
+  if (OFFLINE) { if (mine) return startRadio(mine); return toast('Hors ligne : je ne trouve pas ça dans tes sons', 'wifi'); }
+  try {
+    const r = (await search(q, 8)).filter(t => t?.id && !t.ep);
+    if (!r.length) return toast(`Rien trouvé pour « ${q} »`, 'search');
+    startRadio(r[0]);
+  } catch { if (mine) startRadio(mine); else toast('Recherche impossible pour le moment', 'wifi'); }
 };
 
 /* ============================ MODE HORS LIGNE ============================ */

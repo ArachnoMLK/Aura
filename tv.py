@@ -9,7 +9,8 @@ from flask import abort, jsonify, request, send_file
 
 C = None                                     # contexte donné par server.py
 TOKEN = secrets.token_urlsafe(12)            # la télé ne sait pas s'appairer : adresse secrète, valable jusqu'à l'arrêt d'Aura
-TVS = {}                                     # id -> Tv
+TVS = {}                                     # id -> Tv (ou cast.Cast)
+EXTRA = []                                   # autres recherches d'appareils (cast.py)
 _scan_lock = threading.Lock()
 AVT, RC = "urn:schemas-upnp-org:service:AVTransport:1", "urn:schemas-upnp-org:service:RenderingControl:1"
 
@@ -142,19 +143,19 @@ class Tv:
     def seek(self, t):
         self.t, self.at = max(0, float(t or 0)), time.time()
         if self.loaded:
-            self.quiet(AVT, "Seek", {"Unit": "REL_TIME", "Target": hms(self.t)})
+            self.do_seek(self.t)
         elif self.load is not None:
             self.load = self.t
 
     def pause(self):
         self.t, self.at, self.paused = self.now(), time.time(), True
         if self.loaded:
-            self.quiet(AVT, "Pause")
+            self.do_pause()
 
     def stop(self):
         """Arrête la télé et la rend disponible."""
         if self.loaded or self.started:
-            self.quiet(AVT, "Stop")
+            self.do_stop()
         self.reset()
         self.report()
         self.owner = None
@@ -205,7 +206,7 @@ class Tv:
                 self.pause()
             elif self.loaded:
                 self.paused, self.at = False, time.time()
-                self.quiet(AVT, "Play", {"Speed": 1})
+                self.do_play()
             else:
                 self.go(self.track, self.t)
         elif cmd == "next":
@@ -216,7 +217,7 @@ class Tv:
             self.seek(d.get("t"))
         elif cmd == "volume":
             self.vol = min(1, max(0, float(d.get("v") or 0)))
-            self.quiet(RC, "SetVolume", {"Channel": "Master", "DesiredVolume": round(self.vol * 100)})
+            self.do_vol(self.vol)
         elif cmd == "shuffle":
             self.shuffle = not self.shuffle
             self.mix()
@@ -228,10 +229,24 @@ class Tv:
             C.push({"type": "cmd", "cmd": "play-session", "data": snap, "from": self.id, "fromName": self.name}, only=d.get("to"))
             return self.stop()
 
-    # ---- lecture
-    def start(self):
-        """Donne à la télé l'adresse du titre, puis lance la lecture."""
-        t, at, self.load = self.track, self.load, None
+    # ---- commandes envoyées à l'appareil (cast.Cast les remplace)
+    def do_play(self):
+        self.quiet(AVT, "Play", {"Speed": 1})
+
+    def do_pause(self):
+        self.quiet(AVT, "Pause")
+
+    def do_seek(self, t):
+        self.quiet(AVT, "Seek", {"Unit": "REL_TIME", "Target": hms(t)})
+
+    def do_stop(self):
+        self.quiet(AVT, "Stop")
+
+    def do_vol(self, v):
+        self.quiet(RC, "SetVolume", {"Channel": "Master", "DesiredVolume": round(v * 100)})
+
+    def media(self, t):
+        """Adresse du son (vue par l'appareil), son type et l'adresse de la pochette."""
         vid = t["id"]
         if vid.startswith("rs_"):
             ext, mime = "mp3", "audio/mpeg"
@@ -241,15 +256,23 @@ class Tv:
                 raise RuntimeError("son introuvable")
             ext = os.path.splitext(f)[1].lstrip(".").lower()
             mime = "audio/mpeg" if ext == "mp3" else "audio/mp4" if ext in ("m4a", "mp4") else mimetypes.guess_type(f)[0] or "audio/mpeg"
-        if not self.q.empty():               # une autre commande est arrivée pendant le chargement
-            self.load = at
-            return
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect((self.host, 9))            # adresse de ce PC vue par la télé (aucun paquet n'est envoyé)
         root = f"http://{s.getsockname()[0]}:{C.PORT}/tv/{TOKEN}/"
         s.close()
-        url, e = f"{root}{vid}.{ext}", html.escape
-        art = f"<upnp:albumArtURI>{e(root)}art?u={urllib.parse.quote(t['thumb'], safe='')}</upnp:albumArtURI>" if t.get("thumb") else ""
+        art = f"{root}art?u={urllib.parse.quote(t['thumb'], safe='')}" if t.get("thumb") else ""
+        return f"{root}{vid}.{ext}", mime, art
+
+    # ---- lecture
+    def start(self):
+        """Donne à la télé l'adresse du titre, puis lance la lecture."""
+        t, at, self.load = self.track, self.load, None
+        url, mime, art = self.media(t)
+        if not self.q.empty():               # une autre commande est arrivée pendant le chargement
+            self.load = at
+            return
+        e = html.escape
+        art = f"<upnp:albumArtURI>{e(art)}</upnp:albumArtURI>" if art else ""
         flags = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
         meta = ('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" '
                 'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1">'
@@ -408,6 +431,11 @@ def scan():
                 changed |= bool(add(l))
             except Exception as ex:
                 print("tv", l, ex)
+        for more in EXTRA:                   # Chromecast & co
+            try:
+                changed |= bool(more())
+            except Exception as ex:
+                print("tv", ex)
         for tid, tv in list(TVS.items()):    # télé éteinte ou débranchée
             if not tv.track and time.time() - tv.seen > 400:
                 with C.clients_lock:
