@@ -1,4 +1,5 @@
 // Tests automatiques d'Aura PC (lancés par tests/pc.py, sur une copie neuve d'Aura). Chaque partie a une lettre :
+// j file d'attente vérifiée à l'avance · z sons filtrés par le réseau mobile · u tous les boutons, page par page (PC et format téléphone)
 // q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · y wrapped · b blend · d dj et sorties · c fondu · w nouveautés · k raccourcis · g chromecast · v voix et historique
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -24,7 +25,7 @@ await js(`(() => {
   window.FAIL = {}; window.LOG = []; window.PLAYSTATE = null;
   const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
   Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: d.get, set(v) { const k = String(v).split('/').pop(); const bad = FAIL[k] > 0; if (bad) FAIL[k]--; LOG.push((bad ? 'ECHEC ' : 'ok ') + k); d.set.call(this, bad ? '/api/stream/__/' + k : v); } });
-  const of = fetch; window.fetch = (u, o) => { if (PLAYSTATE && String(u).includes('/api/playable/')) { LOG.push('playable ' + PLAYSTATE); return Promise.resolve(new Response(JSON.stringify({ state: PLAYSTATE }), { headers: { 'Content-Type': 'application/json' } })); } return of(u, o); };
+  const of = fetch; window.fetch = (u, o) => { const pm = String(u).split('/api/playable/')[1]?.split('?')[0]; if (pm && window.PSTATE?.[pm]) return Promise.resolve(new Response(JSON.stringify({ state: PSTATE[pm] }), { headers: { 'Content-Type': 'application/json' } })); if (PLAYSTATE && String(u).includes('/api/playable/')) { LOG.push('playable ' + PLAYSTATE); return Promise.resolve(new Response(JSON.stringify({ state: PLAYSTATE }), { headers: { 'Content-Type': 'application/json' } })); } return of(u, o); };
   const o = toast; toast = (...a) => { LOG.push('toast: ' + a[0]); return o(...a); };
   S.settings.shuffle = false; S.settings.smart = false; S.settings.crossfade = 0; S.settings.autoplay = false; save('settings');
 })(); 1`);
@@ -36,6 +37,8 @@ if (!only || only.includes('q')) {
   const r = await js(`fetch('/api/playable/' + ${T(0)}).then(r => r.json())`);
   check('un son normal est lisible', r?.state === 'ok', JSON.stringify(r));
   check('la qualité est connue (codec + débit)', !!(r?.q?.codec && (r.q.kbps || r.q.bytes)), JSON.stringify(r?.q));
+  const st = await js(`(async () => { const t0 = Date.now(); const r = await fetch('/api/stream/' + TT[11].id, { headers: { Range: 'bytes=0-99999' } }); const b = await r.arrayBuffer(); return r.status + ' ' + b.byteLength + ' octets en ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'; })()`);
+  check('un son jamais préparé se lit directement (délai imposé par YouTube respecté)', /^20[06] 100000 /.test(st || ''), st);
   const g = await js(`fetch('/api/playable/zzzzzzzzzz1').then(r => r.json())`);
   check('un son inexistant n\'est pas « lisible »', g?.state === 'gone' || g?.state === 'err', JSON.stringify(g));
   await js(`playList(TT.slice(0, 6), 0, 'Essai'); 1`); await until(`!E.a.paused && E.a.currentTime > 0.5`, 20000);
@@ -48,7 +51,7 @@ if (!only || only.includes('q')) {
 
 if (!only || only.includes('n')) {
   console.log('\n— Réseau faible : on attend au lieu de passer');
-  await js(`LOG = []; P.errors = 0; P.retry = null; PLAYSTATE = 'net'; FAIL[${T(1)}] = 99; playList(TT.slice(0, 6), 1, 'Essai'); 1`);
+  await js(`LOG = []; QCHK.clear(); P.errors = 0; P.retry = null; PLAYSTATE = 'net'; FAIL[${T(1)}] = 99; playList(TT.slice(0, 6), 1, 'Essai'); 1`);
   await sleep(9000);
   check('le son n\'a PAS été passé', await js(`P.track.id === ${T(1)}`), await js(`LOG.filter(x => /toast|playable/.test(x)).slice(0, 4).join(' | ')`));
   check('le message « Connexion trop faible » apparaît', await js(`LOG.some(x => /Connexion trop faible/.test(x))`));
@@ -58,23 +61,61 @@ if (!only || only.includes('n')) {
   check('la connexion revient : le même son reprend', back, await js(`LOG.filter(x => /toast/.test(x)).slice(-2).join(' | ')`));
   check('le message d\'attente a disparu', await js(`![...document.querySelectorAll('.toast')].some(t => /Connexion trop faible/.test(t.textContent) && !t.classList.contains('out'))`));
   console.log('  — un son vraiment introuvable, lui, est passé');
-  await js(`LOG = []; P.errors = 0; P.retry = null; PLAYSTATE = 'gone'; FAIL[${T(2)}] = 99; playList(TT.slice(0, 6), 2, 'Essai'); 1`);
+  await js(`LOG = []; QCHK.clear(); P.errors = 0; P.retry = null; PLAYSTATE = 'gone'; FAIL[${T(2)}] = 99; playList(TT.slice(0, 6), 2, 'Essai'); 1`);
   const sk = await until(`P.track.id === ${T(3)}`, 15000);
   check('le son introuvable est passé au suivant', sk, await js(`LOG.filter(x => /toast/.test(x)).join(' | ')`));
   console.log('  — en pause pendant l\'attente : on ne relance rien tout seul');
-  await js(`LOG = []; P.errors = 0; P.retry = null; PLAYSTATE = 'net'; FAIL[${T(4)}] = 99; playList(TT.slice(0, 6), 4, 'Essai'); 1`);
+  await js(`LOG = []; QCHK.clear(); P.errors = 0; P.retry = null; PLAYSTATE = 'net'; FAIL[${T(4)}] = 99; playList(TT.slice(0, 6), 4, 'Essai'); 1`);
   await until(`LOG.some(x => /Connexion trop faible/.test(x))`, 12000); await js(`togglePlay(); 1`); await sleep(6000);
   check('en pause, le son reste et la lecture ne repart pas', await js(`P.track.id === ${T(4)} && P.paused && !P.waitNet`));
   await js(`FAIL[${T(4)}] = 0; PLAYSTATE = null; togglePlay(); 1`);
-  check('la reprise relance le son', await until(`P.track.id === ${T(4)} && !E.a.paused && E.a.currentTime > 0.3`, 20000));
+  check('la reprise relance le son', await until(`P.track.id === ${T(4)} && !E.a.paused && E.a.currentTime > 0.3`, 20000), await js(`JSON.stringify({ id: P.track.id === TT[4].id, P: P.paused, ap: E.a.paused, ct: E.a.currentTime, err: E.a.error?.code, src: E.a.src.split('/').slice(-2).join('/'), rs: E.a.readyState, ns: E.a.networkState, wait: !!P.waitNet, retry: P.retry, log: LOG.slice(-6) })`));
   console.log('  — « Passer » pendant l\'attente');
-  await js(`LOG = []; P.errors = 0; P.retry = null; PLAYSTATE = 'net'; FAIL[${T(0)}] = 99; playList(TT.slice(0, 6), 0, 'Essai'); 1`);
+  await js(`LOG = []; QCHK.clear(); P.errors = 0; P.retry = null; PLAYSTATE = 'net'; FAIL[${T(0)}] = 99; playList(TT.slice(0, 6), 0, 'Essai'); 1`);
   await until(`LOG.some(x => /Connexion trop faible/.test(x))`, 12000);
   await js(`[...document.querySelectorAll('.toast')].find(t => /Connexion trop faible/.test(t.textContent))?.querySelector('button')?.click(); 1`);
   check('« Passer » passe au son suivant', await until(`P.track.id === ${T(1)}`, 8000));
   await js(`PLAYSTATE = null; FAIL = {}; 1`);
 }
 
+if (!only || only.includes('z')) {
+  console.log('\n— Réseau mobile qui filtre des sons (mode restreint YouTube)');
+  await js(`closeModal?.(); P.user = []; P.sugg = []; S.settings.shuffle = false; S.settings.smart = false; LOG = []; QCHK.clear(); P.errors = 0; P.retry = null; P._filt = 0; S.wifiLater = []; PLAYSTATE = 'filtered'; [0, 1, 2, 3].forEach(i => FAIL[TT[i].id] = 99); S.settings.autoplay = false; playList(TT.slice(0, 6), 0, 'Essai'); 1`);
+  const went = await until(`P.track.id === TT[4].id`, 30000);
+  check('4 sons filtrés d’affilée sont passés sans arrêter la lecture', went && await js(`!P.paused`), await js(`P.track.title + ' — ' + LOG.filter(x => /toast/.test(x)).join(' | ')`));
+  check('un seul message, qui explique le filtrage et le Wi-Fi', await js(`LOG.filter(x => /filtre certains sons/.test(x)).length === 1 && !LOG.some(x => /pas disponible|lecture arrêtée/.test(x))`));
+  check('les sons filtrés sont gardés pour le Wi-Fi', await js(`[0, 1, 2, 3].every(i => S.wifiLater.some(t => t.id === TT[i].id)) && JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => /wifiLater/.test(k)) || 'null') || '[]').length >= 4`));
+  check('le son suivant (lisible) est bien joué', await until(`P.track.id === TT[4].id && !E.a.paused && E.a.currentTime > 0.3`, 20000));
+  await js(`PLAYSTATE = null; [0, 1, 2, 3].forEach(i => FAIL[TT[i].id] = 0); S.wifiLater = []; save('wifiLater'); setPaused(true); E.pause(); 1`);
+  const e0 = ERR.length; await js(`playTrack({ id: TT[5].id, title: 'Sans pochette', artist: 'Essai' }); 1`); await sleep(1500);
+  check('un son sans pochette s’affiche sans erreur (notification comprise)', ERR.length === e0 && await js(`document.querySelector('#t-title, .pl-title')?.textContent.includes('Sans pochette') ?? true`), ERR.slice(e0).join(' | '));
+  await js(`setPaused(true); E.pause(); 1`);
+  console.log('  — passage Wi-Fi -> 4G : le téléphone signale « hors ligne » un instant');
+  await js(`LOG = []; dispatchEvent(new Event('offline')); 1`); await sleep(5000);
+  check('une coupure signalée mais Internet marche : Aura ne passe pas hors ligne', await js(`!OFFLINE && !LOG.some(x => /Pas de connexion/.test(x))`), await js(`LOG.join(' | ')`));
+  await js(`LOG = []; setOffline(true); netCheck.at = 0; window.__dl = S.downloads; S.downloads = {}; playList(TT.slice(0, 3), 0, 'Essai'); 1`);
+  check('cru hors ligne à tort : le son n’est pas sauté, Aura revérifie et le joue', await until(`P.track.id === TT[0].id && !OFFLINE && !E.a.paused && E.a.currentTime > .3`, 20000), await js(`P.track.title + ' — ' + LOG.join(' | ')`));
+  await js(`S.downloads = window.__dl; setPaused(true); E.pause(); 1`);
+}
+if (!only || only.includes('j')) {
+  console.log('\n— File d’attente : les sons à venir sont vérifiés à l’avance');
+  await js(`closeNP?.(); P.user = []; P.sugg = []; S.settings.shuffle = false; S.settings.smart = false; QCHK.clear(); window.PSTATE = { [TT[2].id]: 'gone', [TT[4].id]: 'filtered' }; playList(TT.slice(0, 7), 0, 'Essai'); 1`);
+  await until(`!E.a.paused && E.a.currentTime > .3`, 20000);
+  await js(`document.body.classList.remove('rp-open'); toggleRP('queue'); 1`);
+  check('les sons illisibles de la file sont grisés avec une croix', await until(`[TT[2].id, TT[4].id].every(id => document.querySelector('#rp-q .mini-row.bad[data-id="' + id + '"] .q-bad'))`, 30000), await js(`[...document.querySelectorAll('#rp-q .mini-row')].map(r => (r.classList.contains('bad') ? '✗ ' : '') + r.querySelector('.tt').textContent).slice(0, 6).join(' | ')`));
+  check('les sons lisibles ne sont pas marqués', await js(`[TT[1].id, TT[3].id].every(id => !document.querySelector('#rp-q .mini-row.bad[data-id="' + id + '"]'))`), await js(`JSON.stringify([...QCHK].map(([k, v]) => k.slice(0, 4) + ':' + v.st)) + ' ' + JSON.stringify(TT.slice(0, 7).map(t => t.id.slice(0, 4)))`));
+  check('la croix explique pourquoi (réseau mobile pour un son filtré)', await js(`/réseau mobile/.test(document.querySelector('#rp-q .mini-row[data-id="' + TT[4].id + '"] .q-bad')?.dataset.tip || '')`));
+  await js(`window.PSTATE = {}; 1`);
+  console.log('  — bouton « File d’attente » dans le lecteur en grand');
+  await size(1440, 900); await js(`if (!document.body.classList.contains('rp-open')) toggleRP('queue'); openNP('cover'); 1`); await sleep(900);
+  await js(`document.querySelector('#np-queue').click(); 1`); await sleep(700);
+  check('la file d’attente s’affiche par-dessus le lecteur en grand', await js(`(() => { const r = document.querySelector('#rightpanel').getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.width > 300 && !!el?.closest('#rightpanel') && !!document.querySelector('#rp-q'); })()`), await js(`(() => { const p = document.querySelector('#rightpanel'), cs = getComputedStyle(p), r = p.getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return JSON.stringify({ open: document.body.classList.contains('rp-open'), np: !!document.querySelector('#np.open'), d: cs.display, pos: cs.position, z: cs.zIndex, op: cs.opacity, w: r.width, h: r.height, x: r.left, el: el && (el.id || el.className), tab: rpTab, q: !!document.querySelector('#rp-q') }); })()`));
+  await js(`document.querySelector('#np-queue').click(); 1`); await sleep(500);
+  check('un 2e appui la referme', await js(`!document.body.classList.contains('rp-open')`));
+  await js(`document.querySelector('#np-queue').click(); 1`); await sleep(400); await js(`closeNP(); 1`); await sleep(400);
+  check('en fermant le lecteur en grand, le panneau reprend sa place à droite', await js(`document.querySelector('#rightpanel').parentElement.id === 'app'`));
+  await js(`closeNP(); setPaused(true); E.pause(); 1`); await cmd('Emulation.clearDeviceMetricsOverride');
+}
 if (!only || only.includes('s')) {
   console.log('\n— Swipe sur la pochette (téléphone)');
   await size(390, 800); await sleep(800);
@@ -446,6 +487,59 @@ if (!only || only.includes('c')) {
   let jump = 0; for (let i = 1; i < r.length; i++) jump = Math.max(jump, Math.abs(r[i][0] - r[i - 1][0]), Math.abs(r[i][1] - r[i - 1][1]));
   check('pas d\'à-coup de volume', jump < .25, `plus grand saut ${jump.toFixed(2)} en 0,1 s`);
   await js(`S.settings.crossfade = 0; save('settings'); 1`);
+}
+if (!only || only.includes('u')) {
+  console.log('\n— Tous les boutons, page par page');
+  // rien ne doit sortir de la copie de test : liens externes, partage, presse-papiers et confirmations sont neutralisés
+  await js(`(() => { window.open = () => null; window.confirm = () => false; window.alert = () => { }; window.prompt = () => null;
+    try { navigator.share = undefined; navigator.clipboard.writeText = async () => { }; } catch { }
+    window.__set = JSON.stringify(S.settings); document.addEventListener('click', e => { const a = e.target.closest('a[href]'); if (a && !a.getAttribute('href').startsWith('#')) e.preventDefault(); }, true); return 1; })()`);
+  const NO = /supprim|effac|quitter|déconnect|réinitial|restaur|retirer|vider|oublier|désinstall|mettre à jour|installer|redémarr|signaler|envoyer|délier|bloquer|changer de profil|nouveau profil|exporter|importer|transférer|code|pin|mot de passe|plein écran|logout|delete/i;
+  const scan = scope => js(`(() => { const NO = ${NO}; const root = document.querySelector(${JSON.stringify(scope)}); if (!root) return [];
+    const seen = new Set(), out = [];
+    for (const el of root.querySelectorAll('button, [data-act], [data-go], [data-nav], .tile, .card, .sw, [role=button], .chip, summary, .trow')) {
+      const r = el.getBoundingClientRect(); if (!r.width || !r.height || el.disabled || el.closest('[hidden], .toast, #modal-root')) continue;
+      const txt = (el.dataset.tip || el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 40);
+      if (NO.test(txt) || el.matches('[data-unlink], [data-del], [data-rm], #bk-rest, #bk-now, [id^=upd], .x, input[type=file]')) continue;
+      const sig = el.tagName + '|' + el.className + '|' + (el.dataset.act || '') + '|' + (el.dataset.nav || '') + '|' + txt;
+      if (seen.has(sig)) continue; seen.add(sig); out.push(sig);
+    } return out.slice(0, 45); })()`);
+  const tap = (scope, sig) => js(`(() => { const root = document.querySelector(${JSON.stringify(scope)}); if (!root) return 0;
+    for (const el of root.querySelectorAll('button, [data-act], [data-go], [data-nav], .tile, .card, .sw, [role=button], .chip, summary, .trow')) {
+      const txt = (el.dataset.tip || el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 40);
+      if (el.tagName + '|' + el.className + '|' + (el.dataset.act || '') + '|' + (el.dataset.nav || '') + '|' + txt === ${JSON.stringify(sig)}) { el.click(); return 1; } } return 0; })()`);
+  const reset = async r => { await js(`document.querySelectorAll('#modal-root .backdrop').forEach(b => b.remove()); document.querySelectorAll('.ctx, .menu, .popover').forEach(m => m.remove()); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1`);
+    if (r) await js(`if (JSON.stringify(route) !== ${JSON.stringify(JSON.stringify(r))}) go(${JSON.stringify(r)}); 1`); };
+  const crawl = async (label, r, scope = '#view', pre = '') => {
+    await reset(null); if (r) { await js(`go(${JSON.stringify(r)}); 1`); await sleep(2200); if (r.v === 'search') await until(`!!document.querySelector('#view .trow, #view .card')`, 15000); } if (pre) { await js(pre + '; 1'); await sleep(900); }
+    const list = await scan(scope); const e0 = ERR.length, bad = []; let n = 0;
+    for (const sig of list) {
+      const e = ERR.length; if (await tap(scope, sig)) n++; await sleep(450);
+      if (ERR.length > e) bad.push(sig.split('|').pop() + ' → ' + ERR[ERR.length - 1].slice(0, 110));
+      await reset(r); if (pre) { await js(`if (!document.querySelector(${JSON.stringify(scope)})?.offsetParent) { ${pre} } 1`); }
+      await sleep(150);
+    }
+    check(`${label} : ${n} boutons essayés, aucune erreur`, n > 0 && !bad.length, bad.slice(0, 3).join(' ; ') || (n ? '' : 'aucun bouton trouvé'));
+  };
+  const tr = await js(`({ ar: TT.find(t => t.artistId)?.artistId, al: TT.find(t => t.albumId)?.albumId })`);
+  await js(`if (!S.liked.length) { S.liked = TT.slice(0, 5).map(slim); save('liked'); } if (!S.playlists.length) { S.playlists = [{ id: 'pl_test', name: 'Test boutons', tracks: TT.slice(0, 4).map(slim) }]; save('playlists'); } renderSidebar?.(); 1`);
+  const pages = [['Accueil', { v: 'home' }], ['Recherche', { v: 'search', q: 'stromae' }], ['Bibliothèque', { v: 'library' }], ['Titres likés', { v: 'collection', kind: 'liked' }],
+    ['Playlist', { v: 'collection', kind: 'playlist', id: await js(`S.playlists[0].id`) }], ['Podcasts', { v: 'podcasts' }], ['Mes goûts', { v: 'taste' }], ['Récap', { v: 'recap' }], ['Réglages', { v: 'settings' }]];
+  if (tr?.ar) pages.push(['Artiste', { v: 'artist', id: tr.ar }]);
+  if (tr?.al) pages.push(['Album', { v: 'album', id: tr.al }]);
+  await size(1440, 900); await sleep(800);
+  for (const [l, r] of pages) await crawl(l, r);
+  await js(`playList(TT.slice(0, 5), 0, 'Essai'); 1`); await until(`!E.a.paused && E.a.currentTime > .3`, 20000);
+  await crawl('Barre de lecture', { v: 'home' }, '#player');
+  await crawl('Lecteur en grand', null, '#np', `openNP('cover')`);
+  await crawl('Menu latéral et barre du haut', { v: 'home' }, '#sidebar');
+  console.log('  — format téléphone');
+  await size(390, 844); await sleep(800);
+  for (const [l, r] of pages.filter(p => ['Accueil', 'Bibliothèque', 'Réglages', 'Recherche'].includes(p[0]))) await crawl('Téléphone · ' + l, r);
+  await crawl('Téléphone · barre d’onglets', { v: 'home' }, '#tabbar');
+  await crawl('Téléphone · lecteur en grand', null, '#np', `openNP('cover')`);
+  await cmd('Emulation.clearDeviceMetricsOverride'); await sleep(500);
+  await js(`closeNP?.(); setPaused(true); E.pause(); Object.assign(S.settings, JSON.parse(window.__set)); save('settings'); applySettings?.(); if (OFFLINE) setManualOffline?.(false); 1`);
 }
 console.log(`\n${ok} réussis, ${ko} échoués`);
 console.log('Erreurs JavaScript pendant les tests :', ERR.length ? '\n  ' + [...new Set(ERR)].slice(0, 15).join('\n  ') : 'aucune');

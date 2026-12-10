@@ -32,6 +32,7 @@ const S = {
   epPos: store.get('epPos', {}),
   hist: store.get('hist', []),
   stats: store.get('stats', {}),
+  wifiLater: store.get('wifiLater', []),         // sons filtrés par le réseau mobile, à télécharger en Wi-Fi
   settings: Object.assign({
     crossfade: 6, volume: .8, norm: true, muted: false, autoplay: true, effects: true, calm: false, cursor: true, linked: true, perf: 'auto',
     viz: true, eq: [0, 0, 0], eqPreset: 'flat', shuffle: false, repeat: 'off', autoTop: true, eqByOut: true, eqOut: {},
@@ -282,7 +283,7 @@ const E = {
       a.addEventListener('ended', () => i === this.active && onEnded());
       a.addEventListener('error', () => i === this.active && a.src && onAudioError(this.decks[i]));
       a.addEventListener('waiting', () => i === this.active && setLoading(true));
-      a.addEventListener('playing', () => { if (i === this.active) { setLoading(false); P.errors = 0; } });   // ça joue vraiment : on remet le compteur d'erreurs à zéro
+      a.addEventListener('playing', () => { if (i === this.active) { setLoading(false); P.errors = 0; P._filt = 0; } });   // ça joue vraiment : on remet le compteur d'erreurs à zéro
       a.addEventListener('canplay', () => i === this.active && setLoading(false));
       a.addEventListener('progress', () => i === this.active && updateBuffer());
       if (window.AuraNative) {   // téléphone : pause/reprise décidée par Android (appel…) reflétée dans l'interface
@@ -520,6 +521,8 @@ function peekNext() { return upcoming()[0] || null; }
 
 async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   t = slim(t);
+  // hors ligne détecté tout seul (pas choisi) : on revérifie avant de sauter un son, le réseau a pu revenir (passage Wi-Fi -> 4G)
+  if (OFFLINE && autoplay && !S.settings.offline && !S.downloads?.[t.id] && Date.now() - (netCheck.at || 0) > 4000) await netCheck();
   if (OFFLINE && autoplay && !S.downloads?.[t.id] && !remoteDev()) {
     P._offSkip = (P._offSkip || 0) + 1;
     if (P._offSkip === 1) toast('Hors ligne : seuls les sons téléchargés sont lus', 'download');
@@ -539,6 +542,7 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
     histAdd(t); rxStart(t, startAt); rxArrange();
   }
   renderNowPlaying(changed);
+  queueCheckSoon();
   getColors(t).then(c => { if (P.track?.id === t.id) applyColors(c); });
   await E.load(t, { fade, startAt, autoplay });
   if (autoplay && changed && P.track?.id === t.id) djOnTrack(t, { first: DJ.n === 0 });
@@ -634,6 +638,18 @@ function onAudioError(d = E.decks[E.active]) {
   if (OFFLINE && !S.downloads?.[t.id]) return playTrack(t);
   if (P.retry?.id !== t.id || Date.now() - P.retry.at > 60000) P.retry = { id: t.id, n: 0 };
   const still = () => P.track === t && !P.paused && E.active === d.i && d.bad === d.token;
+  if (STANDALONE && !P.retry.n && !P.retry.cyc) {     // téléphone : ce titre est-il filtré par le réseau mobile ? (alors inutile de réessayer)
+    setLoading(true);
+    api(`/api/playable/${t.id}`).catch(() => null).then(r => {
+      if (!still()) return;
+      if (r?.state === 'filtered') return filteredSkip(t, still);
+      P.retry.n = 0; P.retry.cyc = 0; P.retry.chk = 1; onAudioRetry(d, t, still);
+    });
+    return;
+  }
+  onAudioRetry(d, t, still);
+}
+function onAudioRetry(d, t, still) {
   if (P.retry.n < 2) {                               // coupure passagère : même titre, même endroit, avec une adresse neuve
     P.retry.n++; P.retry.at = Date.now(); setLoading(true);
     const at = d.audio.currentTime || d.startAt || 0;
@@ -649,12 +665,24 @@ function onAudioError(d = E.decks[E.active]) {
   api(`/api/playable/${t.id}?fresh=1`).catch(() => null).then(r => {
     if (!still()) return;
     P.retry.cyc = (P.retry.cyc || 0) + 1;
+    if (r?.state === 'filtered') return filteredSkip(t, still);
     if (r?.state === 'gone' || r?.state === 'err' || (r?.state === 'ok' && P.retry.cyc > 6)) return unreadable(t, still);
     waitNet(t, at);                                  // pas de réponse, pas de réseau, ou réseau trop lent pour le flux
   });
 }
+/* Le réseau mobile filtre ce titre (mode restreint YouTube imposé par l'opérateur) : on passe au suivant sans arrêter
+   la lecture, et on le garde pour le télécharger dès que le téléphone repasse en Wi-Fi (là, YouTube le donne). */
+function filteredSkip(t, still = () => P.track === t) {
+  setLoading(false); QCHK.set(t.id, { st: 'filtered', at: Date.now() });
+  P.bad = t.id; RX.cur = null; P.retry = null;
+  S.wifiLater = [slim(t), ...(S.wifiLater || []).filter(x => x.id !== t.id)].slice(0, 300); save('wifiLater');
+  P._filt = (P._filt || 0) + 1;
+  if (P._filt === 1) toast('Ton réseau mobile filtre certains sons (mode restreint YouTube). Ils sont passés, et se téléchargeront dès que tu seras en Wi-Fi', 'wifi', null, null, 7000);
+  if (P._filt > 40) { P._filt = 0; setPaused(true); return toast('Ton réseau mobile filtre tous ces sons : lecture en pause. Écoute tes sons téléchargés ou repasse en Wi-Fi', 'wifi', null, null, 0); }
+  setTimeout(() => still() && next({ auto: true }), 300);
+}
 function unreadable(t, still = () => P.track === t) {
-  setLoading(false);
+  setLoading(false); QCHK.set(t.id, { st: 'gone', at: Date.now() });
   P.errors++; P.bad = t.id; RX.cur = null; P.retry = null;      // titre illisible : ce n'est pas un titre passé
   if (P.errors < 3) { toast("Ce titre n'est pas disponible — on passe au suivant", 'close'); setTimeout(() => still() && next(), 900); }
   else { setPaused(true); toast("Plusieurs titres d'affilée ne sont pas disponibles : lecture arrêtée.", 'close'); }
@@ -844,10 +872,10 @@ function renderNowPlaying(changed) {
     document.title = `${t.title} · ${t.artist} — Aura`;
     $('#t-dur').textContent = $('#np-dur').textContent = fmt(t.duration);
     if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: t.title, artist: t.artist, album: P.ctxName || 'Aura',
-        artwork: t.sq ? [{ src: hiRes(t.thumb, 512), sizes: '512x512', type: 'image/jpeg' }] : [{ src: t.thumb, sizes: '480x360', type: 'image/jpeg' }, { src: `https://i.ytimg.com/vi/${t.id}/maxresdefault.jpg`, sizes: '1280x720', type: 'image/jpeg' }],
-      });
+      // son sans pochette (épisode, fichier envoyé…) : une image vide ferait planter la fiche et la suite de l'affichage
+      const art = (t.sq ? [{ src: t.thumb && hiRes(t.thumb, 512), sizes: '512x512', type: 'image/jpeg' }] : [{ src: t.thumb, sizes: '480x360', type: 'image/jpeg' }, ...(/^[\w-]{11}$/.test(t.id) ? [{ src: `https://i.ytimg.com/vi/${t.id}/maxresdefault.jpg`, sizes: '1280x720', type: 'image/jpeg' }] : [])]).filter(a => a.src);
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: t.title || '', artist: t.artist || '', album: P.ctxName || 'Aura', artwork: art }); }
+      catch { try { navigator.mediaSession.metadata = new MediaMetadata({ title: t.title || '', artist: t.artist || '', album: P.ctxName || 'Aura' }); } catch { } }
     }
   }
   $$('#pl-like, #np-like').forEach(b => { b.classList.toggle('liked', liked); b.querySelector('use').setAttribute('href', liked ? '#i-heart-f' : '#i-heart'); });
@@ -1184,12 +1212,12 @@ let npMode = 'cover';
 function openNP(mode) {
   if (!P.track) return toast('Lance un titre d\'abord 🎧', 'music');
   $('#np').classList.add('open'); $('#np').setAttribute('aria-hidden', 'false');
-  setNPMode(mode || npMode);
+  setNPMode(mode || npMode); rpOver = false; rpHost();
 }
 function closeNP() {
   if (document.body.classList.contains('lyr-pick')) lyricsPick(false);
   if (document.body.classList.contains('lyr-full')) lyricsFull(false);
-  $('#np').classList.remove('open'); $('#np').setAttribute('aria-hidden', 'true');
+  $('#np').classList.remove('open'); $('#np').setAttribute('aria-hidden', 'true'); rpOver = false; rpHost();
   $$('#btn-lyrics').forEach(b => b.classList.remove('on'));
 }
 function setNPMode(m) {
@@ -1197,6 +1225,7 @@ function setNPMode(m) {
   $$('.np-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
   $$('.np-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === m));
   const b = $(`.np-mode-btn[data-mode="${m}"]`), ink = $('.np-mode-ink');
+  if (!b) return setNPMode('cover');
   ink.style.left = b.offsetLeft + 'px'; ink.style.width = b.offsetWidth + 'px';
   if (m === 'lyrics') { L.idx = -1; tickLyrics(E.a.currentTime || 0); }
 }
@@ -1207,7 +1236,15 @@ function toggleRP(tab) {
   const open = document.body.classList.contains('rp-open');
   if (open && (!tab || tab === rpTab)) { document.body.classList.remove('rp-open'); store.set('rpOpen', false); }
   else { document.body.classList.add('rp-open'); store.set('rpOpen', true); setRPTab(tab || rpTab); }
-  syncRPButtons();
+  syncRPButtons(); rpHost();
+}
+/* Lecteur en grand ouvert (PC) : le bouton « File d'attente » fait sortir le panneau de droite de #app (qui passe dessous)
+   pour l'afficher par-dessus le lecteur. */
+let rpOver = false;
+function rpHost() {
+  const rp = $('#rightpanel'), over = rpOver && !isMobile() && !!$('#np.open') && document.body.classList.contains('rp-open');
+  if (over && rp.parentElement !== document.body) document.body.appendChild(rp);
+  else if (!over && rp.parentElement === document.body) $('#app').appendChild(rp);
 }
 function setRPTab(tab) {
   rpTab = tab; store.set('rpTab', tab);
@@ -1252,6 +1289,7 @@ function refreshRightPanel(anim) {
   } else if (rpTab === 'queue') {
     const rd = remoteDev(), up = rd ? (M?.up || []) : upcoming();
     lists.rpq = { tracks: up, ctx: { key: 'rpq' } };
+    queueCheckSoon();
     b.innerHTML = `${playedRows()}${t ? `<div class="rp-sub">En cours</div>${miniRow(t, -1, true)}` : ''}
       ${rd ? `<div class="rp-sub">Ensuite sur ${esc(rd.name)}</div>` : P.user.length ? `<div class="rp-sub">File d'attente <small>${P.user.length}</small></div>` : ''}
       ${!rd && up.length ? `<div class="rp-clear"><button class="btn ghost" id="rp-clear">${icon('trash')}Vider la file d'attente</button></div>` : ''}
@@ -1276,8 +1314,31 @@ function refreshRightPanel(anim) {
   }
 }
 function miniRow(t, i, current = false) {
-  return `<div class="mini-row ${current ? 'current' : ''}" data-q="${i}" data-id="${t.id}">${coverHTML(t)}<div><div class="tt">${esc(t.title)}</div><div class="ta">${esc(t.artist)}</div></div>
-    ${t.by ? `<span class="by-chip">${esc(t.by)}</span>` : ''}${i >= 0 ? `<button class="icon-btn sm x" data-qrm="${i}" data-tip="Retirer">${icon('close')}</button>` : `<div class="eq" style="display:flex;margin-left:auto"><i></i><i></i><i></i><i></i></div>`}</div>`;
+  const bad = !current && qBad(t.id);
+  return `<div class="mini-row ${current ? 'current' : ''}${bad ? ' bad' : ''}" data-q="${i}" data-id="${t.id}">${coverHTML(t)}<div><div class="tt">${esc(t.title)}</div><div class="ta">${esc(t.artist)}</div></div>
+    ${bad ? qBadMark(t.id) : ''}${t.by ? `<span class="by-chip">${esc(t.by)}</span>` : ''}${i >= 0 ? `<button class="icon-btn sm x" data-qrm="${i}" data-tip="Retirer">${icon('close')}</button>` : `<div class="eq" style="display:flex;margin-left:auto"><i></i><i></i><i></i><i></i></div>`}</div>`;
+}
+/* ---------- Sons à venir vérifiés en avance : ceux qui ne pourront pas être lus sont grisés avec une croix ----------
+   (introuvable sur YouTube, ou filtré par le réseau mobile). La vérification prépare aussi le son : il démarre plus vite. */
+const QCHK = new Map();          // id -> { st: 'ok' | 'gone' | 'err' | 'filtered', at }
+const qBad = id => ['gone', 'filtered'].includes(QCHK.get(id)?.st) && !S.downloads?.[id];      // une erreur passagère ne compte pas
+const qBadMark = id => `<span class="q-bad" data-tip="${QCHK.get(id)?.st === 'filtered' ? 'Filtré par ton réseau mobile : sera passé (lisible en Wi-Fi)' : 'Ce son ne peut pas être lu : il sera passé'}">${icon('close')}</span>`;
+let qChkBusy = false, qChkTm = 0;
+function queueCheckSoon() { clearTimeout(qChkTm); qChkTm = setTimeout(queueCheck, 1500); }
+async function queueCheck() {
+  if (qChkBusy || OFFLINE || GUEST || remoteDev() || !P.track) return;
+  qChkBusy = true;
+  try {
+    const todo = upcoming().slice(0, 10).filter(t => t?.id && !S.downloads?.[t.id] && !t.ep && !(Date.now() - (QCHK.get(t.id)?.at || 0) < (QCHK.get(t.id)?.st === 'ok' ? 30 : 10) * 60000));
+    for (const t of todo) {
+      if (OFFLINE || !P.track) break;
+      const r = await api(`/api/playable/${t.id}`).catch(() => null);
+      if (!r || !['ok', 'gone', 'filtered'].includes(r.state)) continue;   // réseau, YouTube qui limite, erreur passagère : on ne juge pas
+      const st = r.state === 'ok' ? 'ok' : r.state, was = qBad(t.id);
+      QCHK.set(t.id, { st, at: Date.now() });
+      if (qBad(t.id) !== was) $$(`#rp-q .mini-row[data-id="${t.id}"]`).forEach(row => { const i = +row.dataset.q; row.outerHTML = miniRow(t, i); });
+    }
+  } finally { qChkBusy = false; }
 }
 function playFromQueue(i) {
   if (viaRemote('queue-play', { i })) return;
@@ -1311,7 +1372,7 @@ function go(r, { push = true, replace = false } = {}) {
   route = r;
   saveSpot(0);
   const run = () => { render(); $('#view-wrap').scrollTo({ top: 0, behavior: 'instant' }); };
-  if (document.startViewTransition && S.settings.effects && !S.settings.calm && !document.body.classList.contains('perf') && !replace) document.startViewTransition(run);
+  if (document.startViewTransition && S.settings.effects && !S.settings.calm && !document.body.classList.contains('perf') && !replace) { const vt = document.startViewTransition(run); [vt.ready, vt.finished, vt.updateCallbackDone].forEach(p => p?.catch(() => { })); }
   else run();
   $('#btn-back').disabled = !hist.length; $('#btn-fwd').disabled = !fwd.length;
 }
@@ -3555,7 +3616,8 @@ function topListened(n) {
 }
 async function syncOffline(force = false) {
   if (!STANDALONE || offBusy || S.settings.offline) return;
-  const want = [...S.playlists.filter(p => p.offline).flatMap(p => p.tracks), ...(S.settings.autoTop !== false ? topListened(200) : [])]
+  if (S.wifiLater.some(t => S.downloads[t.id])) { S.wifiLater = S.wifiLater.filter(t => !S.downloads[t.id]); save('wifiLater'); }
+  const want = [...(S.wifiLater || []), ...S.playlists.filter(p => p.offline).flatMap(p => p.tracks), ...(S.settings.autoTop !== false ? topListened(200) : [])]
     .filter((t, i, a) => t.id && !S.downloads[t.id] && !t.ep && !/^rs_/.test(t.id) && a.findIndex(x => x.id === t.id) === i);
   if (!want.length) return;
   offBusy = true;
@@ -3630,7 +3692,13 @@ function bindMobile() {
   $('#np-devices').onclick = devicesModal;
   $('#np-deck').onclick = deckOpen;
   DK_LAND.addEventListener?.('change', deckTick); setInterval(deckTick, 250);
-  $('#np-queue').onclick = () => toggleRP('queue');
+  $('#np-queue').onclick = () => {        // PC : le panneau peut être ouvert mais caché derrière le lecteur en grand ; on le montre au lieu de le fermer
+    if (isMobile() || !$('#np.open')) return toggleRP('queue');
+    const shown = rpOver && document.body.classList.contains('rp-open') && rpTab === 'queue';
+    if (shown) { rpOver = false; return toggleRP(); }
+    rpOver = true;
+    if (document.body.classList.contains('rp-open')) { setRPTab('queue'); syncRPButtons(); rpHost(); } else toggleRP('queue');
+  };
   // débloque l'audio au premier contact
   document.addEventListener('pointerdown', () => { if (E.ctx?.state === 'suspended') E.ctx.resume(); }, { capture: true });
 }
@@ -4019,21 +4087,25 @@ function setOffline(off, { manual = false } = {}) {
     if (['search', 'home'].includes(route.v)) render();
   }
 }
-let netBusy = false;
-async function netCheck() {
-  if (S.settings?.offline) return setOffline(true, { manual: true });
-  if (netBusy) return; netBusy = true;
-  let ok = navigator.onLine;
-  if (ok) {
-    const c = new AbortController(), tm = setTimeout(() => c.abort(), 5000);
-    try { await fetch('https://www.gstatic.com/generate_204', { mode: 'no-cors', cache: 'no-store', signal: c.signal }); }
-    catch { try { await fetch('https://1.1.1.1/cdn-cgi/trace', { mode: 'no-cors', cache: 'no-store' }); } catch { ok = false; } }
-    clearTimeout(tm);
-  }
-  netBusy = false;
+/* Vrai accès à Internet ? On essaie toujours pour de vrai : au passage Wi-Fi -> 4G, navigator.onLine du WebView
+   reste « faux » un moment alors que la 4G marche déjà. Plusieurs appels en même temps partagent la même vérification. */
+const ping = (u, ms) => { const c = new AbortController(), tm = setTimeout(() => c.abort(), ms); return fetch(u, { mode: 'no-cors', cache: 'no-store', signal: c.signal }).finally(() => clearTimeout(tm)); };
+function netCheck() {
+  if (S.settings?.offline) return Promise.resolve(setOffline(true, { manual: true }));
+  return netCheck.p || (netCheck.p = (async () => {
+    let ok = true;
+    try { await ping('https://www.gstatic.com/generate_204', 5000); }
+    catch { try { await ping('https://1.1.1.1/cdn-cgi/trace', 4000); } catch { ok = false; } }
+    netCheck.at = Date.now(); netCheck.p = null;
+    netApply(ok);
+  })());
+}
+function netApply(ok) {
   setOffline(!ok);
+  if (ok && S.wifiLater.length && Date.now() - (netCheck.wl || 0) > 120000) { netCheck.wl = Date.now(); syncOffline(); }   // retour en Wi-Fi : on récupère les sons filtrés en 4G
 }
 addEventListener('online', netCheck);
-addEventListener('offline', () => setOffline(true));
-setInterval(() => { if (document.visibilityState === 'visible' || OFFLINE) netCheck(); }, 30000);
+addEventListener('offline', () => { setTimeout(netCheck, 2500); setTimeout(netCheck, 8000); });   // souvent juste un changement de réseau : on vérifie avant de passer hors ligne
+let netTick = 0;
+setInterval(() => { netTick++; if (OFFLINE && !S.settings?.offline ? netTick % 2 === 0 : netTick % 12 === 0 && document.visibilityState === 'visible') netCheck(); }, 2500);   // hors ligne : on revérifie toutes les 5 s, sinon toutes les 30 s
 setTimeout(netCheck, S.settings?.offline ? 0 : 1500);

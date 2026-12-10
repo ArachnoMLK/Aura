@@ -607,6 +607,19 @@ body.rp-open #rightpanel { opacity: 1; }
 .mini-row:hover .x { opacity: 1; }
 .mini-row > div:nth-child(2) { min-width: 0; flex: 1; }
 .mini-row.current .tt { color: var(--accent); }
+/* son à venir qui ne pourra pas être lu : grisé, avec une croix */
+.mini-row.bad .tt, .mini-row.bad .ta { color: var(--sub); opacity: .55; text-decoration: line-through; text-decoration-color: rgba(255,255,255,.25); }
+.mini-row.bad .cover { filter: grayscale(1) brightness(.6); }
+.q-bad { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-left: auto; color: #ff4d5e; }
+.q-bad svg { width: 18px; height: 18px; }
+.mini-row.bad .x { margin-left: 0; }
+/* lecteur en grand ouvert : la file d'attente s'affiche par-dessus, à droite */
+@media (min-width: 769px) {
+body.rp-open > #rightpanel { display: flex; position: fixed; z-index: 45; top: 14px; right: 14px; bottom: 14px; width: min(400px, calc(100vw - 28px)); opacity: 1;
+  background: rgba(12,12,16,.94); border: 1px solid rgba(255,255,255,.08); border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.6); animation: rp-in .35s var(--ease); }
+body.rp-open > #rightpanel .rp-close { display: grid; position: absolute; right: 10px; top: 10px; z-index: 2; }
+}
+@keyframes rp-in { from { transform: translateX(30px); opacity: 0; } }
 .rp-sub { font-size: 13px; font-weight: 800; color: var(--txt); margin: 18px 8px 8px; display: flex; justify-content: space-between; align-items: center; }
 .rp-sub:first-child { margin-top: 2px; }
 .rp-sub small { color: var(--dim); font-weight: 600; }

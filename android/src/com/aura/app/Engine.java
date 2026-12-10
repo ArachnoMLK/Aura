@@ -84,6 +84,32 @@ public final class Engine {
 
     public static void forget(String id) { cache.remove(id); }
 
+    /** Titres que le réseau du moment filtre (mode restreint YouTube imposé par l'opérateur) : id -> heure du constat. */
+    private static final Map<String, Long> filtered = new ConcurrentHashMap<>();
+
+    /** Après un « vidéo indisponible » : YouTube refuse-t-il ce titre à cause du réseau (filtrage) et non parce qu'il n'existe plus ?
+        On redemande avec un autre client, qui donne la vraie raison (« l'administrateur réseau a limité l'accès »). */
+    public static boolean networkFiltered(String id) {
+        Long at = filtered.get(id);
+        if (at != null && System.currentTimeMillis() - at < 2 * 60000) return true;
+        try {
+            String body = "{\"context\":{\"client\":{\"clientName\":\"ANDROID\",\"clientVersion\":\"20.10.38\",\"hl\":\"en\",\"gl\":\"FR\","
+                    + "\"androidSdkVersion\":30,\"osName\":\"Android\",\"osVersion\":\"11\"}},\"videoId\":\"" + id + "\",\"contentCheckOk\":true,\"racyCheckOk\":true}";
+            Map<String, String> h = new java.util.HashMap<>();
+            h.put("Content-Type", "application/json");
+            h.put("User-Agent", "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip");
+            h.put("X-YouTube-Client-Name", "3");
+            h.put("X-YouTube-Client-Version", "20.10.38");
+            Net.Res r = Net.fetch("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false", "POST", h, body.getBytes(StandardCharsets.UTF_8), 8000);
+            String t = r.text().toLowerCase(java.util.Locale.ROOT);
+            int i = t.indexOf("\"playabilitystatus\"");
+            String ps = i < 0 ? "" : t.substring(i, Math.min(t.length(), i + 600));
+            boolean f = ps.contains("network administrator") || ps.contains("administrateur r") || ps.contains("restricted mode") || ps.contains("mode restreint");
+            if (f) filtered.put(id, System.currentTimeMillis()); else filtered.remove(id);
+            return f;
+        } catch (Exception e) { return false; }
+    }
+
     public static Streams streams(String id) throws Exception {
         Streams s = cache.get(id);
         if (s != null && s.expires > System.currentTimeMillis()) return s;
@@ -114,6 +140,7 @@ public final class Engine {
             s.audio = best.getContent();
             s.audioType = best.getFormat() != null ? best.getFormat().getMimeType() : "audio/mp4";
             s.kbps = Math.max(0, best.getAverageBitrate() > 0 ? best.getAverageBitrate() : best.getBitrate()) / 1000;
+            if (s.kbps <= 0) { int it = best.getItag(); s.kbps = it == 251 ? 160 : it == 250 ? 70 : it == 249 ? 50 : it == 140 ? 128 : it == 139 ? 48 : 0; }   // débit absent : celui du format YouTube
             s.codec = best.getFormat() == MediaFormat.M4A ? "aac" : best.getFormat() == MediaFormat.WEBMA_OPUS || best.getFormat() == MediaFormat.OPUS ? "opus" : best.getFormat() != null ? best.getFormat().getSuffix() : "";
         }
         if (bestM4a != null) s.m4a = bestM4a.getContent();

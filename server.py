@@ -907,6 +907,36 @@ def api_cmd():
     return jsonify(ok=True)
 
 YDL_BASE = {"quiet": True, "no_warnings": True, "noprogress": True}
+# YouTube peut bloquer l'IPv6 de la box (« Sign in to confirm you're not a bot ») alors que l'IPv4 passe : on bascule
+# alors tout (yt-dlp et lecture des flux) en IPv4 pendant 6 h. YDL_BASE est lu à chaque appel, donc tout suit.
+BOT = re.compile(r"confirm you.?re not a bot|sign in to confirm", re.I)
+_v4_until = 0
+
+
+def v4_check():
+    global _v4_until
+    if _v4_until and time.time() > _v4_until:
+        _v4_until = 0
+        YDL_BASE.pop("source_address", None)
+    return "source_address" in YDL_BASE
+
+
+def v4_on():
+    global _v4_until
+    _v4_until = time.time() + 6 * 3600
+    YDL_BASE["source_address"] = "0.0.0.0"
+    print("YouTube bloque l'IPv6 : passage en IPv4 pour 6 h", flush=True)
+
+
+import http.client
+
+
+class _V4Https(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(lambda host, **kw: http.client.HTTPSConnection(host, source_address=("0.0.0.0", 0), **kw), req, context=self._context)
+
+
+V4 = urllib.request.build_opener(_V4Https())
 import sources
 VALID_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
@@ -971,9 +1001,17 @@ def get_info(vid):
             _info_cache[vid] = (now + 24 * 3600, data)
         return data
     fmt = "bestaudio[ext=m4a]/bestaudio" if not vid.startswith(("sc_", "sp_")) else "bestaudio[protocol=https][ext=mp3]/bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio"
+    v4 = v4_check()
     try:
-        with yt_dlp.YoutubeDL({**YDL_BASE, "format": fmt}) as y:
-            i = y.extract_info(sources.page_url(vid), download=False)
+        try:
+            with yt_dlp.YoutubeDL({**YDL_BASE, "format": fmt}) as y:
+                i = y.extract_info(sources.page_url(vid), download=False)
+        except Exception as ex:
+            if v4 or not BOT.search(str(ex)):
+                raise
+            v4_on(); v4 = True                            # IPv6 bloquée : on réessaie en IPv4
+            with yt_dlp.YoutubeDL({**YDL_BASE, "format": fmt}) as y:
+                i = y.extract_info(sources.page_url(vid), download=False)
     except Exception as ex:
         if not vid.startswith(("sc_", "sp_")) and not GONE.search(str(ex)) and online(3):
             ytup.fail()                                   # YouTube a peut-être changé : yt-dlp se met à jour
@@ -991,6 +1029,9 @@ def get_info(vid):
         "video_height": (video or {}).get("height"),
         "duration": i.get("duration"),
         "title": i.get("title"), "channel": i.get("channel"),
+        # YouTube (client TV) : l'adresse n'est utilisable qu'à partir de cette heure (~5 s après), sinon 403
+        "available_at": max(i.get("available_at") or 0, (video or {}).get("available_at") or 0),
+        "v4": v4,                                        # adresse obtenue en IPv4 : elle doit être lue en IPv4
     }
     with _info_lock:
         _info_cache[vid] = (now + (15 * 60 if vid.startswith(("sc_", "sp_")) else 4 * 3600), data)
@@ -1030,13 +1071,20 @@ def prefetch(vid, wait=False):
         _prefetching.discard(vid)
 
 
-def proxy(url, headers, ctype_default):
+def wait_ready(info):
+    """Attend que YouTube accepte l'adresse du flux (champ available_at de yt-dlp, quelques secondes au plus)."""
+    w = (info.get("available_at") or 0) - time.time()
+    if w > 0:
+        time.sleep(min(w + .3, 12))
+
+
+def proxy(url, headers, ctype_default, v4=False):
     """Proxy HTTP avec support Range (seek), même origine -> Web Audio + canvas OK."""
     h = {k: v for k, v in headers.items() if k.lower() in ("user-agent", "accept-language", "accept")}
     rng = request.headers.get("Range")
     if rng:
         h["Range"] = rng
-    up = urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=20)
+    up = (V4.open if v4 else urllib.request.urlopen)(urllib.request.Request(url, headers=h), timeout=20)
     out = {"Accept-Ranges": "bytes", "Content-Type": up.headers.get("Content-Type", ctype_default),
            "Cache-Control": "no-store"}
     for k in ("Content-Length", "Content-Range"):
@@ -1633,12 +1681,14 @@ def api_stream(vid):
         return send_file(p, conditional=True, mimetype=mimetypes.guess_type(p)[0] or "audio/mp4")
     try:
         info = get_info(vid)
-        return proxy(info["audio_url"], info["audio_headers"], "audio/mp4")
+        wait_ready(info)
+        return proxy(info["audio_url"], info["audio_headers"], "audio/mp4", info.get("v4"))
     except urllib.error.HTTPError as ex:
         if ex.code == 403:                          # URL expirée -> on retente une fois
             _info_cache.pop(vid, None)
             info = get_info(vid)
-            return proxy(info["audio_url"], info["audio_headers"], "audio/mp4")
+            wait_ready(info)
+            return proxy(info["audio_url"], info["audio_headers"], "audio/mp4", info.get("v4"))
         raise
 
 
@@ -1675,6 +1725,8 @@ def api_playable(vid):
     except Exception as ex:
         if not online():
             return jsonify(state="net")
+        if BOT.search(str(ex)):                          # YouTube limite ce PC pour l'instant : ce n'est pas le son qui manque
+            return jsonify(state="busy", why=str(ex)[:200])
         return jsonify(state="gone" if GONE.search(str(ex)) else "err", why=str(ex)[:200])
 
 

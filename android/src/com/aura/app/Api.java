@@ -436,7 +436,7 @@ public final class Api implements Http.Handler {
             if (s.audio == null) { w.json(J.o("state", online() ? "gone" : "net")); return; }
             w.json(J.o("state", "ok", "q", J.o("src", "stream", "codec", s.codec == null ? "" : s.codec, "kbps", s.kbps)));
         } catch (org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException e) {
-            w.json(J.o("state", "gone"));
+            w.json(J.o("state", Engine.networkFiltered(id) ? "filtered" : "gone"));
         } catch (Exception e) {
             pf.log("playable " + id + " " + e);
             w.json(J.o("state", online() ? "err" : "net"));
@@ -485,7 +485,9 @@ public final class Api implements Http.Handler {
                 w.pipe(code, out, c.getInputStream());
                 return;
             } catch (org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException e) {
-                pf.log("titre indisponible " + id + " " + e); break;
+                pf.log("titre indisponible " + id + " " + e);
+                if (!video && Engine.networkFiltered(id)) { pf.log("filtré par le réseau " + id); w.error(451); return; }
+                break;
             } catch (Exception e) { if (w.sent) return; pf.log("flux " + id + " " + e); }
         }
         if (!w.sent) w.error(video ? 404 : 502);
