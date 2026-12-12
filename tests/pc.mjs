@@ -1,5 +1,5 @@
 // Tests automatiques d'Aura PC (lancés par tests/pc.py, sur une copie neuve d'Aura). Chaque partie a une lettre :
-// j file d'attente vérifiée à l'avance · z sons filtrés par le réseau mobile · u tous les boutons, page par page (PC et format téléphone)
+// h succès et récompenses · i activité Discord · j file d'attente vérifiée à l'avance · z sons filtrés par le réseau mobile · u tous les boutons, page par page (PC et format téléphone)
 // q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · y wrapped · b blend · d dj et sorties · c fondu · w nouveautés · k raccourcis · g chromecast · v voix et historique
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -19,12 +19,13 @@ let ok = 0, ko = 0; const check = (name, v, extra = '') => { v ? ok++ : ko++; co
 const clean = () => js("[...document.body.children].filter(e => /Confirme sur un appareil/.test(e.textContent) && !e.querySelector('#rp-body')).forEach(e => e.remove()); closeModal?.(); 1");
 await cmd('Runtime.enable');
 await cmd('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(5000);
+await js(`if (localStorage.getItem('auraDiagOk') === null) localStorage.setItem('auraDiagOk', '0'); 1`);      // la demande d'accord a sa propre partie (m)
 const login = async () => { await js("document.querySelector('[data-new]')?.click(); 1"); await sleep(400); await js("if (document.querySelector('#nv-name')) { document.querySelector('#nv-name').value = 'Essai'; document.querySelector('#nv-ok').click(); } 1"); await until("!!document.querySelector('.section')", 30000); await sleep(2500); await clean(); };
 await login();
 await js(`(() => {
   window.FAIL = {}; window.LOG = []; window.PLAYSTATE = null;
   const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
-  Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: d.get, set(v) { const k = String(v).split('/').pop(); const bad = FAIL[k] > 0; if (bad) FAIL[k]--; LOG.push((bad ? 'ECHEC ' : 'ok ') + k); d.set.call(this, bad ? '/api/stream/__/' + k : v); } });
+  Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: d.get, set(v) { const k = String(v).split('/').pop().split('?')[0]; const bad = FAIL[k] > 0; if (bad) FAIL[k]--; LOG.push((bad ? 'ECHEC ' : 'ok ') + k); d.set.call(this, bad ? '/api/stream/__/' + k : v); } });
   const of = fetch; window.fetch = (u, o) => { const pm = String(u).split('/api/playable/')[1]?.split('?')[0]; if (pm && window.PSTATE?.[pm]) return Promise.resolve(new Response(JSON.stringify({ state: PSTATE[pm] }), { headers: { 'Content-Type': 'application/json' } })); if (PLAYSTATE && String(u).includes('/api/playable/')) { LOG.push('playable ' + PLAYSTATE); return Promise.resolve(new Response(JSON.stringify({ state: PLAYSTATE }), { headers: { 'Content-Type': 'application/json' } })); } return of(u, o); };
   const o = toast; toast = (...a) => { LOG.push('toast: ' + a[0]); return o(...a); };
   S.settings.shuffle = false; S.settings.smart = false; S.settings.crossfade = 0; S.settings.autoplay = false; save('settings');
@@ -115,6 +116,34 @@ if (!only || only.includes('j')) {
   await js(`document.querySelector('#np-queue').click(); 1`); await sleep(400); await js(`closeNP(); 1`); await sleep(400);
   check('en fermant le lecteur en grand, le panneau reprend sa place à droite', await js(`document.querySelector('#rightpanel').parentElement.id === 'app'`));
   await js(`closeNP(); setPaused(true); E.pause(); 1`); await cmd('Emulation.clearDeviceMetricsOverride');
+}
+if (!only || only.includes('h')) {
+  console.log('\n— Succès : récompenses de niveau et cadre Pionnier');
+  check('les profils d’avant la 1.60 sont Pionniers', await until(`pioneer()`, 15000), await js(`NEWS[0].v + ' xpio=' + stat('xpio')`));
+  check('un message de remerciement, une seule fois', await js(`store.get('pioSeen', false) === true`));
+  await js(`go({ v: 'awards' }); 1`); await sleep(900);
+  check('cadre « Pionnier » disponible', await js(`!!document.querySelector('[data-fr="pioneer"]:not([disabled])')`));
+  check('titre « Pionnier » disponible', await js(`!!document.querySelector('[data-ti="Pionnier"]')`));
+  check('les cadres de haut niveau sont verrouillés avec leur niveau', await js(`['galaxy', 'rainbow', 'holo', 'legend'].every(f => document.querySelector('[data-fr="' + f + '"]')?.disabled) && /Niveau 40/.test(document.querySelector('[data-fr="legend"]').textContent)`));
+  check('« Prochaines récompenses » s’affiche', await js(`/Prochaines récompenses/.test(document.querySelector('.aw-next')?.textContent || '') && document.querySelectorAll('.aw-next > div').length >= 1`), await js(`document.querySelector('.aw-next')?.innerText.split(String.fromCharCode(10)).join(' | ')`));
+  check('ce que débloque chaque niveau est connu', await js(`JSON.stringify([rewardsAt(12), rewardsAt(20), rewardsAt(40)])`) === JSON.stringify([[{ k: 'Cadre', n: 'Flammes' }, { k: 'Visualiseur plein écran', n: 'Ondes' }], [{ k: 'Cadre', n: 'Galaxie' }, { k: 'Titre', n: 'Virtuose' }], [{ k: 'Cadre', n: 'Légende' }, { k: 'Titre', n: 'Mythe' }]]), await js(`JSON.stringify([rewardsAt(12), rewardsAt(20), rewardsAt(40)])`));
+  await js(`document.querySelector('[data-fr="pioneer"]').click(); 1`); await sleep(500);
+  check('choisir le cadre Pionnier : il s’affiche sur l’avatar', await js(`S.stats.p.frame === 'pioneer' && !!document.querySelector('.aw-top .fr-pioneer')`));
+  await js(`document.querySelector('[data-ti="Pionnier"]').click(); 1`); await sleep(500);
+  check('choisir le titre Pionnier', await js(`S.stats.p.title === 'Pionnier' && /Pionnier · Niveau/.test(document.querySelector('.aw-id p').textContent)`));
+  await js(`(() => { const c = S.stats.c[DEV.id]; c.sec = (c.sec || 0) + 6e6; })(); LOG = []; awardsCheck(); 1`); await sleep(1500);
+  check('en montant de niveau, le message dit ce qui est débloqué', await js(`LOG.some(x => x.includes(' atteint') && x.includes('Débloqué'))`), await js(`LOG.filter(x => /Niveau/.test(x)).join(' | ')`));
+  await js(`go({ v: 'home' }); 1`);
+}
+if (!only || only.includes('i')) {
+  console.log('\n— Réglage « Afficher dans Discord »');
+  await js(`go({ v: 'settings' }); 1`); await sleep(900);
+  check('l’interrupteur est dans les Réglages (activé par défaut)', await js(`!!document.querySelector('#dc-sw.on')`));
+  await js(`document.querySelector('#dc-sw').click(); 1`); await sleep(800);
+  check('on peut le couper (retenu, et le PC est prévenu)', await js(`S.settings.discord === false && LOG.some(x => /Discord coupée/.test(x))`), await js(`LOG.slice(-2).join(' | ')`));
+  await js(`document.querySelector('#dc-sw').click(); 1`); await sleep(800);
+  check('et le rallumer', await js(`S.settings.discord !== false && !!document.querySelector('#dc-sw.on')`));
+  await js(`go({ v: 'home' }); 1`);
 }
 if (!only || only.includes('s')) {
   console.log('\n— Swipe sur la pochette (téléphone)');
@@ -487,6 +516,61 @@ if (!only || only.includes('c')) {
   let jump = 0; for (let i = 1; i < r.length; i++) jump = Math.max(jump, Math.abs(r[i][0] - r[i - 1][0]), Math.abs(r[i][1] - r[i - 1][1]));
   check('pas d\'à-coup de volume', jump < .25, `plus grand saut ${jump.toFixed(2)} en 0,1 s`);
   await js(`S.settings.crossfade = 0; save('settings'); 1`);
+}
+if (!only || only.includes('t')) {
+  console.log('\n— Source du son : jamais changée en cours de lecture');
+  await js(`closeModal?.(); closeNP?.(); playList(TT.slice(0, 3), 0, 'Essai'); 1`); await until(`!E.a.paused && E.a.currentTime > .5`, 25000);
+  check('son pas téléchargé : lu par Internet jusqu’au bout (net=1)', await js(`E.a.src.endsWith('?net=1') && srcIs(TT[0].id) && !srcIs(TT[1].id)`));
+  await js(`window.__n = 0; const __l = E.load; E.load = function (...a) { __n++; return __l.apply(this, a); }; togglePlay(); 1`); await sleep(1000);
+  check('pause : le son s’arrête', await js(`P.paused && E.a.paused`));
+  const at = await js(`E.a.currentTime`); await js(`togglePlay(); 1`); await sleep(1500);
+  check('reprise : au même endroit, sans recharger le son', await js(`!P.paused && !E.a.paused && __n === 0`) && await js(`E.a.currentTime`) >= at, await js(`'rechargements : ' + __n`));
+  await js(`E.load = __l; setPaused(true); E.pause(); 1`);
+}
+if (!only || only.includes('m')) {
+  console.log('\n— Aider Aura : accord, mesures, diagnostic, suggestions');
+  await js(`closeModal?.(); closeNP?.(); 1`); await sleep(500);
+  await js(`window.__u = []; localStorage.removeItem('auraDiagOk'); localStorage.removeItem('auraDiag'); DG = null; 1`);
+  await js(`dgTime('essai', 10); dgCount('btn', 'essai'); dgSave(); 1`);
+  check('sans réponse, rien n’est mesuré', await js(`!diagOn() && localStorage.getItem('auraDiag') === null`));
+  await js(`go({ v: 'home' }); diagAskOnce(); 1`);
+  check('la demande s’affiche toute seule', await until(`!!document.querySelector('#dg-yes') && !!document.querySelector('#dg-no')`, 15000));
+  await sleep(500); await shot('accord');
+  check('« Qu’est-ce que je partage ? » est replié puis montre le détail', await js(`(() => { const x = document.querySelector('.dg-more'), a = x.hidden; document.querySelector('#dg-what').click(); return a && !x.hidden && /Jamais/.test(x.textContent); })()`));
+  await sleep(300); await shot('accord-detail');
+  await js(`document.querySelector('#dg-no').click(); 1`); await sleep(500);
+  await js(`dgTime('essai', 10); dgSave(); 1`);
+  check('« Refuser » : rien n’est mesuré', await js(`!diagOn() && localStorage.getItem('auraDiag') === null && !document.querySelector('#dg-yes')`));
+  await js(`diagAskOnce(); 1`); await sleep(8000);
+  check('la question n’est jamais reposée', await js(`!document.querySelector('#dg-yes')`));
+  await js(`diagAsk(); 1`); await sleep(400); await js(`document.querySelector('#dg-yes').click(); 1`); await sleep(500);
+  check('« Accepter » active les mesures', await js(`diagOn()`));
+  const secret = await js(`TT[0].title`);
+  await js(`playList(TT.slice(0, 3), 0, 'Essai'); 1`); await until(`!E.a.paused && E.a.currentTime > .5`, 25000);
+  await js(`go({ v: 'library' }); 1`); await sleep(900); await js(`go({ v: 'search', q: 'stromae' }); 1`); await sleep(2500);
+  const b = await js(`(() => { const r = [...document.querySelectorAll('#btn-play, #btn-next, #tabbar button, button[id]')].find(x => x.getBoundingClientRect().width > 10 && x.offsetParent).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await cmd('Input.dispatchMouseEvent', { type, ...b, button: 'left', clickCount: 1 });
+  await sleep(1200);
+  const r = await js(`dgReport()`), raw = JSON.stringify(r);
+  check('lancement du son, pages et moteur chronométrés', !!(r?.mesures['son en ligne'] && r.mesures['page library'] && r.mesures['page search'] && r.mesures['moteur search']), JSON.stringify(r?.mesures));
+  check('un vrai appui est compté par bouton', Object.keys(r?.boutons || {}).length > 0, JSON.stringify(r?.boutons));
+  check('matériel du PC lu', !!(r?.appareil.puce && r.appareil.os && r.appareil.ram_go && r.appareil.gpu && r.appareil.sorties), JSON.stringify(r?.appareil));
+  check('ni titre, ni recherche, ni profil dans le rapport', !!secret && !raw.includes(secret) && !/stromae|angele|Essai/i.test(raw));
+  await js(`diagModal(); 1`); await until(`!!document.querySelector('#dg-send')`, 5000); await sleep(400); await shot('diagnostic');
+  const u = await js(`document.querySelector('#dg-send').href`);
+  check('l’envoi ouvre un ticket GitHub déjà rempli, pas trop long', /^https:\/\/github\.com\/ArachnoMLK\/Aura\/issues\/new\?title=%5BDiagnostic%5D/.test(u || '') && u.length <= 7000, u?.length + ' caractères');
+  const body = new URL(u).searchParams.get('body');
+  let back = null; try { back = JSON.parse(body.match(/```json\n([\s\S]*?)\n```/)[1]); } catch { }
+  check('le ticket se relit (même appareil, mêmes mesures)', back?.id === r.id && !!back.mesures['son en ligne']);
+  await js(`closeModal(); 1`); await sleep(400); await js(`suggestModal(); 1`); await sleep(400);
+  check('suggestion vide : pas d’envoi', await js(`!document.querySelector('#sg-send').href`));
+  await js(`(() => { const t = document.querySelector('#sg-t'); t.value = 'Un thème clair & doux #1'; t.oninput(); document.querySelector('[data-kind="1"]').click(); })(); 1`); await shot('suggestion');
+  const su = new URL(await js(`document.querySelector('#sg-send').href`) || 'http://x/');
+  check('la suggestion part avec le tag de l’appareil, son titre et son type', su.searchParams.get('title') === `[Suggestion] #${r.id} · Un thème clair & doux #1` && /Amélioration/.test(su.searchParams.get('body')), su.search.slice(0, 80));
+  await js(`closeModal(); go({ v: 'settings' }); 1`); await sleep(1200);
+  await js(`document.querySelector('#dg-sw').click(); 1`); await sleep(300);
+  check('couper dans les Réglages efface les mesures', await js(`!diagOn() && localStorage.getItem('auraDiag') === null && !document.querySelector('#dg-sw').classList.contains('on')`));
+  await js(`setPaused(true); E.pause(); 1`);
 }
 if (!only || only.includes('u')) {
   console.log('\n— Tous les boutons, page par page');

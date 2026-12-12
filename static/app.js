@@ -283,7 +283,7 @@ const E = {
       a.addEventListener('ended', () => i === this.active && onEnded());
       a.addEventListener('error', () => i === this.active && a.src && onAudioError(this.decks[i]));
       a.addEventListener('waiting', () => i === this.active && setLoading(true));
-      a.addEventListener('playing', () => { if (i === this.active) { setLoading(false); P.errors = 0; P._filt = 0; } });   // ça joue vraiment : on remet le compteur d'erreurs à zéro
+      a.addEventListener('playing', () => { if (i === this.active) { setLoading(false); P.errors = 0; P._filt = 0; dgPlayed(); } });   // ça joue vraiment : on remet le compteur d'erreurs à zéro
       a.addEventListener('canplay', () => i === this.active && setLoading(false));
       a.addEventListener('progress', () => i === this.active && updateBuffer());
       if (window.AuraNative) {   // téléphone : pause/reprise décidée par Android (appel…) reflétée dans l'interface
@@ -343,7 +343,7 @@ const E = {
     this.active = nxt.i;
     const token = nxt.token = uid();
     nxt.pauseTok = null; nxt.startAt = startAt;
-    nxt.audio.src = `/api/stream/${track.id}`;
+    nxt.audio.src = `/api/stream/${track.id}${S.downloads?.[track.id] ? '' : '?net=1'}`;     // net=1 : téléchargé pendant qu'il joue, il garde sa source (l'autre fichier n'a pas le même format)
     applyNorm(nxt, track.id, true);
     if (startAt) nxt.audio.currentTime = startAt;
     if (!autoplay) { this.fade(nxt, 1, 0); this.fade(old, 0, .2); setTimeout(() => old.audio.pause(), 250); return; }
@@ -437,7 +437,7 @@ async function watchAudioOut() {
 }
 navigator.mediaDevices?.addEventListener?.('devicechange', () => setTimeout(watchAudioOut, 400));
 function applyVolume() {
-  const v = S.settings.muted ? 0 : S.settings.volume ** 2;
+  const v = S.settings.muted ? 0 : S.settings.volume ** 3;     // courbe cubique : l'oreille entend le volume en décibels, pas en ligne droite
   if (E.master) E.master.gain.setTargetAtTime(v, E.ctx.currentTime, .04);
   const b = $('#btn-mute use'); b.setAttribute('href', S.settings.muted || S.settings.volume === 0 ? '#i-mute' : S.settings.volume < .5 ? '#i-vol-low' : '#i-vol');
   setSlider($('#vol'), S.settings.muted ? 0 : S.settings.volume);
@@ -544,6 +544,7 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   renderNowPlaying(changed);
   queueCheckSoon();
   getColors(t).then(c => { if (P.track?.id === t.id) applyColors(c); });
+  if (autoplay) dgPlayStart(t); else dgPlay = null;
   await E.load(t, { fade, startAt, autoplay });
   if (autoplay && changed && P.track?.id === t.id) djOnTrack(t, { first: DJ.n === 0 });
   persistSession();
@@ -632,7 +633,7 @@ function onEnded() {
 /** Une panne de lecture. Le navigateur la signale souvent deux fois (évènement + promesse) : on ne la traite qu'une fois. */
 function onAudioError(d = E.decks[E.active]) {
   if (d.i !== E.active || d.bad === d.token) return;
-  d.bad = d.token; setLoading(false);
+  d.bad = d.token; setLoading(false); dgPlayFail();
   const t = P.track;
   if (!t || jamGuest() || P.paused) return;          // en pause : le titre sera rechargé à la reprise
   if (OFFLINE && !S.downloads?.[t.id]) return playTrack(t);
@@ -759,6 +760,8 @@ async function waitNet(t, at) {
     if (Date.now() - t0 > 15 * 60000) { end(); setLoading(false); setPaused(true); return toast('Toujours pas de réseau : lecture en pause', 'close'); }
   }
 }
+/** le lecteur a-t-il déjà ce son chargé ? (l'adresse peut finir par « ?net=1 ») */
+const srcIs = id => (E.a.src || '').split('?')[0].endsWith('/' + id);
 function togglePlay() {
   if (gameBusy()) return;
   if (viaRemote('toggle')) { if (M) { M.t = remoteTime(); M.rx = performance.now(); M.paused = !M.paused; setPaused(M.paused, { silent: true }); } return; }
@@ -766,7 +769,7 @@ function togglePlay() {
   if (!P.track) { const r = S.recents[0]; if (r) playList(S.recents, 0, 'Écoutés récemment'); return; }
   if (P.waitNet && !P.paused) { P.waitNet = null; setLoading(false); return setPaused(true); }   // en attente du réseau : pause = on arrête d'attendre
   if (E.a.error && !jamGuest()) { const at = E.a.currentTime || E.decks[E.active].startAt || 0; P.errors = 0; P.retry = null; return playTrack(P.track, { startAt: at }); }
-  if (!E.a.src || !E.a.src.endsWith('/' + P.track.id)) return playTrack(P.track, { startAt: S._resumeAt || 0 });
+  if (!srcIs(P.track.id)) return playTrack(P.track, { startAt: S._resumeAt || 0 });
   if (P.paused) { setPaused(false); E.play(); } else { setPaused(true); E.pause(); }
 }
 function playbackBlocked() {
@@ -1329,7 +1332,7 @@ async function queueCheck() {
   if (qChkBusy || OFFLINE || GUEST || remoteDev() || !P.track) return;
   qChkBusy = true;
   try {
-    const todo = upcoming().slice(0, 10).filter(t => t?.id && !S.downloads?.[t.id] && !t.ep && !(Date.now() - (QCHK.get(t.id)?.at || 0) < (QCHK.get(t.id)?.st === 'ok' ? 30 : 10) * 60000));
+    const todo = upcoming().slice(0, STANDALONE ? 10 : 5).filter(t => t?.id && !S.downloads?.[t.id] && !t.ep && !(Date.now() - (QCHK.get(t.id)?.at || 0) < (QCHK.get(t.id)?.st === 'ok' ? 30 : 10) * 60000));
     for (const t of todo) {
       if (OFFLINE || !P.track) break;
       const r = await api(`/api/playable/${t.id}`).catch(() => null);
@@ -1371,6 +1374,7 @@ function go(r, { push = true, replace = false } = {}) {
   if (push && !replace && JSON.stringify(r) !== JSON.stringify(route)) { hist.push(route); fwd.length = 0; }
   route = r;
   saveSpot(0);
+  dgPage(r.v);
   const run = () => { render(); $('#view-wrap').scrollTo({ top: 0, behavior: 'instant' }); };
   if (document.startViewTransition && S.settings.effects && !S.settings.calm && !document.body.classList.contains('perf') && !replace) { const vt = document.startViewTransition(run); [vt.ready, vt.finished, vt.updateCallbackDone].forEach(p => p?.catch(() => { })); }
   else run();
@@ -1882,6 +1886,7 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Lecture aléatoire</b><small>Le bouton aléatoire passe aussi d'un mode à l'autre. L'aléatoire intelligent glisse entre tes titres des sons qui vont avec, marqués ${icon('sparkle')}.</small></div><div class="seg" id="shuf-seg">${[['off', 'Désactivée'], ['on', 'Aléatoire'], ['smart', 'Intelligent']].map(([k, l]) => `<button data-shuf="${k}" class="${(st.shuffle ? st.smart ? 'smart' : 'on' : 'off') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${st.shuffle && st.smart ? `<div class="set-row"><div class="lab"><b>Suggestions</b><small>À quelle fréquence l'aléatoire intelligent ajoute un son.</small></div><div class="seg" id="smart-seg">${[[2, '1 son sur 3'], [3, '1 sur 4'], [5, '1 sur 6']].map(([k, l]) => `<button data-every="${k}" class="${(st.smartEvery || 3) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       ${sw('autoplay', 'Radio automatique', 'Quand la file est finie, Aura enchaîne sur des titres similaires.')}
+      ${!IS_LAN && !STANDALONE ? `<div class="set-row"><div class="lab"><b>Afficher dans Discord</b><small>Tes amis voient « Écoute Aura » avec le son, l’artiste, la pochette et la progression (Discord ouvert sur ce PC). Rien n’est affiché en pause.</small></div><button class="switch ${st.discord !== false ? 'on' : ''}" id="dc-sw"></button></div>` : ''}
       ${!IS_LAN && !STANDALONE ? `<div class="set-row"><div class="lab"><b>Raccourcis globaux</b><small>Partout dans Windows, même fenêtre cachée : Ctrl+Alt+P (ou Espace) lecture/pause, Ctrl+Alt+→ / ← son suivant/précédent, Ctrl+Alt+↑ / ↓ volume, Ctrl+Alt+L j’aime.</small></div><button class="switch ${st.hotkeys !== false ? 'on' : ''}" id="hk-sw"></button></div>` : ''}
       <div class="set-row"><div class="lab"><b>Ton DJ</b><small>De temps en temps, une voix présente le son qui commence : découvertes, classiques, vieux sons qui reviennent… La musique baisse pendant qu’elle parle.</small></div><button class="btn small" id="dj-demo">Écouter</button><button class="switch ${st.dj ? 'on' : ''}" data-sw="dj"></button></div>
       ${st.dj ? `<div class="set-row"><div class="lab"><b>Le DJ parle</b><small>À quelle fréquence il présente un son.</small></div><div class="seg" id="dj-seg">${[['often', 'Souvent'], ['some', 'Parfois'], ['rare', 'Rarement']].map(([k, l]) => `<button data-djevery="${k}" class="${(st.djEvery || 'some') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
@@ -1929,7 +1934,12 @@ function viewSettings(v) {
       ${!STANDALONE && !IS_LAN ? `<div class="set-row"><div class="lab"><b>Envoyer sur le téléphone par câble</b><small>Branche ton téléphone en USB : le PC télécharge vite et copie les titres dans Aura du téléphone (beaucoup plus rapide que le Wi-Fi). Depuis une playlist : ⋯ → « Envoyer sur le téléphone ».</small></div><button class="btn" id="set-usb">${icon('phone')}Titres likés</button></div>` : ''}
       <div class="set-row" id="set-data-row"><div class="lab"><b>Données locales</b><small>${S.liked.length} likés · ${S.playlists.length} playlists · ${Object.keys(S.downloads).length} téléchargés</small></div><button class="btn" id="export">Exporter</button><button class="btn" id="import">Importer</button></div>
     </div>
-    ${GUEST ? '' : `<div class="set-group"><h2>Mises à jour</h2>
+    ${GUEST ? '' : `<div class="set-group"><h2>Aider Aura</h2>
+      <div class="set-row"><div class="lab"><b>Mesurer les performances</b><small>Vitesse, fluidité et boutons les plus utilisés. Reste sur cet appareil tant que tu n’envoies rien ; jamais ta musique ni ton nom. Couper efface les mesures.</small></div><button class="switch ${diagOn() ? 'on' : ''}" id="dg-sw"></button></div>
+      <div class="set-row"><div class="lab"><b>Envoyer un diagnostic</b><small>Modèle, système, processeur, carte graphique, sorties audio et mesures, pour trouver ce qui ralentit Aura.</small></div><button class="btn" id="dg-open">Voir et envoyer</button></div>
+      <div class="set-row"><div class="lab"><b>Suggestions</b><small>Une idée, quelque chose à améliorer ? Écris-le ici.</small></div><button class="btn" id="dg-sugg">Proposer</button></div>
+    </div>
+    <div class="set-group"><h2>Mises à jour</h2>
       <div class="set-row"><div class="lab"><b>Nouveautés d'Aura</b><small>Ce qui a changé, version par version.</small></div><button class="btn" id="set-news">${icon('sparkle')}Voir</button></div>
       ${IS_LAN && !STANDALONE ? '' : sw('beta', 'Versions d’essai', 'Reçois les nouvelles versions avant tout le monde, pour les tester. Elles peuvent avoir des bugs.')}
       <div class="set-row"><div class="lab"><b>Signaler un problème</b><small>Un rapport avec les erreurs récentes et la version, à copier ou envoyer.</small></div><button class="btn" id="set-bug">Rapport</button></div>
@@ -1947,6 +1957,7 @@ function viewSettings(v) {
   $$('[data-shuf]', v).forEach(b => b.onclick = () => { setShuffleMode(b.dataset.shuf); rerender(); });
   $$('[data-every]', v).forEach(b => b.onclick = () => { st.smartEvery = +b.dataset.every; save('settings'); rerender(); });
   $$('[data-djevery]', v).forEach(b => b.onclick = () => { st.djEvery = b.dataset.djevery; save('settings'); rerender(); });
+  $('#dc-sw', v)?.addEventListener('click', e => { st.discord = st.discord === false; e.currentTarget.classList.toggle('on', st.discord); save('settings'); discordSync(true); });
   $('#hk-sw', v)?.addEventListener('click', e => { st.hotkeys = st.hotkeys === false; e.currentTarget.classList.toggle('on', st.hotkeys); save('settings'); hotkeysSync(true); });
   $('#dj-demo', v)?.addEventListener('click', () => { E.ensure(); djDemo(); });
   $$('[data-sleep]', v).forEach(b => b.onclick = () => { setSleep(b.dataset.sleep); rerender(); });
@@ -1954,6 +1965,9 @@ function viewSettings(v) {
   $('#set-devices', v).onclick = devicesModal;
   $('#set-news', v)?.addEventListener('click', () => newsOpen(0, { all: true }));
   $('#set-bug', v)?.addEventListener('click', openErrReport);
+  $('#dg-sw', v)?.addEventListener('click', e => { diagSet(!diagOn()); e.currentTarget.classList.toggle('on', diagOn()); toast(diagOn() ? 'Mesures activées, merci 💜' : 'Mesures coupées et effacées', 'check'); });
+  $('#dg-open', v)?.addEventListener('click', diagModal);
+  $('#dg-sugg', v)?.addEventListener('click', suggestModal);
   $('#rel-notif', v)?.addEventListener('click', async e => {
     const b = e.currentTarget, on = st.relNotif === false;
     if (on && !STANDALONE && window.Notification && Notification.permission === 'default') await Notification.requestPermission().catch(() => { });
@@ -2227,6 +2241,7 @@ function drawVizOn(cv, f) {
   const [w, h, dpr] = fitCanvas(cv), x = cv.getContext('2d');
   x.clearRect(0, 0, w, h);
   if (!f) return;
+  if (cv.dataset.viz !== (S.settings.vizStyle || '')) cv.dataset.viz = S.settings.vizStyle || '';   // le soleil a besoin de plus de hauteur (CSS)
   const alt = VIZ[S.settings.vizStyle]; if (alt) return alt(x, w, h, dpr, f);
   const n = 72, [r, g, b] = palette.rgb, [r2, g2, b2] = palette.rgb2;
   const grad = x.createLinearGradient(0, h, 0, 0);
@@ -2305,7 +2320,7 @@ function frame(ts) {
   watchFps(ts);
   const a = E.a, playing = P.track && !P.paused, lite = document.body.classList.contains('lite');
   const u = uiEls(), npOpen = u.np.classList.contains('open');
-  frameN++;
+  frameN++; dgFrame(ts, npOpen);
   let f = null;
   if (playing && remoteDev()) f = fakeSpectrum(ts);               // le son sort ailleurs : rien à analyser ici, on anime quand même
   else if (E.analyser && playing && E.a.src && !E.a.paused) { E.analyser.getByteFrequencyData(E.freq); f = E.freq; }
@@ -3260,7 +3275,7 @@ function followTick() {
   const s = JAMS?.state;
   if (!jamFollow || !s?.track || !M) { if (E.a.src && !E.a.paused) E.pause(); return; }
   const target = remoteTime();
-  if (!E.a.src.endsWith('/' + s.track.id)) { E.load(s.track, { startAt: target, fade: .6, autoplay: !M.paused }); return; }
+  if (!srcIs(s.track.id)) { E.load(s.track, { startAt: target, fade: .6, autoplay: !M.paused }); return; }
   if (M.paused) { if (!E.a.paused) E.pause(); return; }
   if (E.a.paused) E.play();
   if (Math.abs(E.a.currentTime - target) > 1.2) E.a.currentTime = target;
@@ -3319,6 +3334,13 @@ function nativeMedia() {
 }
 setInterval(() => { if (P.track && !P.paused) nativeMedia(); }, 5000);
 /* Raccourcis clavier globaux (PC) : le serveur capte Ctrl+Alt+… dans tout Windows et les envoie ici. */
+async function discordSync(tell = false) {
+  if (IS_LAN || STANDALONE || GUEST) return;
+  try {
+    const r = await fetch('/api/discord', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: S.settings.discord !== false }) }).then(x => x.json());
+    if (tell) toast(S.settings.discord === false ? 'Activité Discord coupée' : r.connected ? 'Activité Discord activée' : 'Activité Discord activée : elle s’affichera dès que Discord sera ouvert sur ce PC', 'check');
+  } catch { }
+}
 async function hotkeysSync(tell = false) {
   if (IS_LAN || STANDALONE || GUEST) return;
   try {
@@ -3749,7 +3771,7 @@ async function boot() {
   document.body.classList.toggle('standalone', STANDALONE);
   if (STANDALONE) S.downloads = store.get('phoneDl', {});
   document.body.classList.toggle('guest', GUEST);
-  setTimeout(hotkeysSync, 1500);
+  setTimeout(hotkeysSync, 1500); setTimeout(discordSync, 1600);
   if (!GUEST) {
     try { await loadMe(); if (!ME.profile) { $('#splash').classList.add('gone'); await whoListens(); } } catch { }
     await syncInit();
@@ -3792,7 +3814,7 @@ async function boot() {
   (document.fonts?.ready || Promise.resolve()).then(() => setTimeout(hide, 650));
   setTimeout(hide, 2500);
   setTimeout(() => booted = true, 1500);
-  setTimeout(newsCheck, 1800);
+  setTimeout(() => newsCheck().finally(diagAskOnce), 1800);
 }
 function playRoute(r) {
   if (r.v === 'artist') return mapi(`/api/music/artist/${r.id}`).then(a => playList(a.top, 0, a.name, r)).catch(() => toast('Artiste indisponible', 'close'));

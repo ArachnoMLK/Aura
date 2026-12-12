@@ -452,7 +452,9 @@ public final class Api implements Http.Handler {
     private void stream(Http.Req r, Http.Resp w, String id, boolean video) throws Exception {
         if (!VID.matcher(id).matches()) { w.error(400); return; }
         if (!video) {
-            String ref = localRef(id);
+            // net=1 : la lecture a commencé avant le téléchargement. On ne change pas de fichier en route : pas le même
+            // format, la fin du son se bloquerait. Le fichier téléchargé ne sert alors que si Internet ne répond pas (plus bas).
+            String ref = r.param("net") == null ? localRef(id) : null;
             if (ref != null) try {
                 serveLocal(r, w, ref, pf.savedSize(ref), J.s(J.obj(store.load("downloads"), id), "mime"));
                 return;
@@ -489,6 +491,11 @@ public final class Api implements Http.Handler {
                 if (!video && Engine.networkFiltered(id)) { pf.log("filtré par le réseau " + id); w.error(451); return; }
                 break;
             } catch (Exception e) { if (w.sent) return; pf.log("flux " + id + " " + e); }
+        }
+        String ref = video || w.sent || r.param("net") == null ? null : localRef(id), rg = r.header("range");
+        if (ref != null && (rg == null || rg.startsWith("bytes=0-"))) {
+            serveLocal(r, w, ref, pf.savedSize(ref), J.s(J.obj(store.load("downloads"), id), "mime"));
+            return;
         }
         if (!w.sent) w.error(video ? 404 : 502);
     }

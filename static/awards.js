@@ -27,7 +27,30 @@ const AWARDS = [
   { id: 'big', on: 1, e: '👥', n: 'Grosse tablée', d: v => `Partie à ${v} joueurs`, s: [2, 3, 5, 8, 12], v: () => stat('xbig'), t: 'Rassembleur' },
   { id: 'riv', on: 1, e: '🥊', n: 'Rivaux', d: v => `Battre ${v} joueur${v > 1 ? 's' : ''} différent${v > 1 ? 's' : ''}`, s: [1, 3, 6, 12, 25], v: () => rivals().filter(r => r.w).length, t: 'Terreur du salon' },
 ];
-const FRAMES = [['', 'Aucun', 0], ['neon', 'Néon', 2], ['gold', 'Or', 5], ['aurora', 'Aurore', 8], ['fire', 'Flammes', 12], ['diamond', 'Diamant', 16], ['crown', 'Roi des jeux', 0, () => stat('gw') >= 20, '20 victoires en ligne']];
+const FRAMES = [['', 'Aucun', 0], ['neon', 'Néon', 2], ['gold', 'Or', 5], ['aurora', 'Aurore', 8], ['fire', 'Flammes', 12], ['diamond', 'Diamant', 16],
+  ['galaxy', 'Galaxie', 20], ['rainbow', 'Arc-en-ciel', 25], ['holo', 'Hologramme', 30], ['legend', 'Légende', 40],
+  ['crown', 'Roi des jeux', 0, () => stat('gw') >= 20, '20 victoires en ligne'], ['pioneer', 'Pionnier', 0, () => pioneer(), 'Là avant la 1.60']];
+/* titres gagnés en montant de niveau (en plus de ceux des succès) */
+const LVL_TITLES = [[5, 'Habitué'], [10, 'Passionné'], [15, 'Vétéran'], [20, 'Virtuose'], [30, 'Légende vivante'], [40, 'Mythe']];
+/* ---------- Pionnier : les profils qui utilisaient Aura avant la 1.60 ----------
+   Marqué tant que l'appli est en 1.59 ou moins (compteur « x » : gardé au maximum et partagé entre les appareils
+   du profil). Après la 1.60, un profil qui a des écoutes d'avant son premier lancement en 1.60+ le reçoit aussi. */
+const PIONEER_V = 60;
+const pioneer = () => stat('xpio') >= 1;
+function pioneerCheck() {
+  if (GUEST || pioneer()) return;
+  if (NEWS[0].v < PIONEER_V) { statBump('xpio', 1); return; }
+  const since = store.get('v60at', 0) || (store.set('v60at', Date.now()), Date.now());
+  const old = Math.min(...Object.keys(S.stats.d || {}).map(d => Date.parse(d)).filter(Boolean), ...S.hist.map(x => x[1] * 60000).filter(Boolean));
+  if (old < since - 864e5) statBump('xpio', 1);
+}
+/** Ce qui se débloque à un niveau donné (cadres, titres, options de personnalisation). */
+function rewardsAt(lv) {
+  const out = FRAMES.filter(f => !f[3] && f[2] === lv).map(f => ({ k: 'Cadre', n: f[1] }));
+  for (const [l, t] of LVL_TITLES) if (l === lv) out.push({ k: 'Titre', n: t });
+  for (const k in CU) for (const [, n, need] of CU[k][2]) if (need === lv) out.push({ k: CU[k][0], n });
+  return out;
+}
 let statDirty = false;
 
 /* ---------- compteurs ---------- */
@@ -69,7 +92,14 @@ setInterval(() => {                                                             
 }, 5000);
 setInterval(() => { awardsCheck(); if (statDirty) statSave(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.hidden && statDirty) statSave(); });
-setTimeout(() => { if (!GUEST) { statSeed(); awardsCheck(); if (statDirty) statSave(); } }, 9000);
+setTimeout(() => {
+  if (GUEST) return;
+  const was = pioneer(); statSeed(); pioneerCheck(); awardsCheck(); if (statDirty) statSave();
+  if (!was && pioneer() && !store.get('pioSeen', false)) {                          // une seule fois : on prévient
+    store.set('pioSeen', true);
+    toast('Merci d’être là depuis le début 💜 Cadre et titre « Pionnier » débloqués', 'trophy', null, { label: 'Voir', fn: () => { closeModal(); closeNP(); go({ v: 'awards' }); } });
+  }
+}, 9000);
 
 /* ---------- niveau, paliers ---------- */
 const tierOf = a => { const v = a.v(); return a.s.filter(x => v >= x).length; };
@@ -81,7 +111,7 @@ function myXP() {
 const lvlOf = xp => Math.floor(Math.sqrt(xp / 50)) + 1;
 const myLvl = () => lvlOf(myXP());
 const frameOk = f => f[3] ? f[3]() : myLvl() >= f[2];
-const myTitles = () => AWARDS.filter(a => (S.stats.u?.[a.id] || 0) >= 2).map(a => a.t);
+const myTitles = () => [...(pioneer() ? ['Pionnier'] : []), ...LVL_TITLES.filter(([l]) => myLvl() >= l).map(([, t]) => t), ...AWARDS.filter(a => (S.stats.u?.[a.id] || 0) >= 2).map(a => a.t)];
 const myPid = () => ME?.profile?.id && ME.profile.id !== 'local' ? ME.profile.id : DEV.id;
 function myCard() {
   if (GUEST) return null;
@@ -97,7 +127,10 @@ function awardsCheck() {
   if (!got.length) return;
   const see = { label: 'Voir', fn: () => { closeModal(); closeNP(); go({ v: 'awards' }); } }, nl = lvlOf(myXP());
   toast(got.length > 2 ? `${got.length} succès débloqués 🏆` : got.map(([a, t]) => `${a.e} ${a.n} : ${TIERS[t - 1]}`).join(' · '), 'trophy', null, see);
-  if (nl > lv && got.length <= 2) setTimeout(() => toast(`Niveau ${nl} atteint ⭐`, 'sparkle', null, see), 900);
+  if (nl > lv) {                                                                  // niveau gagné : on dit ce qu'il débloque
+    const rw = []; for (let l = lv + 1; l <= nl; l++) rw.push(...rewardsAt(l));
+    setTimeout(() => toast(`Niveau ${nl} atteint ⭐${rw.length ? ' · Débloqué : ' + rw.map(r => `${r.k.toLowerCase()} « ${r.n} »`).join(', ') : ''}`, 'sparkle', null, see), 900);
+  }
   if (JR) jamPost('join', jamProfile()).catch(() => { }); else if (JAMS && !GUEST) jamSet({ card: myCard() });
   if (route.v === 'awards') rerender();
 }
@@ -175,6 +208,7 @@ function viewAwards(v) {
     }).join('')}</div>
     ${awTab ? `<h2>Face à face</h2>${rv.length ? `<div class="aw-riv">${rv.slice(0, 12).map(r => `<div><span class="jam-av sm">${esc(r.e)}</span><b>${esc(r.n)}</b><em>${r.w} victoire${r.w > 1 ? 's' : ''} · ${r.l} défaite${r.l > 1 ? 's' : ''}</em></div>`).join('')}</div>` : `<p class="jam-hint">Joue dans une Jam avec quelqu'un connecté à son compte : vos résultats s'afficheront ici.</p><button class="btn" data-jjoin>${icon('users')}Rejoindre une Jam</button>`}`
       : `<h2>Récompenses</h2><p class="jam-hint">Visibles par les autres dans les Jams et les jeux.</p>
+        ${(() => { const nx = []; for (let l = lv + 1; l <= lv + 40 && nx.length < 4; l++) for (const r of rewardsAt(l)) if (nx.length < 4) nx.push({ ...r, l }); return nx.length ? `<div class="aw-next"><b>Prochaines récompenses</b>${nx.map(r => `<div><span class="lvl">Niv. ${r.l}</span>${esc(r.k)} « ${esc(r.n)} »</div>`).join('')}</div>` : ''; })()}
         <div class="aw-fr">${FRAMES.map(f => { const ok = frameOk(f); return `<button data-fr="${f[0]}" class="${(p.frame || '') === f[0] ? 'on' : ''}" ${ok ? '' : 'disabled'}><span class="aw-av sm ${f[0] ? 'fr-' + f[0] : ''}">${esc(pr?.emoji || '🎧')}</span><b>${f[1]}</b><small>${ok ? '' : '🔒 ' + (f[4] || 'Niveau ' + f[2])}</small></button>`; }).join('')}</div>
         <div class="aw-ti"><button class="chip ${p.title ? '' : 'on'}" data-ti="">Sans titre</button>${titles.map(t => `<button class="chip ${p.title === t ? 'on' : ''}" data-ti="${esc(t)}">${t}</button>`).join('')}</div>${titles.length ? '' : '<p class="jam-hint">Atteins le palier Argent d\'un succès pour débloquer son titre.</p>'}`}</div>`;
   const set = o => { S.stats.p = { ...p, ...o, at: Date.now() }; statSave(); awardsFrame(); if (JR) jamPost('join', jamProfile()).catch(() => { }); else if (JAMS) jamSet({ card: myCard() }); rerender(); };

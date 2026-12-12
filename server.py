@@ -15,12 +15,22 @@ import taste
 import jamplus            # Jam : votes, sondages, jeux, récap
 import ytup               # yt-dlp mis à jour tout seul
 import backup             # sauvegarde quotidienne de la bibliothèque
+import discord_rpc        # activité Discord « Écoute Aura »
 try:
     import music          # catalogue YouTube Music (artistes, albums…)
 except Exception as _ex:
     music = None
     print("ytmusicapi indisponible :", _ex)
 import sys
+if os.name == "nt":
+    # Pas de fenêtre « L'application n'a pas réussi à démarrer » si un programme lancé par Aura plante au démarrage
+    # (deno.exe, que yt-dlp lance pour les calculs de YouTube) : yt-dlp échoue simplement et Aura réessaie.
+    # Le mode d'erreur est hérité par les programmes enfants.
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)   # FAILCRITICALERRORS | NOGPFAULTERRORBOX | NOOPENFILEERRORBOX
+    except Exception:
+        pass
 for _s in (sys.stdout, sys.stderr):
     try:
         _s.reconfigure(encoding="utf-8", errors="replace")
@@ -627,6 +637,70 @@ def api_errlog():
     return jsonify({"v": v, "log": log})
 
 
+def _reg(path, name, root=None):
+    import winreg
+    with winreg.OpenKey(root or winreg.HKEY_LOCAL_MACHINE, path) as k:
+        return winreg.QueryValueEx(k, name)[0]
+
+
+def _audio_outputs():
+    """Types des sorties audio actives (« Haut-parleurs (Realtek) »). Un nom inconnu peut être un nom choisi par la
+    personne (« Casque de … ») : seule la marque est gardée, et seulement si elle est connue."""
+    import winreg
+    base, out = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render", []
+    brands = r"Realtek|NVIDIA|Intel|AMD|USB|Focusrite|Steinberg|Logitech|SteelSeries|HyperX|Razer|Corsair|Sony|JBL|Bose|Samsung|Apple|VB-Audio|Voicemeeter"
+    kinds = r"haut-parleur|speaker|casque|headphone|headset|écouteur|earphone|num[ée]rique|digital|hdmi|spdif|écran|monitor"
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base) as k:
+        for i in range(winreg.QueryInfoKey(k)[0]):
+            try:
+                p = base + "\\" + winreg.EnumKey(k, i)
+                if _reg(p, "DeviceState") != 1:
+                    continue
+                name = str(_reg(p + r"\Properties", "{a45c254e-df1c-4efd-8020-67d146a850e0},2"))
+                drv = str(_reg(p + r"\Properties", "{b3f8fa53-0004-438e-9003-51a46e139bfc},6"))
+                kind, brand = re.search(kinds, name, re.I), re.search(brands, drv, re.I)
+                out.append((kind.group(0).capitalize() if kind else "Autre") + (f" ({brand.group(0)})" if brand else ""))
+            except OSError:
+                continue
+    return sorted(set(out))[:8]
+
+
+@app.route("/api/device")
+def api_device():
+    """Matériel de ce PC, pour le diagnostic que la personne choisit d'envoyer. Aucun nom de PC ni d'utilisateur."""
+    if not is_local():
+        abort(403)
+    import platform
+    d = {}
+    if os.name != "nt":
+        return jsonify(os=platform.system() + " " + platform.release())
+    import ctypes
+    try:
+        b = sys.getwindowsversion().build
+        d["os"] = f"Windows {11 if b >= 22000 else 10} ({b})"
+        bios = r"HARDWARE\DESCRIPTION\System\BIOS"
+        d["modele"] = (str(_reg(bios, "SystemManufacturer")) + " " + str(_reg(bios, "SystemFamily"))).strip()[:60]
+    except OSError:
+        pass
+    try:
+        d["puce"] = str(_reg(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString")).strip()
+    except OSError:
+        pass
+    try:
+        class Mem(ctypes.Structure):
+            _fields_ = [("n", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(f"v{i}", ctypes.c_ulonglong) for i in range(7)]
+        m = Mem(); m.n = ctypes.sizeof(m)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        d["ram_go"], d["ram_libre_go"] = round(m.v0 / 2 ** 30, 1), round(m.v1 / 2 ** 30, 1)
+    except Exception:
+        pass
+    try:
+        d["sorties"] = _audio_outputs()
+    except OSError:
+        pass
+    return jsonify(d)
+
+
 @app.route("/api/app/latest")
 def api_app_latest():
     return jsonify(app_latest())
@@ -872,6 +946,8 @@ def api_state():
 
 def set_state(dev, st, owner=None):
     """Enregistre ce que joue un appareil et prévient les autres (owner : profil qui utilise la télé)."""
+    if st:
+        st["_at"] = time.time()                           # heure du rapport : la position avance depuis
     with clients_lock:
         c = clients.get(dev)
         if c:
@@ -880,6 +956,7 @@ def set_state(dev, st, owner=None):
             if st and st.get("track") and not st.get("paused") and p:
                 ACTIVE[p] = dev
     broadcast_devices()
+    discord_rpc.poke()
     if JAM["code"]:
         st = st or {}
         if dev == jam_host() and st.get("track") and not st.get("paused"):
@@ -1436,6 +1513,36 @@ def api_hotkeys():
     return jsonify(ok=True, failed=hotkeys.failed())
 
 
+@app.route("/api/discord", methods=["POST"])
+def api_discord():
+    """Activité Discord : seule la fenêtre d'Aura de ce PC peut l'activer ou la couper."""
+    if not is_local() or request.headers.get("Origin") not in (None, request.host_url.rstrip("/")):
+        abort(403)
+    discord_rpc.enable((request.get_json(silent=True) or {}).get("on"))
+    time.sleep(.3)
+    return jsonify(discord_rpc.status())
+
+
+def _presence_state():
+    """Ce qu'écoute le propriétaire de ce PC (profil de la fenêtre d'Aura locale), sur n'importe lequel de ses
+    appareils : PC, téléphone relié, télé. Jamais les sons d'un autre profil."""
+    with clients_lock:
+        profs = {v.get("profile") for v in clients.values() if v.get("local") and v.get("kind") == "pc"}
+        profs.discard(None)
+        if not profs and not any(v.get("local") and v.get("kind") == "pc" for v in clients.values()):
+            return None
+        cands = [(k, v.get("state")) for k, v in clients.items()
+                 if (v.get("profile") in profs if profs else (v.get("local") and v.get("kind") == "pc"))]
+        active = {ACTIVE.get(p) for p in profs}
+    playing = [(k, s) for k, s in cands if s and s.get("track") and not s.get("paused")]
+    if not playing:
+        return None
+    playing.sort(key=lambda kv: (kv[0] in active, kv[1].get("_at", 0)), reverse=True)
+    st = dict(playing[0][1])
+    st["t"] = float(st.get("t") or 0) + max(0, time.time() - st.get("_at", time.time()))
+    return st
+
+
 def _hotkey(k):
     dev, _ = _tray_target()
     if dev:
@@ -1672,8 +1779,20 @@ def api_radio(vid):
 def api_stream(vid):
     check_id(vid)
     dl = downloaded_file(vid)
+    # net=1 : la lecture a commencé avant le téléchargement. On ne change pas de fichier en route : pas le même format,
+    # la fin du son se bloquerait. Le fichier téléchargé ne sert alors que si Internet ne répond pas, au tout début.
+    if dl and request.args.get("net"):
+        try:
+            return _stream_net(vid)
+        except Exception:
+            if not re.match(r"bytes=0-|$", request.headers.get("Range", "")):
+                raise
     if dl:
         return send_file(dl, conditional=True, mimetype=mimetypes.guess_type(dl)[0] or "audio/mpeg")
+    return _stream_net(vid)
+
+
+def _stream_net(vid):
     if vid.startswith(("sc_", "sp_")) and not cached_audio(vid):
         prefetch(vid, wait=True)          # SoundCloud = flux HLS découpé -> fichier complet d'abord (quelques secondes)
     p = cached_audio(vid)
@@ -1958,6 +2077,7 @@ if __name__ == "__main__":
         ytup.start()
         backup.start()
     hotkeys.start(_hotkey)
+    discord_rpc.start(_presence_state)
     port = PORT
     print(f"\n  ♪  Aura tourne sur http://127.0.0.1:{port}")
     print(f"     Téléphone (même Wi-Fi) : appairage par QR code depuis Aura sur le PC")

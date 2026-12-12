@@ -7,7 +7,7 @@ construction (android/build.py) et installée À CÔTÉ de la vraie appli, qui e
 local) puis relancée. Rien n'est touché dans le profil ni la bibliothèque de la vraie appli.
 Option --garder : laisse Aura Essai installée à la fin (sinon elle est désinstallée).
 """
-import glob, os, shutil, subprocess, sys, zipfile
+import glob, os, re, shutil, subprocess, sys, time, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 A = os.path.join(os.path.dirname(HERE), "android")
@@ -28,6 +28,8 @@ def essai():
     """APK « Aura Essai » à partir de build/ (res.zip + dex de la dernière construction)."""
     tmp = os.path.join(B, "essai"); shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
     man = open(os.path.join(A, "AndroidManifest.xml"), encoding="utf-8").read().replace('android:label="Aura"', 'android:label="Aura Essai"')
+    # sinon Android restaure une vieille sauvegarde juste après l'installation : il efface les données et ferme l'appli en plein test
+    man = re.sub(r'\s+android:allowBackup="[^"]*"', "", man).replace("<application", '<application android:allowBackup="false"', 1)
     open(os.path.join(tmp, "AndroidManifest.xml"), "w", encoding="utf-8").write(man)
     code = open(os.path.join(A, "version.txt")).read().strip()
     un = os.path.join(tmp, "u.apk")
@@ -60,16 +62,24 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if "device" not in adb("devices"):
         sys.exit("Aucun téléphone branché (ou débogage USB pas autorisé).")
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    if "isKeyguardShowing=true" in adb("shell", "dumpsys", "window"):
+        sys.exit("Téléphone verrouillé : déverrouille-le puis relance (derrière l'écran de verrouillage, Android bride l'appli et tout échoue).")
     apk = essai()
+    stay = adb("shell", "settings", "get", "global", "stay_on_while_plugged_in").strip() or "0"
+    adb("uninstall", PKG)                            # toujours une appli neuve : des restes d'une série précédente fausseraient les tests
     print("Aura Essai :", adb("install", "-r", apk).strip().splitlines()[-1])
     adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
+    time.sleep(25)                                   # Samsung ouvre puis ferme l'appli tout seul après une installation (optimisation)
     vol = (adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--get").split("volume is ") + ["9"])[1].split()[0]
     real = bool(adb("shell", "pidof", "com.aura.app").strip())
     adb("shell", "am", "force-stop", "com.aura.app")
     adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--set", "1")         # tests presque en silence
+    adb("shell", "svc", "power", "stayon", "true")                                       # l'écran reste allumé pendant les tests
     try:
         code = subprocess.run(["node", os.path.join(HERE, "phone.mjs"), ADB, PKG, " ".join(args)]).returncode
     finally:
+        adb("shell", "settings", "put", "global", "stay_on_while_plugged_in", stay)
         adb("shell", "svc", "wifi", "enable")
         adb("shell", "am", "force-stop", PKG)
         if "--garder" not in sys.argv:

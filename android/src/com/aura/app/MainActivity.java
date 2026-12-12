@@ -259,6 +259,38 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public String crashLog() { return CrashLog.read(getApplicationContext()); }
 
+        /** Matériel du téléphone pour le diagnostic choisi par la personne. Types de sorties audio seulement :
+         *  le nom d'un casque Bluetooth peut contenir un prénom. */
+        @JavascriptInterface public String deviceInfo() {
+            org.json.JSONObject d = new org.json.JSONObject();
+            try {
+                d.put("modele", Build.MANUFACTURER + " " + Build.MODEL);
+                d.put("os", "Android " + Build.VERSION.RELEASE + " (" + Build.VERSION.SDK_INT + ")");
+                d.put("puce", Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL);
+                android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                ((android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(mi);
+                d.put("ram_go", Math.round(mi.totalMem / 107374182.4) / 10.0);
+                d.put("ram_libre_go", Math.round(mi.availMem / 107374182.4) / 10.0);
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+                d.put("economie", pm.isPowerSaveMode());
+                d.put("chauffe", pm.getCurrentThermalStatus());
+                android.view.Display disp = ((android.hardware.display.DisplayManager) getSystemService(Context.DISPLAY_SERVICE)).getDisplay(android.view.Display.DEFAULT_DISPLAY);
+                if (disp != null) d.put("hz", Math.round(disp.getRefreshRate()));
+                java.util.TreeSet<String> out = new java.util.TreeSet<>();
+                for (android.media.AudioDeviceInfo a : ((android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE)).getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                    switch (a.getType()) {
+                        case android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER: out.add("haut-parleur"); break;
+                        case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP: case android.media.AudioDeviceInfo.TYPE_BLE_HEADSET: case android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER: out.add("Bluetooth"); break;
+                        case android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES: case android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET: out.add("casque filaire"); break;
+                        case android.media.AudioDeviceInfo.TYPE_USB_HEADSET: case android.media.AudioDeviceInfo.TYPE_USB_DEVICE: out.add("USB"); break;
+                        default: break;
+                    }
+                }
+                d.put("sorties", new org.json.JSONArray(out));
+            } catch (Exception ignored) { }
+            return d.toString();
+        }
+
         @JavascriptInterface public void crashClear() { CrashLog.clear(getApplicationContext()); }
 
         @JavascriptInterface public String deviceName() { return api != null ? new AndroidPlatform(MainActivity.this).deviceName() : "Téléphone"; }

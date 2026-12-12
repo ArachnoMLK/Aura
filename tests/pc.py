@@ -84,6 +84,14 @@ def main():
         import castjava
         if not castjava.run():
             code = code or 1
+    if not only or "i" in only:                   # activité Discord (sans jamais parler au vrai Discord)
+        print("\n— Activité Discord « Écoute Aura »", flush=True)
+        if subprocess.run([sys.executable, os.path.join(HERE, "discord_check.py")], env=dict(os.environ, PYTHONIOENCODING="utf-8")).returncode:
+            code = code or 1
+    if not only or "m" in only:                   # relecture des diagnostics postés sur GitHub (faux tickets)
+        print("\n— Relecture des diagnostics", flush=True)
+        if subprocess.run([sys.executable, os.path.join(HERE, "diag_check.py")], env=dict(os.environ, PYTHONIOENCODING="utf-8")).returncode:
+            code = code or 1
     print("\nTESTS PC :", "tout est bon" if code == 0 else "ÉCHEC", flush=True)
     return code
 

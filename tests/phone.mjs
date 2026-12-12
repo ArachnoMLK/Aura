@@ -24,17 +24,21 @@ async function connect() {
 }
 const cmd = (method, params = {}) => new Promise(r => { const k = ++id; w[k] = r; ws.send(JSON.stringify({ id: k, method, params })); setTimeout(() => { if (w[k]) { delete w[k]; r({ result: { exceptionDetails: { exception: { description: 'délai dépassé' } } } }); } }, 120000); });
 const js = async e => { const r = await cmd('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.result?.exceptionDetails) { console.log('  JS!', r.result.exceptionDetails.exception?.description?.split('\n')[0]); return undefined; } return r.result?.result?.value; };
+/** l'appli a été fermée (Android, quelqu'un, plantage) : inutile de continuer, tout échouerait */
+const alive = () => { if (sh(`pidof ${PKG}`).trim()) return; console.log('\nAura Essai n’est plus ouverte : tests arrêtés. Raison donnée par Android :\n' + sh(`dumpsys activity exit-info ${PKG}`).split('\n').filter(l => /reason=|description=/.test(l)).slice(0, 2).join('\n')); process.exit(3); };
 const until = async (e, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await js(e)) return true; await sleep(400); } return false; };
-let ok = 0, ko = 0; const check = (name, v, extra = '') => { v ? ok++ : ko++; console.log((v ? '  OK  ' : '  ÉCHEC ') + name + (extra ? '  — ' + extra : '')); };
+let ok = 0, ko = 0; const check = (name, v, extra = '') => { v ? ok++ : ko++; console.log((v ? '  OK  ' : '  ÉCHEC ') + name + (extra ? '  — ' + extra : '')); if (!v) alive(); };
 const media = () => { const d = sh('dumpsys media_session'); const i = d.indexOf(`package=${PKG}`); const b = i < 0 ? '' : d.slice(i, i + 1500); return { state: (b.match(/state=(\w+)\(/) || [])[1] || 'aucune', active: /active=true/.test(b) }; };
+const memo = quand => console.log(`  (mémoire ${quand} : ${Math.round(+(sh(`dumpsys meminfo ${PKG}`).match(/TOTAL PSS:\s+(\d+)/) || [])[1] / 1024)} Mo)`);
 const wifi = on => { sh(`svc wifi ${on ? 'enable' : 'disable'}`); };
 const net = () => (sh('dumpsys connectivity').match(/Active default network: (\d+)/) || [])[1];
 
 const launch = async () => { sh(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`); await sleep(5000); if (!await connect()) { console.log('Impossible de joindre l’appli sur le téléphone'); process.exit(2); } await sleep(2500); };
 adb('logcat', '-b', 'crash', '-c');
 await launch();
-const setup = () => js(`(() => { document.querySelectorAll('#modal-root .backdrop').forEach(b => b.remove());
+const setup = () => js(`(() => { if (localStorage.getItem('auraDiagOk') === null) localStorage.setItem('auraDiagOk', '0'); document.querySelectorAll('#modal-root .backdrop').forEach(b => b.remove());
   window.LOG = []; const o = toast; toast = (...a) => { LOG.push('toast: ' + a[0]); return o(...a); };
+  const oe = onEnded; onEnded = () => { LOG.push('fin de ' + P.track?.title); return oe(); };
   window.open = () => null; window.confirm = () => false; window.alert = () => { };
   S.settings.crossfade = 0; S.settings.smart = false; S.settings.shuffle = false; S.settings.autoplay = true; S.settings.dj = false; save('settings'); return 1; })()`);
 await setup();
@@ -44,8 +48,11 @@ const TT = await js(`(async () => { const q = ['stromae papaoutai', 'angele bala
   window.TT = all; return all.map(t => t.title); })()`);
 const TTF = await js('TT');
 check('recherche en ligne (5 recherches)', TT?.length === 5, (TT || []).join(' | '));
+/** état complet de la lecture, affiché quand une fin de son se passe mal */
+const etat = () => js(`JSON.stringify({ son: P.track?.title, t: E.a.currentTime, d: E.a.duration, fini: E.a.ended, pause: [P.paused, E.a.paused], pret: E.a.readyState, reseau: E.a.networkState, err: E.a.error?.message, deck: E.active, autre: [E.decks[1 - E.active].audio.currentTime, E.decks[1 - E.active].audio.paused], xf: P.xfading, rep: S.settings.repeat, dodo: sleepEndOfTrack, suite: peekNext()?.title, appareil: typeof remoteDev === 'function' && !!remoteDev(), cache: document.hidden, ctx: E.ctx.state, log: LOG.slice(-12) })`);
 const playing = (ms = 25000) => until(`!P.paused && !E.a.paused && E.a.currentTime > 1`, ms);
 
+memo('au départ');
 if (!only || only.includes('l')) {
   console.log('\n— Lecture');
   const t0 = Date.now();
@@ -110,9 +117,14 @@ if (!only || only.includes('p')) {
 if (!only || only.includes('o')) {
   console.log('\n— Téléchargement et hors ligne');
   const dl = await js(`(async () => { const t = TT[1]; if (!S.downloads[t.id]) download(t); for (let i = 0; i < 90 && !S.downloads[t.id]; i++) await sleep(1000); return !!S.downloads[t.id]; })()`);
-  check('télécharger un son', dl);
+  check('télécharger un son', dl); await sleep(3500);      // l'index des téléchargements est relu toutes les 3 s
   const fsz = await js(`(async () => (await (await fetch('/api/playable/' + TT[1].id)).json()).q)()`);
   check('il est lu depuis le téléphone', fsz?.src === 'download', JSON.stringify(fsz));
+  // téléchargé pendant qu'il joue : il doit aller au bout et passer au suivant (avant la 1.49, la fin se bloquait)
+  await js(`window.__D = []; (async () => { for (const x of ['vianney pas la', 'indila tourner dans le vide']) __D.push(slim((await api('/api/search?q=' + encodeURIComponent(x)))[0])); })()`);
+  await js(`LOG.length = 0; playList([__D[0], __D[1]], 0, 'Essai'); 1`); await playing(); await until(`isFinite(E.a.duration)`, 10000);
+  const dd = await js(`(async () => { await download(P.track); await sleep(3500); seekAbs(E.a.duration - 8); return !!S.downloads[__D[0].id]; })()`);
+  check('téléchargé pendant la lecture : il va au bout, puis le suivant', dd && await until(`P.track.id === __D[1].id && E.a.currentTime > .5 && !E.a.paused`, 25000), await js(`LOG.filter(x => /faible|disponible|fin de/.test(x)).join(' | ')`));
   await js(`setManualOffline(true); 1`); await sleep(800);
   check('mode hors ligne choisi', await js(`OFFLINE && S.settings.offline`));
   await js(`playList([TT[0], TT[1]], 0, 'Essai'); 1`);
@@ -126,28 +138,28 @@ if (!only || only.includes('g')) {
   const jul = await js(`(async () => { const r = await api('/api/search?q=' + encodeURIComponent('jul tchikita')); return r.filter(t => !S.downloads[t.id]).slice(0, 2).map(slim); })()`);
   await js(`LOG = []; P._filt = 0; S.wifiLater = []; window.__J = ${JSON.stringify(jul)}; playList([...__J, TT[0], TT[1]], 0, 'Essai 4G'); 1`);
   check('4G : les sons filtrés sont passés et un son lisible joue', await until(`[TT[0].id, TT[1].id].includes(P.track.id) && !E.a.paused && E.a.currentTime > 1`, 40000), await js(`P.track.title + ' — ' + LOG.filter(x => /toast/.test(x)).join(' | ')`));
+  if (![TT[0].id, TT[1].id].includes(await js('P.track.id'))) console.log('  état :', await etat());
   check('4G : ils attendent le Wi-Fi', await js(`__J.every(t => S.wifiLater.some(x => x.id === t.id) || S.downloads[t.id])`), await js(`S.wifiLater.map(t => t.title).join(', ')`));
   await js(`playList([TT[3]], 0, 'Essai 4G'); 1`); check('4G : un son non filtré se lance', await playing(30000), await js('P.track.title'));
   wifi(true); await sleep(15000);
   await js(`netCheck.wl = 0; netCheck(); 1`);
   check('retour en Wi-Fi : les sons filtrés se téléchargent', await until(`__J.every(t => S.downloads[t.id])`, 90000), await js(`__J.map(t => t.title + (S.downloads[t.id] ? ' ✓' : ' …')).join(', ')`));
 }
-if (!only || only.includes('e')) {
-  console.log('\n— Écran éteint (lecture en arrière-plan)');
-  await js(`S.settings.crossfade = 0; save('settings'); playList(TT, 0, 'Essai'); 1`); await playing();
-  await until(`isFinite(E.a.duration)`, 10000);
-  await js(`seekAbs(E.a.duration - 8); 1`); await sleep(500);
-  sh('input keyevent KEYCODE_SLEEP'); await sleep(30000);
-  check('écran éteint : le son suivant s’enchaîne tout seul', await js(`P.track.id === TT[1].id && !E.a.paused && E.a.currentTime > 3`), await js(`P.track.title + ' à ' + E.a.currentTime.toFixed(0) + ' s'`));
-  sh('input keyevent KEYCODE_MEDIA_NEXT'); await sleep(6000);
-  check('écran éteint : touche suivant du casque', await js(`P.track.id === TT[2].id && !E.a.paused`), await js('P.track.title'));
-  sh('input keyevent KEYCODE_WAKEUP'); await sleep(1500);
+if (!only || only.includes('d')) {
+  console.log('\n— Aider Aura : diagnostic du téléphone');
+  await js(`document.querySelectorAll('#modal-root .backdrop').forEach(b => b.remove()); diagAsk(); 1`); await sleep(700);
+  check('la demande tient dans l’écran', await js(`(() => { const m = document.querySelector('.modal').getBoundingClientRect(), a = document.querySelector('#dg-what').getBoundingClientRect(); return !!document.querySelector('#dg-no') && m.left >= 0 && m.right <= innerWidth && a.bottom <= innerHeight; })()`));
+  await js(`document.querySelector('#dg-yes').click(); go({ v: 'library' }); 1`); await sleep(1500);
+  const r = await js('dgReport()'), a = r?.appareil || {};
+  check('modèle, système, processeur, carte graphique, mémoire et sorties lus', !!(a.modele && /Android/.test(a.os) && a.puce && a.gpu && a.ram_go && a.hz && a.sorties?.includes('haut-parleur')), JSON.stringify(a));
+  check('les mesures tournent', !!r?.mesures['page library'], JSON.stringify(r?.mesures));
+  await js(`diagSet(false); go({ v: 'home' }); 1`); await sleep(800);
 }
 if (!only || only.includes('t')) {
   console.log('\n— Minuterie et DJ');
   await js(`playList(TT, 0, 'Essai'); 1`); await playing(); await until(`isFinite(E.a.duration)`, 10000);
   await js(`setSleep('end'); seekAbs(E.a.duration - 5); 1`);
-  check('minuterie « fin du titre » : la lecture s’arrête', await until(`P.paused`, 20000));
+  { const v = await until(`P.paused`, 20000); check('minuterie « fin du titre » : la lecture s’arrête', v, v ? '' : await etat()); }
   await js(`setSleep('off'); S.settings.dj = true; save('settings'); playList(TT, 2, 'Essai'); 1`); await playing();
   await js(`DJ.n = 0; djOnTrack(P.track, { first: true }); 1`); await sleep(9000);
   check('DJ : la voix ne met pas la musique en pause', await js(`!P.paused && !E.a.paused`), await js(`'pause=' + P.paused + ' audio=' + !E.a.paused`));
@@ -175,6 +187,7 @@ if (!only || only.includes('r')) {
 if (!only || only.includes('u')) {
   console.log('\n— Tous les boutons, sur le téléphone');
   await js(`window.TT = window.TT || []; 1`);
+  memo('avant le robot');
   const NO = /supprim|effac|quitter|déconnect|réinitial|restaur|retirer|vider|oublier|désinstall|mettre à jour|installer|redémarr|signaler|envoyer|délier|bloquer|changer de profil|nouveau profil|exporter|importer|transférer|code|pin|mot de passe|relier|lier|logout|delete/i;
   const SEL = 'button, [data-act], [data-go], [data-nav], .tile, .card, .sw, [role=button], .chip, summary, .trow';
   const scan = scope => js(`(() => { const NO = ${NO}; const root = document.querySelector(${JSON.stringify(scope)}); if (!root) return [];
@@ -221,7 +234,20 @@ if (!only || only.includes('f')) {
   const tot = +(g.match(/Total frames rendered: (\d+)/) || [])[1], jank = (g.match(/Janky frames: \d+ \(([\d.]+)%\)/) || [])[1], p90 = (g.match(/90th percentile: (\d+)ms/) || [])[1];
   check('défilement de l’accueil fluide', tot > 30 && +jank < 30, `${tot} images, ${jank} % saccadées, 90 % en moins de ${p90} ms`);
   const mem = (sh(`dumpsys meminfo ${PKG}`).match(/TOTAL PSS:\s+(\d+)/) || sh(`dumpsys meminfo ${PKG}`).match(/TOTAL\s+(\d+)/) || [])[1];
-  check('mémoire raisonnable (< 600 Mo)', mem && +mem < 600000, `${Math.round(mem / 1024)} Mo`);
+  check('mémoire raisonnable (< 600 Mo)', mem && +mem < 600 * 1024, `${Math.round(mem / 1024)} Mo`);
+}
+// en dernier : l'écran éteint peut verrouiller le téléphone, et Android bride alors l'appli
+if (!only || only.includes('e')) {
+  console.log('\n— Écran éteint (lecture en arrière-plan)');
+  await js(`setSleep('off'); Object.assign(S.settings, { crossfade: 0, smart: false, shuffle: false, repeat: 'off', dj: false }); save('settings'); playList(TT, 0, 'Essai'); 1`); await playing();      // le robot des boutons a pu tout changer
+  await until(`isFinite(E.a.duration)`, 10000);
+  await js(`seekAbs(E.a.duration - 8); 1`); await sleep(500);
+  sh('input keyevent KEYCODE_SLEEP'); await sleep(30000);
+  check('écran éteint : le son suivant s’enchaîne tout seul', await js(`P.track.id === TT[1].id && !E.a.paused && E.a.currentTime > 3`), await js(`P.track.title + ' à ' + E.a.currentTime.toFixed(0) + ' s'`));
+  if (!await js(`P.track.id === TT[1].id`)) console.log('  état :', await etat());
+  sh('input keyevent KEYCODE_MEDIA_NEXT'); await sleep(6000);
+  check('écran éteint : touche suivant du casque', await js(`P.track.id === TT[2].id && !E.a.paused`), await js('P.track.title'));
+  sh('input keyevent KEYCODE_WAKEUP'); await sleep(1500);
 }
 await js(`setPaused(true); E.pause(); 1`);
 const crash = adb('logcat', '-d', '-b', 'crash');

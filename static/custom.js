@@ -6,7 +6,7 @@
 const CU_COLORS = [['#8b5cf6', 'Violet'], ['#ec4899', 'Rose'], ['#ef4444', 'Rouge'], ['#f97316', 'Orange'], ['#eab308', 'Jaune'], ['#22c55e', 'Vert'], ['#14b8a6', 'Turquoise'], ['#3b82f6', 'Bleu'], ['#e4e4e7', 'Argent']];
 const CU = {                                               // clé : [titre, aide, [valeur, nom, niveau requis]…]
   bg: ['Fond', 'L\'ambiance derrière toute l\'appli.', [['', 'Lumières'], ['soft', 'Dégradé'], ['stars', 'Étoiles'], ['black', 'Noir total']]],
-  vizStyle: ['Visualiseur plein écran', 'L\'animation qui suit la musique.', [['', 'Barres'], ['wave', 'Vague'], ['dots', 'Points'], ['mirror', 'Miroir', 3], ['sun', 'Soleil', 6]]],
+  vizStyle: ['Visualiseur plein écran', 'L\'animation qui suit la musique.', [['', 'Barres'], ['wave', 'Vague'], ['dots', 'Points'], ['mirror', 'Miroir', 3], ['sun', 'Soleil', 6], ['rings', 'Ondes', 12]]],
   coverShape: ['Pochette plein écran', 'Le vinyle tourne pendant la lecture.', [['', 'Arrondie'], ['square', 'Carrée'], ['vinyl', 'Vinyle']]],
   corners: ['Coins', 'Forme des pochettes et des cartes.', [['', 'Doux'], ['sharp', 'Droits'], ['round', 'Très ronds']]],
   font: ['Police', 'Écriture de toute l\'appli.', [['', 'Aura'], ['system', 'Système'], ['serif', 'Élégante'], ['mono', 'Machine']]],
@@ -108,12 +108,50 @@ const VIZ = {
       x.fillStyle = vizCol('rgb2', .35); x.fillRect(i * b + b * .25, h / 2, b * .5, v);
     }
   },
-  sun(x, w, h, d, f) {
-    const n = 72, r0 = h * .28;
-    x.lineWidth = 3 * d; x.lineCap = 'round';
-    for (let i = 0; i <= n; i++) {
-      const a = Math.PI * (1 + i / n), m = Math.abs(i - n / 2) / (n / 2), v = Math.pow(vizVal(f, m * n * .8, n), 1.8) * h * .7, c = Math.cos(a), s = Math.sin(a);
-      x.strokeStyle = vizCol(i % 2 ? 'rgb' : 'rgb2', .7); x.beginPath(); x.moveTo(w / 2 + c * r0, h + s * r0); x.lineTo(w / 2 + c * (r0 + v), h + s * (r0 + v)); x.stroke();
+  /* ondes (niveau 12) : des cercles qui partent du centre au rythme des basses, chacun teinté par sa bande de fréquences */
+  rings(x, w, h, d, f) {
+    const t = performance.now() / 1000, cx = w / 2, cy = h;
+    let bass = 0; for (let k = 2; k < 12; k++) bass += f[k]; bass /= 10 * 255;
+    VIZ.rings.b = (VIZ.rings.b || 0) * .8 + bass * .2;
+    x.save(); x.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 9; k++) {
+      const ph = (t * .18 + k / 9) % 1, v = vizVal(f, ph * 60, 72), r = ph * h * .95 + VIZ.rings.b * 20 * d;
+      x.lineWidth = (1 + v * 7) * d; x.strokeStyle = vizCol(k % 2 ? 'rgb' : 'rgb2', (1 - ph) * (.15 + v * .6));
+      x.beginPath(); x.arc(cx, cy, r, Math.PI, 0); x.stroke();
     }
+    x.restore();
+  },
+  /* soleil : un cœur lumineux qui respire avec les basses, sans bord net, d'où partent des rayons
+     en dégradé (transparents près du cœur, vifs au bout) ; la couronne tourne doucement */
+  sun(x, w, h, d, f) {
+    const t = performance.now() / 1000, cx = w / 2, cy = h;
+    let bass = 0; for (let k = 2; k < 12; k++) bass += f[k]; bass /= 10 * 255;
+    VIZ.sun.b = (VIZ.sun.b || 0) * .8 + bass * .2;                     // basses lissées : le cœur respire sans trembler
+    const b = VIZ.sun.b, r0 = Math.min(h * .3, w * .16) * (1 + b * .22), maxR = h * .97;   // rien ne dépasse du haut : sinon les rayons sont coupés net
+    const reach = Math.max(0, (maxR - r0 * 1.25) / 1.08);
+    x.save(); x.globalCompositeOperation = 'lighter';
+    let g = x.createRadialGradient(cx, cy, 0, cx, cy, r0 * 2.6);       // halo large et diffus
+    g.addColorStop(0, vizCol('rgb', .30 + b * .25)); g.addColorStop(.45, vizCol('rgb2', .10 + b * .1)); g.addColorStop(1, vizCol('rgb2', 0));
+    x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r0 * 2.6, Math.PI, 0); x.fill();
+    const n = 96, rot = t * .12;                                         // rayons : invisibles près du cœur, vifs au bout
+    g = x.createRadialGradient(cx, cy, r0 * .55, cx, cy, maxR);
+    g.addColorStop(0, vizCol('rgb', 0)); g.addColorStop(.18, vizCol('rgb', .35)); g.addColorStop(.55, vizCol('rgb2', .75)); g.addColorStop(.85, vizCol('rgb2', .9)); g.addColorStop(1, vizCol('rgb2', .15));
+    x.strokeStyle = g; x.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const p = (i / n + rot / (Math.PI * 2)) % 1, a = Math.PI * (1 + p);   // la couronne tourne, les fréquences restent symétriques
+      const m = Math.abs(p - .5) * 2, v = Math.pow(vizVal(f, m * n * .8, n), 1.7);
+      const len = Math.min(maxR - r0, r0 * .25 + v * reach * (1 + .08 * Math.sin(t * 2.2 + i * .7))), c = Math.cos(a), s = Math.sin(a);
+      x.lineWidth = (1.6 + v * 3.2) * d;
+      x.beginPath(); x.moveTo(cx + c * r0 * .6, cy + s * r0 * .6); x.lineTo(cx + c * (r0 + len), cy + s * (r0 + len)); x.stroke();
+    }
+    g = x.createRadialGradient(cx, cy, 0, cx, cy, r0 * 1.15);            // cœur : dégradé vers l'intérieur, sans contour
+    g.addColorStop(0, `rgba(255,255,255,${.55 + b * .35})`); g.addColorStop(.35, vizCol('rgb2', .55)); g.addColorStop(.75, vizCol('rgb', .25)); g.addColorStop(1, vizCol('rgb', 0));
+    x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r0 * 1.15, Math.PI, 0); x.fill();
+    x.lineWidth = 1.5 * d;                                               // anneaux qui partent du cœur et s'éteignent
+    for (let k = 0; k < 3; k++) {
+      const ph = (t * .35 + k / 3) % 1;
+      x.strokeStyle = vizCol('rgb2', (1 - ph) * (.22 + b * .3)); x.beginPath(); x.arc(cx, cy, r0 * (1 + ph * 1.6), Math.PI, 0); x.stroke();
+    }
+    x.restore();
   },
 };
