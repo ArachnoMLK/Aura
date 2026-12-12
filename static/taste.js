@@ -235,7 +235,7 @@ function rxStart(t, at = 0) {
 }
 function rxEnd(why) {
   const c = RX.cur; if (!c) return; RX.cur = null; store.set('rxCur', null);
-  rxTick(c, true);
+  rxTick(c, true); lbListen(c);
   const d = Math.round(c.dur || c.tr.duration || 0), e = why === 'a' || why === 'r' || c.s >= d * .9 && d ? 'e' : why;
   if (c.s < 1 && e !== 'n') return;
   const st = S.settings, ev = { i: rxId(), k: 'p', t: c.t, x: c.x, s: Math.round(c.s), d, e, o: c.o, dv: c.c.dv, ou: c.c.ou };

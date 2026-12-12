@@ -155,6 +155,13 @@ if (!only || only.includes('d')) {
   check('les mesures tournent', !!r?.mesures['page library'], JSON.stringify(r?.mesures));
   await js(`diagSet(false); go({ v: 'home' }); 1`); await sleep(800);
 }
+if (!only || only.includes('1')) {
+  console.log('\n— ListenBrainz (sans compte : on vérifie seulement que le téléphone joint le service)');
+  await js(`document.querySelectorAll('#modal-root .backdrop').forEach(b => b.remove()); lbModal(); 1`); await sleep(700);
+  await js(`document.querySelector('#lb-tok').value = '00000000-0000-4000-8000-000000000000'; document.querySelector('#lb-ok').click(); 1`);
+  check('le service répond et refuse un faux code', await until(`/refusé/.test(document.querySelector('.lb-err')?.textContent || '')`, 25000), await js(`document.querySelector('.lb-err')?.textContent`));
+  await js(`document.querySelectorAll('#modal-root .backdrop').forEach(b => b.remove()); 1`);
+}
 if (!only || only.includes('t')) {
   console.log('\n— Minuterie et DJ');
   await js(`playList(TT, 0, 'Essai'); 1`); await playing(); await until(`isFinite(E.a.duration)`, 10000);

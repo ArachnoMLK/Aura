@@ -1940,3 +1940,9 @@ body.calm #wrapped .wr-slide, body.calm #wrapped .wr-slide.past { transform: non
 .dg-more[hidden] { display: none; } .dg-more p { margin: 2px 0 10px; color: var(--sub); } .dg-more p:last-child { margin: 2px 0 0; }
 .dg-in { display: block; width: 100%; margin: 10px 0; padding: 11px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: rgba(0,0,0,.35); color: inherit; font: inherit; resize: vertical; }
 .dg-kind { margin-top: 12px; } a.btn.off { opacity: .45; } a.btn { text-decoration: none; }
+.lb-err { margin: 0 0 10px; color: #ff8a8a; font-size: 13px; }
+.lb-steps { display: grid; gap: 8px; margin: 12px 0; padding: 0; list-style: none; counter-reset: lb; }
+.lb-steps li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.05); counter-increment: lb; }
+.lb-steps li::before { content: counter(lb); flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.12); font-weight: 700; font-size: 13px; }
+.lb-steps li > div { flex: 1; min-width: 0; } .lb-steps b { display: block; font-size: 14px; } .lb-steps small { color: var(--sub); line-height: 1.4; } .lb-steps .btn { flex: none; }
+.modal:has(.lb-steps) { max-height: calc(100vh - 24px); overflow: auto; } .modal:has(.lb-steps) > .dg-what { display: block; margin: 0 auto 6px; } .modal:has(.lb-steps) > .dg-more { margin-bottom: 12px; }

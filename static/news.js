@@ -7,6 +7,8 @@
    ===================================================================== */
 'use strict';
 const NEWS = [
+  { v: 50, items: [['trophy', 'Ton journal d’écoutes avec ListenBrainz', 'Réglages > ListenBrainz : avec un compte ListenBrainz, tes écoutes y sont gardées avec des statistiques. Tu peux couper quand tu veux.'],
+    ['sparkle', 'Des sons conseillés', 'Une fois que ListenBrainz te connaît assez, ses conseils ont leur rangée à l’accueil, et tes artistes préférés là-bas aident Aura à mieux choisir.']] },
   { v: 49, items: [['users', 'Aura sur ton profil Discord', 'Sur PC, tes amis voient ce que tu écoutes, avec la pochette et la progression. Rien en pause, et tu peux le couper dans Réglages > Lecture.'],
     ['trophy', 'Plus de récompenses', 'Quatre cadres et six titres à débloquer en montant de niveau, un visualiseur « Ondes », et un cadre Pionnier pour tous ceux qui sont là avant la 1.60.'],
     ['sparkle', 'Un nouveau soleil', 'Le visualiseur Soleil est plus grand : son cœur respire avec les basses et ses rayons tournent doucement.'],

@@ -1433,6 +1433,7 @@ function viewHome(v, alive) {
     <div class="greet view-anim"><h1>${hello}, <em>${USER}</em></h1><p>${sub}</p></div>
     <div class="quick stagger">${tiles.map((x, i) => `<div class="tile" data-go='${esc(JSON.stringify(x.route))}' style="--i:${i};${x.c ? `--c:${x.c}` : ''}">${x.cover}<div class="t">${esc(x.t)}</div><button class="play-btn accent" data-act="playroute">${icon('play', 'ic-play')}${icon('pause', 'ic-pause')}</button></div>`).join('')}</div>
     ${rxHomeHTML()}
+    ${lbHomeHTML()}
     ${rdHomeHTML()}
     ${(() => { const dm = dailyMixes(); return dm.length ? `<section class="section"><div class="section-head"><h2>Tes mix du jour</h2><span class="more" style="cursor:default">Renouvelés chaque matin</span></div><div class="row-scroll stagger">${dm.map((m, i) => linkCard(dailyCover(m), m.name, m.artists.join(', ') + ' et plus', { v: 'collection', kind: 'daily', id: m.id }, i)).join('')}</div></section>` : ''; })()}
     ${wrBanner()}
@@ -1456,7 +1457,7 @@ function viewHome(v, alive) {
       const el = $(sel); if (el) { el.innerHTML = tr.map((t, i) => trackCard(t, { key, tracks: tr }, i)).join(''); syncPlayingMarks(); }
     } catch { const el = $(sel); if (el) el.innerHTML = '<p style="color:var(--dim)">Impossible de charger cette section.</p>'; }
   };
-  if (!GUEST) rxHomeFill(v, alive);
+  if (!GUEST) { rxHomeFill(v, alive); lbHomeFill(); }
   if (S.recents[0]) fill('#home-radio', 'home-radio', 'Radio · ' + S.recents[0].artist, radio(S.recents[0].id));
   fill('#home-trend', 'home-trend', 'Tendances', search('top hits 2026 clip officiel', 20));
   fill('#home-new', 'home-new', 'Nouveautés rap FR', search('nouveauté rap fr clip officiel 2026', 20));
@@ -1934,6 +1935,7 @@ function viewSettings(v) {
       ${!STANDALONE && !IS_LAN ? `<div class="set-row"><div class="lab"><b>Envoyer sur le téléphone par câble</b><small>Branche ton téléphone en USB : le PC télécharge vite et copie les titres dans Aura du téléphone (beaucoup plus rapide que le Wi-Fi). Depuis une playlist : ⋯ → « Envoyer sur le téléphone ».</small></div><button class="btn" id="set-usb">${icon('phone')}Titres likés</button></div>` : ''}
       <div class="set-row" id="set-data-row"><div class="lab"><b>Données locales</b><small>${S.liked.length} likés · ${S.playlists.length} playlists · ${Object.keys(S.downloads).length} téléchargés</small></div><button class="btn" id="export">Exporter</button><button class="btn" id="import">Importer</button></div>
     </div>
+    ${lbSettingsHTML()}
     ${GUEST ? '' : `<div class="set-group"><h2>Aider Aura</h2>
       <div class="set-row"><div class="lab"><b>Mesurer les performances</b><small>Vitesse, fluidité et boutons les plus utilisés. Reste sur cet appareil tant que tu n’envoies rien ; jamais ta musique ni ton nom. Couper efface les mesures.</small></div><button class="switch ${diagOn() ? 'on' : ''}" id="dg-sw"></button></div>
       <div class="set-row"><div class="lab"><b>Envoyer un diagnostic</b><small>Modèle, système, processeur, carte graphique, sorties audio et mesures, pour trouver ce qui ralentit Aura.</small></div><button class="btn" id="dg-open">Voir et envoyer</button></div>
@@ -1966,6 +1968,7 @@ function viewSettings(v) {
   $('#set-news', v)?.addEventListener('click', () => newsOpen(0, { all: true }));
   $('#set-bug', v)?.addEventListener('click', openErrReport);
   $('#dg-sw', v)?.addEventListener('click', e => { diagSet(!diagOn()); e.currentTarget.classList.toggle('on', diagOn()); toast(diagOn() ? 'Mesures activées, merci 💜' : 'Mesures coupées et effacées', 'check'); });
+  lbSettingsBind(v);
   $('#dg-open', v)?.addEventListener('click', diagModal);
   $('#dg-sugg', v)?.addEventListener('click', suggestModal);
   $('#rel-notif', v)?.addEventListener('click', async e => {

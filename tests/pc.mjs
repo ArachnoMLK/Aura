@@ -527,6 +527,68 @@ if (!only || only.includes('t')) {
   check('reprise : au même endroit, sans recharger le son', await js(`!P.paused && !E.a.paused && __n === 0`) && await js(`E.a.currentTime`) >= at, await js(`'rechargements : ' + __n`));
   await js(`E.load = __l; setPaused(true); E.pause(); 1`);
 }
+if (!only || only.includes('1')) {
+  console.log('\n— ListenBrainz (faux service : rien ne sort du PC)');
+  await js(`(() => { if (window.LBF) return; const o = fetch; window.LBF = { log: [], mode: 'ok', recs: 204 }; const par = {}; window.LBT = TT.filter(t => (par[mainArtist(t.artist)] = (par[mainArtist(t.artist)] || 0) + 1) <= 3).slice(0, 8);
+    const J = (x, st = 200) => new Response(x == null ? null : JSON.stringify(x), { status: st, headers: { 'Content-Type': 'application/json' } });
+    window.fetch = async (u, p = {}) => { u = String(u?.url || u); if (!u.startsWith('https://api.listenbrainz.org')) return o(u, p);
+      const tok = (p.headers?.Authorization || '').slice(6), b = p.body ? JSON.parse(p.body) : null; LBF.log.push({ u, tok, b });
+      if (LBF.mode === 'panne') throw new TypeError('Failed to fetch');
+      if (u.includes('validate-token')) return J(tok === GOOD ? { code: 200, valid: true, user_name: 'essai_lb' } : { code: 200, valid: false });
+      if (u.includes('submit-listens')) { if (tok !== GOOD || LBF.mode === '401') return J({ code: 401 }, 401); if (b.payload.some(x => x.track_metadata.track_name === 'CASSE')) return J({ code: 400 }, 400); return J({ status: 'ok' }); }
+      if (u.includes('/stats/')) return J({ payload: { artists: [{ artist_name: 'Stromae', listen_count: 40 }, { artist_name: 'Angèle', listen_count: 12 }, { artist_name: 'Rare', listen_count: 1 }] } });
+      if (u.includes('/cf/')) return LBF.recs === 204 ? J(null, 204) : J({ payload: { mbids: window.LBT.map((t, i) => ({ recording_mbid: '00000000-0000-4000-8000-00000000000' + i, score: 1 })) } });
+      if (u.includes('/metadata/')) return J(Object.fromEntries(window.LBT.map((t, i) => ['00000000-0000-4000-8000-00000000000' + i, { recording: { name: t.title }, artist: { name: t.artist } }])));
+      return J({}, 404); };
+    window.GOOD = '11111111-2222-4333-8444-555555555555'; window.sent = k => LBF.log.filter(x => x.u.includes('submit') && x.b.listen_type !== 'playing_now').flatMap(x => x.b.payload); return 1; })()`);
+  await js(`closeModal?.(); closeNP?.(); lbForget(); S.settings.crossfade = 0; go({ v: 'settings' }); 1`); await sleep(1200);
+  const lien = async tok => { await js(`document.querySelector('#lb-link').click(); 1`); await sleep(400); await js(`document.querySelector('#lb-tok').value = ${JSON.stringify(tok)}; document.querySelector('#lb-ok').click(); 1`); await sleep(900); };
+  for (const [w, h] of [[390, 700], [1280, 800]]) {
+    await size(w, h); await sleep(500); await js(`document.querySelector('#lb-link').click(); 1`); await sleep(700); await shot('lb-tuto-' + w);
+    const g = await js(`(() => { const m = document.querySelector('.modal'), r = m.getBoundingClientRect(); const a = [...m.querySelectorAll('.lb-steps a')].map(x => x.href); document.querySelector('#lb-how').click();
+      return { n: m.querySelectorAll('.lb-steps li').length, a, dedans: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight + 1, large: m.scrollWidth <= m.clientWidth + 1, plus: !m.querySelector('.dg-more').hidden }; })()`); await sleep(500);
+    check(`tuto en 3 étapes, entier à l’écran (${w} px)`, g?.n === 3 && g.a.join() === 'https://listenbrainz.org/login/,https://listenbrainz.org/settings/' && g.dedans && g.large && g.plus, JSON.stringify(g));
+    check(`tuto déplié : le bouton Connecter reste atteignable (${w} px)`, await js(`(() => { const b = document.querySelector('#lb-ok'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; })()`)); await js(`closeModal(); 1`); await sleep(400);
+  }
+  await cmd('Emulation.clearDeviceMetricsOverride'); await sleep(400);
+  await lien('pas un code'); await shot('lb-code');
+  check('code mal copié : expliqué, rien n’est envoyé', await js(`/User Token/.test(document.querySelector('.lb-err').textContent) && !LBF.log.length`));
+  await js(`closeModal(); 1`); await sleep(400); await lien('99999999-2222-4333-8444-555555555555');
+  check('code refusé par le service : dit clairement', await js(`/refusé/.test(document.querySelector('.lb-err').textContent) && !lbOn()`));
+  await js(`closeModal(); 1`); await sleep(400); await lien('11111111-2222-4333-8444-555555555555'); await sleep(800); await shot('lb-connecte');
+  check('bon code : connecté, pseudo affiché', await js(`lbOn() && /essai_lb/.test(document.querySelector('#lb-set').textContent)`));
+  check('le code n’est ni dans les réglages, ni dans l’adresse, ni dans les rapports', await js(`(async () => !JSON.stringify(S).includes(GOOD) && !LBF.log.some(x => x.u.includes(GOOD)) && !JSON.stringify(await dgReport()).includes(GOOD) && !String(typeof errReport === 'function' ? await errReport() : '').includes(GOOD))()`));
+  await js(`LBF.log.length = 0; playList(TT.slice(0, 2), 0, 'Essai'); 1`); await until(`!E.a.paused && E.a.currentTime > .5 && RX.cur?.x === TT[0].id`, 25000); await sleep(12000);
+  check('« en cours d’écoute » est signalé', await js(`LBF.log.some(x => x.b?.listen_type === 'playing_now' && x.b.payload[0].track_metadata.track_name === TT[0].title && !('listened_at' in x.b.payload[0]))`));
+  check('quelques secondes : ça ne compte pas comme une écoute', await js(`sent().length === 0`));
+  await js(`RX.cur.s = 239; 1`); await sleep(9000);
+  const e1 = await js(`({ n: sent().length, l: sent()[0], t: RX.cur.t })`);
+  check('assez entendu : envoyé une fois, avec titre, artiste et heure de début', e1?.n === 1 && e1.l.listened_at === e1.t && !!e1.l.track_metadata.artist_name && e1.l.track_metadata.additional_info.submission_client === 'Aura', JSON.stringify(e1?.l));
+  await js(`next(); 1`); await sleep(6000); check('passer au suivant ne le renvoie pas', await js(`sent().length === 1`));
+  const faux = (n, t = 'Son') => `({ x: 'abcdefghij${n}', t: ${1790000000 + n}, s: 200, dur: 220, tr: { id: 'abcdefghij${n}', title: '${t} ${n}'.replace('CASSE ${n}', 'CASSE'), artist: 'Artiste' } })`;
+  await js(`setPaused(true); E.pause(); LBF.mode = 'panne'; LBF.log.length = 0; lbListen(${faux(1)}); 1`); await sleep(700); await js(`lbListen(${faux(2)}); 1`); await sleep(500);
+  check('sans réseau : les écoutes attendent sur l’appareil', await js(`lbState().q.length === 2 && store.get('lb.' + RX.pid, {}).q.length === 2`));
+  await js(`LBF.mode = 'ok'; LBF.log.length = 0; LB.wait = LB.fail = 0; lbFlush(); 1`); await sleep(1500);
+  check('réseau revenu : tout part d’un coup, rien en double', await js(`lbState().q.length === 0 && LBF.log.length === 1 && LBF.log[0].b.listen_type === 'import' && sent().length === 2`));
+  await js(`LBF.log.length = 0; LB.wait = Date.now() + 60000; lbListen(${faux(3)}); lbListen(${faux(4, 'CASSE')}); lbListen(${faux(5)}); LB.wait = 0; lbFlush(); 1`);
+  check('une écoute refusée ne bloque pas les autres', await until(`!LB.busy && lbState().q.length === 0`, 15000) && await js(`LBF.log.filter(x => x.b.listen_type === 'single' && /Son/.test(x.b.payload[0].track_metadata.track_name)).length === 2`));
+  check('les artistes préférés nourrissent « Mes goûts » (pas ceux écoutés une fois)', await until(`(RX.ext || []).some(x => x.src === 'ListenBrainz' && x.arts.includes('Stromae') && !x.arts.includes('Rare'))`, 10000));
+  await js(`go({ v: 'home' }); 1`); await sleep(900); check('pas encore de conseils : pas de rangée vide', await js(`document.querySelector('#lb-home').hidden`));
+  await until(`!LB.filling`, 10000); await js(`LBF.recs = 200; lbRefresh(true); 1`); await until(`!LB.filling && lbState().recs?.length`, 60000); await js(`go({ v: 'library' }); 1`); await sleep(700); await js(`go({ v: 'home' }); 1`); await sleep(1200);
+  check('les sons conseillés ont leur rangée à l’accueil', await js(`!document.querySelector('#lb-home').hidden && document.querySelectorAll('#lb-home .card').length >= 4`), await js(`(lbState().recs || []).map(t => t.title).join(' | ')`)); await js(`document.querySelector('#lb-home').scrollIntoView({ block: 'center' }); 1`); await sleep(600); await shot('lb-accueil');
+  await js(`S.hist.unshift(['vieuxson001', Math.round((lbState().at - 90000) / 60), 210, 'Vieil artiste', 'Vieux son', ''], ['vieuxson002', Math.round((lbState().at - 80000) / 60), 12, 'Vieil artiste', 'Passé vite', '']); go({ v: 'settings' }); 1`); await sleep(1200);
+  await js(`LBF.log.length = 0; document.querySelector('#lb-past').click(); 1`); await sleep(400);
+  check('écoutes d’avant : confirmation demandée, rien envoyé avant', await js(`/publiées/.test(document.querySelector('.modal').textContent) && sent().length === 0`));
+  await js(`document.querySelector('#lb-go').click(); 1`); await until(`lbState().past === 1`, 10000); await sleep(800);
+  check('elles partent avec leur date, sans les sons passés vite, une seule fois', await js(`sent().some(x => x.track_metadata.track_name === 'Vieux son' && x.listened_at < lbState().at) && !sent().some(x => x.track_metadata.track_name === 'Passé vite') && !document.querySelector('#lb-past')`));
+  await js(`document.querySelector('#lb-sw').click(); LBF.log.length = 0; lbListen(${faux(6)}); 1`); await sleep(900);
+  check('interrupteur coupé : plus rien ne part', await js(`!LBF.log.length && !lbState().q.length`));
+  await js(`document.querySelector('#lb-sw').click(); LBF.mode = '401'; lbListen(${faux(7)}); 1`); await sleep(900);
+  check('code devenu invalide : signalé, l’écoute est gardée', await js(`lbState().bad === 1 && lbState().q.length === 1 && !lbOn()`));
+  await js(`LBF.mode = 'ok'; lbForget(); 1`); await sleep(300);
+  check('déconnecter efface le code et les artistes appris', await js(`localStorage.getItem('aura.lb.' + RX.pid) === null && !(RX.ext || []).some(x => x.src === 'ListenBrainz')`));
+  await js(`S.hist = S.hist.filter(h => !/^vieuxson/.test(h[0])); go({ v: 'home' }); 1`);
+}
 if (!only || only.includes('m')) {
   console.log('\n— Aider Aura : accord, mesures, diagnostic, suggestions');
   await js(`closeModal?.(); closeNP?.(); 1`); await sleep(500);
