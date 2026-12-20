@@ -2056,6 +2056,31 @@ def api_download_file(vid):
     return send_file(path, as_attachment=True, download_name=os.path.basename(path))
 
 
+MEMOIRE = os.path.join(DATA, "memoire.json")
+
+
+@app.route("/memoire")
+def memoire_page():
+    """Ouverte une fois dans l'ancienne fenêtre (Edge) : donne sa mémoire à la fenêtre en Rust, puis se ferme."""
+    if not is_local():
+        abort(403)
+    return Response("<!doctype html><meta charset=utf-8><title>Nightloop</title><body style='background:#060608;color:#fff;font:16px system-ui;display:grid;place-items:center;height:90vh'>Je reprends tes réglages…"
+                    "<script>fetch('/api/memoire',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...localStorage})}).finally(()=>close())</script>", mimetype="text/html")
+
+
+@app.route("/api/memoire", methods=["GET", "POST"])
+def api_memoire():
+    if not is_local() or request.headers.get("Origin") not in (None, request.host_url.rstrip("/")):
+        abort(403)
+    if request.method == "POST":
+        d = request.get_json(silent=True)
+        if not isinstance(d, dict):
+            abort(400)
+        save_json(MEMOIRE, {k: v for k, v in d.items() if isinstance(v, str) and k.startswith("aura")})
+        return jsonify(ok=True)
+    return jsonify(load_json(MEMOIRE, {}))
+
+
 @app.route("/api/quit", methods=["POST"])
 def api_quit():
     """Arrête Nightloop sur ce PC (raccourci « Quitter Nightloop »)."""

@@ -798,7 +798,7 @@ function playbackBlocked() {
 function setPaused(p, { silent = false } = {}) {
   P.paused = p;
   if (p) djStop();
-  setTimeout(nativeMedia, 0);
+  setTimeout(nativeMedia, 0); winState();
   if (!silent) reportState();
   document.body.classList.toggle('paused', p);
   $$('#btn-play, #np-play').forEach(b => b.classList.toggle('playing', !p));
@@ -892,7 +892,7 @@ function renderNowPlaying(changed) {
     $('#np-from').innerHTML = P.cur === 'sugg' ? `Added by smart shuffle<br><span style="color:#fff">${esc(P.ctxName || '')}</span>` : P.ctxName ? `Playing from<br><span style="color:#fff">${esc(P.ctxName)}</span>` : '';
     setBigCover(t);
     setTimeout(() => P.track === t && loadQuality(t), 1500);
-    document.title = `${t.title} · ${t.artist} — Nightloop`;
+    document.title = `${t.title} · ${t.artist} — Nightloop`; winState();
     $('#t-dur').textContent = $('#np-dur').textContent = fmt(t.duration);
     if ('mediaSession' in navigator) {
       // son sans pochette (épisode, fichier envoyé…) : une image vide ferait planter la fiche et la suite de l'affichage

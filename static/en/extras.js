@@ -92,3 +92,7 @@ function extrasBind(v) {
   });
   for (const k of ['start', 'swipe']) $$(`[data-${k}]`, v).forEach(b => b.onclick = () => { S.settings[k] = b.dataset[k]; save('settings'); $$(`[data-${k}]`, v).forEach(x => x.classList.toggle('on', x === b)); });
 }
+
+/* ---------- fenêtre Windows (programme en Rust) : icône près de l'horloge et boutons de la barre des tâches ---------- */
+function winState() { window.ipc?.postMessage(JSON.stringify({ title: P.track?.title || '', artist: P.track?.artist || '', playing: !P.paused })); }
+window.auraWin = c => ({ toggle: togglePlay, next, prev })[c]?.();
