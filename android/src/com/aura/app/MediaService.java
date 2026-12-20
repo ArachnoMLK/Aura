@@ -56,16 +56,40 @@ public class MediaService extends android.service.media.MediaBrowserService {
         public void run() { if (!playing() && foreground) { stopForeground(STOP_FOREGROUND_DETACH); foreground = false; } }
     };
     private final BroadcastReceiver noisy = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { if (playing()) MainActivity.js("auraNative('pause')"); }
+        @Override public void onReceive(Context c, Intent i) { if (playing()) send(MediaService.this, "pause"); }
     };
 
     /** Appelé par l'interface à chaque changement (titre, lecture/pause, position). */
     static void update(Context c, String json) {
-        last = J.parse(json);
+        if (Rescue.active()) return;                                  // la page revient : le lecteur de secours a encore la main
+        show(c, J.parse(json));
+    }
+
+    private static volatile long lastAt;
+    /** Commande vers ce qui joue : la page, ou le lecteur de secours si Android l'a fermée. */
+    private static void send(Context c, String a) { send(c, a, 0); }
+    private static void send(final Context c, final String a, final double arg) {
+        new Handler(Looper.getMainLooper()).post(new Runnable() { public void run() {
+            if (Rescue.active()) Rescue.cmd(c, a, arg);
+            else MainActivity.js("seek".equals(a) ? "auraNative('seek'," + arg + ")" : "auraNative('" + a + "')");
+        } });
+    }
+    static void pageGone(Context c) { Rescue.start(c, last, lastAt); }
+
+    static void show(Context c, JsonObject o) {
+        last = o; lastAt = android.os.SystemClock.elapsedRealtime();
         if (inst != null) { inst.h.post(new Runnable() { public void run() { if (inst != null) inst.refresh(); } }); return; }
         if (Boolean.TRUE.equals(last.get("playing"))) {
             try { c.startForegroundService(new Intent(c, MediaService.class)); } catch (Exception ignored) {}
         }
+    }
+
+    /** L'appli passe derrière une autre avec un son chargé, même en pause : on garde sa place au premier plan, sinon Android
+     *  la ferme en premier quand il manque de mémoire (constaté sur un téléphone de 4 Go : « LOW_MEMORY, importance 400 »). */
+    static void hold(Context c) {
+        if (J.s(last, "title") == null) return;
+        if (inst == null) { try { c.startForegroundService(new Intent(c, MediaService.class)); } catch (Exception ignored) {} return; }
+        if (!inst.foreground) { inst.started = false; inst.refresh(); }
     }
 
     private static boolean playing() { return Boolean.TRUE.equals(last.get("playing")); }
@@ -75,25 +99,25 @@ public class MediaService extends android.service.media.MediaBrowserService {
         super.onCreate();
         inst = this;
         nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        NotificationChannel ch = new NotificationChannel(CH, "Lecture", NotificationManager.IMPORTANCE_LOW);
+        NotificationChannel ch = new NotificationChannel(CH, Lang.t(this, "Lecture", "Playback"), NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
         am = (AudioManager) getSystemService(AUDIO_SERVICE);
         session = new MediaSession(this, "Aura");
         session.setCallback(new MediaSession.Callback() {
-            @Override public void onPlay() { MainActivity.js("auraNative('play')"); }
+            @Override public void onPlay() { send(MediaService.this, "play"); }
             // Des écouteurs Bluetooth envoient « Pause » au lieu de « Lecture » tant que le canal audio
             // reste ouvert après une pause (≈30 s) : « Pause » alors qu'on est déjà en pause = reprendre.
-            @Override public void onPause() { MainActivity.js(playing() ? "auraNative('pause')" : "auraNative('play')"); }
-            @Override public void onSkipToNext() { MainActivity.js("auraNative('next')"); }
-            @Override public void onSkipToPrevious() { MainActivity.js("auraNative('prev')"); }
-            @Override public void onStop() { MainActivity.js("auraNative('pause')"); }
+            @Override public void onPause() { send(MediaService.this, playing() ? "pause" : "play"); }
+            @Override public void onSkipToNext() { send(MediaService.this, "next"); }
+            @Override public void onSkipToPrevious() { send(MediaService.this, "prev"); }
+            @Override public void onStop() { send(MediaService.this, "pause"); }
             @Override public void onPlayFromMediaId(String mid, android.os.Bundle extras) { playFromId(mid); }
             @Override public void onPlayFromSearch(String query, android.os.Bundle extras) {   // voix : Assistant, Android Auto
                 runJs("window.auraVoice && auraVoice(" + com.grack.nanojson.JsonWriter.string(query == null ? "" : query) + ")");
             }
             @Override public void onCustomAction(String a, android.os.Bundle extras) { if ("like".equals(a) || "mode".equals(a)) MainActivity.js("auraNative('" + a + "')"); }
-            @Override public void onSeekTo(long pos) { MainActivity.js("auraNative('seek'," + (pos / 1000.0) + ")"); }
+            @Override public void onSeekTo(long pos) { send(MediaService.this, "seek", pos / 1000.0); }
         });
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         session.setSessionActivity(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE));
@@ -109,9 +133,9 @@ public class MediaService extends android.service.media.MediaBrowserService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String a = intent == null ? null : intent.getAction();
-        if ("toggle".equals(a)) MainActivity.js("auraNative('toggle')");
-        else if ("next".equals(a)) MainActivity.js("auraNative('next')");
-        else if ("prev".equals(a)) MainActivity.js("auraNative('prev')");
+        if ("toggle".equals(a)) send(MediaService.this, "toggle");
+        else if ("next".equals(a)) send(MediaService.this, "next");
+        else if ("prev".equals(a)) send(MediaService.this, "prev");
         refresh();
         return START_NOT_STICKY;
     }
@@ -126,6 +150,7 @@ public class MediaService extends android.service.media.MediaBrowserService {
         String title = J.s(m, "title"), artist = J.s(m, "artist"), remote = J.s(m, "remote");
         double dur = m.get("duration") instanceof Number ? ((Number) m.get("duration")).doubleValue() : 0;
         double pos = m.get("position") instanceof Number ? ((Number) m.get("position")).doubleValue() : 0;
+        float rate = m.get("rate") instanceof Number ? ((Number) m.get("rate")).floatValue() : 1f;      // vitesse choisie : la barre de la notification avance au bon rythme
         loadArt(J.s(m, "thumb"));
 
         MediaMetadata.Builder md = new MediaMetadata.Builder()
@@ -140,28 +165,28 @@ public class MediaService extends android.service.media.MediaBrowserService {
         boolean liked = Boolean.TRUE.equals(m.get("liked")), extra = title != null && !Boolean.TRUE.equals(m.get("ep"));
         PlaybackState.Builder ps = new PlaybackState.Builder();
         if (extra && mode != null && !mode.isEmpty()) ps.addCustomAction(new PlaybackState.CustomAction.Builder("mode",
-                "shuffle".equals(mode) ? "Aléatoire" : "all".equals(mode) ? "Répéter la file" : "one".equals(mode) ? "Répéter ce son" : "Dans l'ordre",
+                "shuffle".equals(mode) ? Lang.t(this, "Aléatoire", "Shuffle") : "all".equals(mode) ? Lang.t(this, "Répéter la file", "Repeat the queue") : "one".equals(mode) ? Lang.t(this, "Répéter ce son", "Repeat this song") : Lang.t(this, "Dans l'ordre", "In order"),
                 "shuffle".equals(mode) ? R.drawable.ic_shuffle : "all".equals(mode) ? R.drawable.ic_repeat : "one".equals(mode) ? R.drawable.ic_repeat_one : R.drawable.ic_order).build());
-        if (extra) ps.addCustomAction(new PlaybackState.CustomAction.Builder("like", liked ? "Retirer des likés" : "J'aime", liked ? R.drawable.ic_heart_f : R.drawable.ic_heart).build());
+        if (extra) ps.addCustomAction(new PlaybackState.CustomAction.Builder("like", liked ? Lang.t(this, "Retirer des likés", "Unlike") : Lang.t(this, "J'aime", "Like"), liked ? R.drawable.ic_heart_f : R.drawable.ic_heart).build());
         session.setPlaybackState(ps
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                         | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID
                         | PlaybackState.ACTION_PLAY_FROM_SEARCH)
-                .setState(play ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, (long) (pos * 1000), play ? 1f : 0f)
+                .setState(play ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, (long) (pos * 1000), play ? rate : 0f)
                 .build());
 
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Notification.Builder nb = new Notification.Builder(this, CH)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(title == null ? "Aura" : title)
-                .setContentText(remote != null && !remote.isEmpty() ? artist + " · sur " + remote : artist)
+                .setContentText(remote != null && !remote.isEmpty() ? artist + Lang.t(this, " · sur ", " · on ") + remote : artist)
                 .setContentIntent(PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE))
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(play)
                 .setColorized(true)
-                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_prev), "Précédent", action("prev")).build())
-                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, play ? R.drawable.ic_pause : R.drawable.ic_play), play ? "Pause" : "Lecture", action("toggle")).build())
-                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_next), "Suivant", action("next")).build())
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_prev), Lang.t(this, "Précédent", "Previous"), action("prev")).build())
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, play ? R.drawable.ic_pause : R.drawable.ic_play), play ? "Pause" : Lang.t(this, "Lecture", "Play"), action("toggle")).build())
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_next), Lang.t(this, "Suivant", "Next"), action("next")).build())
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
         if (art != null) nb.setLargeIcon(art);
         Notification n = nb.build();
@@ -184,9 +209,9 @@ public class MediaService extends android.service.media.MediaBrowserService {
             h.removeCallbacks(tick);
             h.postDelayed(tick, 1000);
         } else {
-            // en pause : on reste au premier plan 20 min, sinon Android ferme l'appli pour récupérer
+            // en pause : on reste au premier plan 1 h 30, sinon Android ferme l'appli pour récupérer
             // de la mémoire et le bouton lecture des écouteurs ne répond plus
-            if (foreground) { nm.notify(NID, n); h.removeCallbacks(detach); h.postDelayed(detach, 20 * 60 * 1000L); }
+            if (foreground) { nm.notify(NID, n); h.removeCallbacks(detach); h.postDelayed(detach, 90 * 60 * 1000L); }
             else nm.notify(NID, n);
             if (wake.isHeld()) wake.release();
             if (wifi != null && wifi.isHeld()) wifi.release();
@@ -204,7 +229,7 @@ public class MediaService extends android.service.media.MediaBrowserService {
                 .setOnAudioFocusChangeListener(new AudioManager.OnAudioFocusChangeListener() {
                     @Override public void onAudioFocusChange(int c) {
                         if (c == AudioManager.AUDIOFOCUS_LOSS || c == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                            if (playing()) MainActivity.js("auraNative('pause')");
+                            if (playing()) send(MediaService.this, "pause");
                             if (c == AudioManager.AUDIOFOCUS_LOSS) { am.abandonAudioFocusRequest(focus); focus = null; }
                         }
                     }
@@ -230,6 +255,7 @@ public class MediaService extends android.service.media.MediaBrowserService {
 
     @Override
     public void onDestroy() {
+        Rescue.stop();
         h.removeCallbacks(tick);
         try { unregisterReceiver(noisy); } catch (Exception ignored) {}
         if (focus != null) am.abandonAudioFocusRequest(focus);
@@ -256,7 +282,7 @@ public class MediaService extends android.service.media.MediaBrowserService {
                 if ("root".equals(parent)) {
                     out.add(new android.media.browse.MediaBrowser.MediaItem(new android.media.MediaDescription.Builder()
                             .setMediaId("l:" + lid).setTitle(l.getString("name"))
-                            .setSubtitle(l.getArray("tracks").size() + " titres").build(),
+                            .setSubtitle(l.getArray("tracks").size() + Lang.t(this, " titres", " songs")).build(),
                             android.media.browse.MediaBrowser.MediaItem.FLAG_BROWSABLE));
                 } else if (parent.equals("l:" + lid)) {
                     com.grack.nanojson.JsonArray ts = l.getArray("tracks");

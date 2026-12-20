@@ -118,10 +118,10 @@ function rowSwipe() {
     swipeEat = performance.now() + 400;
     el.style.transition = 'transform .3s cubic-bezier(.3,1.4,.5,1)'; el.style.transform = ''; tag.style.transition = 'width .25s'; tag.style.width = ok ? '100%' : '0px'; box.classList.add('out');
     setTimeout(() => { box.remove(); el.style.transition = ''; el.classList.remove('swq'); }, 300);
-    if (ok) addToQueue(t);
+    if (ok) swipeAct()[2]?.(t);
   };
   document.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse' || r || e.target.closest('button, input, .slider')) return;
+    if (e.pointerType === 'mouse' || r || !swipeAct()[2] || e.target.closest('button, input, .slider')) return;
     const el = e.target.closest('.trow[data-ctx], .ep-row[data-ctx], .mini-row[data-h]'); if (!el || el.closest('#ctx-menu')) return;
     r = { el, id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
   }, { passive: true });
@@ -132,7 +132,7 @@ function rowSwipe() {
       if (dx < 14 || dx < Math.abs(dy) * 1.5) return;
       r.t = track(r.el); if (!r.t?.id) { r = null; return; }
       const b = r.el.getBoundingClientRect(); r.on = true; r.w = b.width; r.el.classList.add('swq');
-      r.tag = document.createElement('div'); r.tag.className = 'sw-tag'; r.tag.innerHTML = `${icon('queue')}<span>File d’attente</span>`;
+      r.tag = document.createElement('div'); r.tag.className = 'sw-tag'; r.tag.innerHTML = `${icon(swipeAct()[1])}<span>${swipeAct()[0]}</span>`;
       const box = document.createElement('div'); box.className = 'sw-box'; box.style.cssText = `left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px`; box.appendChild(r.tag); document.body.appendChild(box); r.box = box;
     }
     const x = Math.max(0, dx > 110 ? 110 + (dx - 110) * .35 : dx), far = dx > 90;

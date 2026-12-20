@@ -36,7 +36,7 @@ public class DownloadService extends Service {
         super.onCreate();
         inst = this;
         nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        NotificationChannel ch = new NotificationChannel(CH, "Téléchargements", NotificationManager.IMPORTANCE_LOW);
+        NotificationChannel ch = new NotificationChannel(CH, Lang.t(this, "Téléchargements", "Downloads"), NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -56,8 +56,8 @@ public class DownloadService extends Service {
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return new Notification.Builder(this, CH)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Téléchargement : " + done + " / " + total)
-                .setContentText(label.isEmpty() ? "Pour écouter hors ligne" : label)
+                .setContentTitle(Lang.t(this, "Téléchargement : ", "Downloading: ") + done + " / " + total)
+                .setContentText(label.isEmpty() ? Lang.t(this, "Pour écouter hors ligne", "To listen offline") : label)
                 .setProgress(Math.max(total, 1), done, total == 0)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

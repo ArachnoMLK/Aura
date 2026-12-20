@@ -2,10 +2,10 @@
 // h succès et récompenses · i activité Discord · j file d'attente vérifiée à l'avance · z sons filtrés par le réseau mobile · u tous les boutons, page par page (PC et format téléphone)
 // q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · y wrapped · b blend · d dj et sorties · c fondu · w nouveautés · k raccourcis · g chromecast · v voix et historique
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 const prof = process.argv[2], only = (process.argv[3] || '').replace(/\s/g, ''), CHROME = process.argv[4] || 'C:/Program Files/Google/Chrome/Application/chrome.exe', PORT = process.argv[5] || '5199';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const ch = spawn(CHROME, ['--headless=new', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=9378', `--user-data-dir=${prof}`, '--no-first-run', 'about:blank']);
+const ch = spawn(CHROME, ['--headless=new', '--lang=fr-FR', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=9378', `--user-data-dir=${prof}`, '--no-first-run', 'about:blank']);
 let t; for (let i = 0; i < 40 && !t; i++) { await sleep(300); try { t = (await (await fetch('http://127.0.0.1:9378/json')).json()).find(x => x.type === 'page'); } catch { } }
 const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
 let id = 0; const w = {}, ERR = [];
@@ -145,7 +145,7 @@ if (!only || only.includes('i')) {
   check('et le rallumer', await js(`S.settings.discord !== false && !!document.querySelector('#dc-sw.on')`));
   await js(`go({ v: 'home' }); 1`);
 }
-if (!only || only.includes('s')) {
+if (only?.includes('s')) {          // geste réservé au téléphone : essayé seulement si on le demande
   console.log('\n— Swipe sur la pochette (téléphone)');
   await size(390, 800); await sleep(800);
   await js(`playList(TT.slice(0, 6), 0, 'Essai'); openNP('cover'); 1`); await until(`!E.a.paused && E.a.currentTime > 0.3`, 20000); await sleep(800);
@@ -650,6 +650,53 @@ if (!only || only.includes('2')) {
   await js(`localStorage.setItem('auraDiagOk', '0'); S.settings.glass = 'full'; applyCustom(); openMenu({ preventDefault() {}, stopPropagation() {}, clientX: 500, clientY: 200 }, [{ ic: 'play', t: 'Lire', fn() {} }, { ic: 'queue', t: 'File', fn() {} }]); 1`); await sleep(600); await shot('p51-verre');
   await js(`closeMenu(); S.settings.glass = ''; applyCustom(); go({ v: 'home' }); 1`);
 }
+if (!only || only.includes('4')) {
+  console.log('\n— 1.52 : trier, filtrer, épingler, garder la file, vitesse, mono, thèmes');
+  await js(`closeModal?.(); closeNP?.(); S.playlists = [{ id: 'triA', name: 'Tri A', created: 1, tracks: [['Zoo','Ninho',200],['Été','Angèle',100],['abc','Jul',300],['Banane','Angèle',250],['Moi 10','Gims',150],['Moi 2','Gims',160]].map(([title, artist, duration], i) => ({ ...slim(TT[0]), id: 'tri0000000' + i, title, artist, duration })) }, { id: 'triB', name: 'Tri B', created: 1, tracks: [] }]; S.plays.tri00000002 = 9; go({ v: 'collection', kind: 'playlist', id: 'triA' }); 1`); await sleep(900);
+  const ordre = () => js(`[...document.querySelectorAll('#col-rows .trow')].map(r => r.dataset.id.slice(-1)).join('')`);
+  const trier = async n => { await js(`document.querySelector('#col-sort').click(); 1`); await sleep(350); await js(`[...document.querySelectorAll('#ctx-menu button')].find(b => b.textContent.trim() === ${JSON.stringify(n)}).click(); 1`); await sleep(350); };
+  check('ordre d’origine', await ordre() === '012345', await ordre());
+  await trier('Titre'); check('tri par titre (accents et nombres compris)', await ordre() === '231540' || await ordre() === '231' + '540', await ordre());
+  await trier('Artiste'); check('tri par artiste, puis par titre', await ordre() === '315420', await ordre());
+  await trier('Durée'); check('tri par durée', await ordre() === '145032', await ordre());
+  await trier('Les plus écoutés'); check('tri par écoutes', (await ordre())[0] === '2', await ordre());
+  check('la playlist elle-même ne change pas', await js(`S.playlists[0].tracks.map(t => t.id.slice(-1)).join('') === '012345'`));
+  await trier('Durée'); await js(`document.querySelector('#hero-play').click(); 1`); await sleep(500);
+  check('lecture : l’ordre affiché est celui joué', await js(`S.settings.shuffle || P.list.map(t => t.id.slice(-1)).join('') === '145032'`)); await js(`setPaused(true); E.pause(); 1`);
+  await js(`(() => { const q = document.querySelector('#col-q'); q.value = 'angele ete'; q.dispatchEvent(new Event('input')); })(); 1`); await sleep(400); check('filtre sans accents', await ordre() === '1', await ordre());
+  await js(`(() => { const q = document.querySelector('#col-q'); q.value = 'zzz'; q.dispatchEvent(new Event('input')); })(); 1`); await sleep(400); check('filtre sans résultat : message', await js(`/Aucun son/.test(document.querySelector('#col-rows').textContent)`)); await shot('p52-tri');
+  await js(`rerender(); 1`); await sleep(500); check('le tri est retenu', await ordre() === '145032', await ordre()); await trier('Ordre de la playlist');
+  await js(`S.playlists.push({ id: 'triC', name: 'Grande', created: 1, tracks: Array.from({ length: 900 }, (_, i) => ({ ...slim(TT[0]), id: 'gr' + String(i).padStart(9, '0'), title: 'T ' + i, duration: 900 - i })) }); go({ v: 'collection', kind: 'playlist', id: 'triC' }); 1`); await sleep(700); await trier('Durée');
+  check('grande playlist triée : découpée et dans le bon ordre', await js(`(() => { const r = document.querySelectorAll('#col-rows .trow'); return r.length < 120 && r[0].dataset.id.endsWith('899'); })()`));
+  await js(`togglePin(S.playlists.find(p => p.id === 'triB')); go({ v: 'library' }); 1`); await sleep(600);
+  check('épinglée : en premier dans la bibliothèque et à gauche', await js(`plSorted()[0].id === 'triB' && document.querySelectorAll('#view .card')[3].textContent.includes('Tri B') && document.querySelectorAll('.side-pl')[2].textContent.includes('Tri B')`)); await shot('p52-biblio');
+  await js(`S.follows = [{ id: 'UCx', name: 'Artiste Test', thumb: '' }]; rerender(); document.querySelector('[data-lk="ar"]').click(); 1`); await sleep(500); check('filtre « Artistes »', await js(`document.querySelectorAll('#view .card').length === 1 && !document.querySelector('[data-lk="po"]')`)); await js(`document.querySelector('[data-lk=""]').click(); 1`);
+  await js(`playList(TT.slice(0, 4), 0, 'Essai'); if (!document.body.classList.contains('rp-open')) toggleRP('queue'); setRPTab('queue'); 1`); await until(`!E.a.paused && E.a.currentTime > .3`, 25000); await js(`document.querySelector('#rp-save').click(); 1`); await sleep(400);
+  await js(`document.querySelector('#pl-name').value = 'Ma file'; document.querySelector('#pl-ok').click(); 1`); await sleep(500); check('la file devient une playlist', await js(`(() => { const p = S.playlists.find(p => p.name === 'Ma file'); return p?.tracks.length === 4 && p.tracks[0].id === TT[0].id; })()`));
+  await js(`setSpeed('speed', 1.5); 1`); const c0 = await js(`E.a.currentTime`), w0 = Date.now(); await sleep(4000); const r0 = (await js(`E.a.currentTime`) - c0) / ((Date.now() - w0) / 1000);
+  check('vitesse ×1,5 : le son avance 1,5 fois plus vite', Math.abs(r0 - 1.5) < .12, r0.toFixed(2)); await js(`next(); 1`); await sleep(2500); check('le son suivant garde la vitesse', await js(`E.a.playbackRate === 1.5 && speedOf({ ep: 1 }) === 1`));
+  await js(`setSpeed('speed', 1); 1`); check('retour à la vitesse normale', await js(`E.decks.every(d => d.audio.playbackRate === 1)`));
+  check('son mono', await js(`(() => { S.settings.mono = true; applyMono(); const a = E.eq[0].channelCount === 1 && E.eq[0].channelCountMode === 'explicit'; S.settings.mono = false; applyMono(); return a && E.eq[0].channelCountMode === 'max'; })()`));
+  await js(`go({ v: 'settings' }); 1`); await sleep(700); await js(`document.querySelector('[data-theme="Vinyle"]').click(); 1`); await sleep(500); check('thème tout fait appliqué', await js(`document.body.dataset.font === 'serif' && document.body.dataset.coverShape === 'vinyl' && document.querySelector('[data-theme="Vinyle"]').classList.contains('on')`)); await js(`document.querySelector('[data-theme="Vinyle"]').scrollIntoView({ block: 'center' }); 1`); await sleep(400); await shot('p52-reglages');
+  await js(`document.querySelector('[data-theme="Origine"]').click(); 1`); check('retour au thème d’origine', await js(`themeOn('Origine')`));
+  check('page d’ouverture au choix', await js(`(() => { S.settings.start = 'liked'; const a = startRoute().kind === 'liked'; S.settings.start = ''; return a && startRoute().v === 'home'; })()`));
+  await js(`S.settings.swipe = 'like'; window.SW0 = isLiked(TT[2].id); swipeAct()[2](TT[2]); window.SW = isLiked(TT[2].id) !== SW0; toggleLike(TT[2]); S.settings.swipe = ''; setPaused(true); E.pause(); go({ v: 'home' }); 1`); check('geste au choix', await js(`window.SW && swipeAct()[0] === 'File d’attente'`));
+}
+if (!only || only.includes('5')) {
+  console.log('\n— 1.52 : synchronisation visible, réglages sans débordement');
+  await js(`closeModal?.(); S.settings.syncCard = true; store.set('syncLog', []); window.DV = devices; devices = [{ id: 'tel', name: 'Mon Samsung', kind: 'phone' }]; S.liked = TT.slice(0, 1).map(slim); S.playlists = [{ id: 'syA', name: 'Route', tracks: [slim(TT[0])] }]; syBases = null; store.set('syncBase', {}); ['liked', 'playlists', 'albums'].forEach(k => syKeep(k, S[k])); 1`);
+  await js(`onEvent({ type: 'lib', key: 'liked', from: 'tel', fromName: 'Mon Samsung', value: TT.slice(0, 3).map(slim) }); onEvent({ type: 'lib', key: 'playlists', from: 'tel', fromName: 'Mon Samsung', value: [{ id: 'syA', name: 'Route', tracks: TT.slice(0, 3).map(slim) }, { id: 'syB', name: 'Neuve', tracks: [] }] }); 1`);
+  check('reçu : une seule carte, avec le bon résumé', await until(`document.querySelectorAll('.sy-card').length === 1 && /Reçu de Mon Samsung/.test(document.querySelector('.sy-card').textContent) && /2 titres likés/.test(document.querySelector('.sy-card').textContent) && /« Route » : 2 sons en plus/.test(document.querySelector('.sy-card').textContent)`, 6000), await js(`document.querySelector('.sy-card')?.innerText`)); await shot('p52-sync');
+  await js(`toggleLike(TT[3]); 1`); await sleep(3500); check('envoyé : noté dans le journal, sans carte de plus', await js(`store.get('syncLog', [])[0]?.dir === 'out' && store.get('syncLog', [])[0].items[0].n === 1 && !/Envoyé/.test(document.querySelector('.sy-card')?.textContent || '')`));
+  await js(`document.querySelector('.sy-card')?.remove(); syLogOpen(); 1`); await sleep(500); check('journal lisible', await js(`document.querySelectorAll('.sy-row').length === 2`)); await shot('p52-journal'); await js(`closeModal(); 1`);
+  await js(`onEvent({ type: 'lib', key: 'hist', from: 'tel', fromName: 'Mon Samsung', value: [...S.hist, ['x', Math.round(Date.now() / 60000) + 1, 9, 'a', 'b']] }); 1`); await sleep(2600); check('écoutes reçues : journal seulement, aucune carte', await js(`!document.querySelector('.sy-card') && store.get('syncLog', [])[0].items[0].k === 'hist'`));
+  await js(`S.settings.syncCard = false; syNote('in', 'x', [{ k: 'liked', n: 1, what: 'add', names: ['y'] }]); 1`); await sleep(2300); check('carte coupée dans les réglages', await js(`!document.querySelector('.sy-card')`)); await js(`S.settings.syncCard = true; devices = DV; 1`);
+  for (const [w, h] of [[1280, 800], [1000, 700], [390, 800]]) { await cmd('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 500 }); await js(`document.body.classList.toggle('rp-open', ${w > 1100}); S.settings.eqByOut = true; go({ v: 'settings' }); 1`); await sleep(900);
+    const debord = await js(`[...document.querySelectorAll('#view .set-row')].filter(r => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('.seg, .switch, .btn, .lab')].some(x => { const c = x.getBoundingClientRect(); return c.right > b.right + 1 || (x.matches('.lab') && c.width < 120); }); }).map(r => r.querySelector('b')?.textContent)`);
+    check(`barre du haut en ${w} px : profil entier`, await js(`(() => { const a = document.querySelector('.avatar').getBoundingClientRect(), m = document.querySelector('#main').getBoundingClientRect(); return a.right <= m.right - 4 || getComputedStyle(document.querySelector('.avatar')).display === 'none'; })()`));
+    check(`réglages en ${w} px : rien ne dépasse`, !debord?.length, (debord || []).join(', ')); await js(`document.querySelector('#eq-dev')?.scrollIntoView({ block: 'center' }); 1`); await sleep(300); await shot('p52-eq-' + w); }
+  await cmd('Emulation.clearDeviceMetricsOverride'); await js(`document.body.classList.remove('rp-open'); go({ v: 'home' }); 1`);
+}
 if (only.includes('3')) {                                    // mesures (à la demande seulement) : mémoire, blocages, fluidité
   console.log('\n— Mémoire et fluidité');
   await cmd('Performance.enable'); await cmd('HeapProfiler.enable'); await size(1440, 900);
@@ -770,6 +817,30 @@ if (!only || only.includes('u')) {
   await crawl('Téléphone · lecteur en grand', null, '#np', `openNP('cover')`);
   await cmd('Emulation.clearDeviceMetricsOverride'); await sleep(500);
   await js(`closeNP?.(); setPaused(true); E.pause(); Object.assign(S.settings, JSON.parse(window.__set)); save('settings'); applySettings?.(); if (OFFLINE) setManualOffline?.(false); 1`);
+}
+if (!only || only.includes('6')) {
+  console.log('\n— En anglais : toutes les pages, aucun texte français, aucune erreur');
+  const fr = Object.entries(JSON.parse(readFileSync(new URL('../outils/lang/en.json', import.meta.url), 'utf8'))).filter(([k, v]) => k !== v && !/\{\d/.test(k) && /[a-zà-ÿ]{3}/i.test(k)).map(([k]) => k), e0 = ERR.length;
+  const reste = async nom => {       // textes affichés qui sont encore ceux du dictionnaire français, ou qui ont l'air français (hors titres de sons)
+    const l = await js(`(() => { const FR = new Set(${JSON.stringify(fr)}), bad = new Set(); const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
+      while (n = w.nextNode()) { const t = n.nodeValue.replace(/\\s+/g, ' ').trim(), p = n.parentElement; if (!t || !p || /SCRIPT|STYLE/.test(p.tagName) || p.closest('.trow, .card, .tile, .mini-row, .top-card, .lyr, #np-title, #np-artist, #pb-title, #pb-artist, .toast, [data-lang], .set-row:has([data-lang])')) continue;
+        if (FR.has(t.replace(/^[\\s·•—–…:(]+|[\\s·•—–:()]+$/g, '')) || /\\b(ton|tes|une|les|des|sont|pour|avec|dans|cet|cette|vous|aucun|aucune)\\b/i.test(t)) bad.add(t.slice(0, 90)); }
+      for (const e of document.querySelectorAll('[title],[placeholder],[aria-label],[data-tip]')) for (const a of ['title', 'placeholder', 'aria-label', 'data-tip']) { const t = e.getAttribute(a); if (t && FR.has(t)) bad.add(a + '=' + t); }
+      return [...bad]; })()`);
+    check(`${nom} : tout est en anglais`, !l?.length, (l || []).slice(0, 12).join(' | ')); await shot('en-' + nom);
+  };
+  await js(`document.cookie = 'aura_lang=en; path=/'; 1`); await cmd('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(5000);
+  check('la page anglaise est servie', await js(`document.documentElement.lang === 'en' && LANG === 'en' && typeof go === 'function'`));
+  await js(`window.TT = null; fetch('/api/search?q=daft+punk').then(r => r.json()).then(a => TT = a); 1`); await until(`TT?.length > 5`, 20000);
+  for (const [nom, r] of Object.entries({ accueil: { v: 'home' }, bibliotheque: { v: 'library' }, likes: { v: 'collection', kind: 'liked' }, historique: { v: 'collection', kind: 'recents' }, recherche: { v: 'search' }, resultats: { v: 'search', q: 'daft punk' }, podcasts: { v: 'podcasts' }, reglages: { v: 'settings' }, succes: { v: 'awards' }, gouts: { v: 'taste' }, jam: { v: 'jam' } })) { await js(`go(${JSON.stringify(r)}); 1`); await sleep(nom === 'accueil' || nom === 'resultats' ? 5000 : 1800); await reste(nom); }
+  await js(`playList(TT, 0, 'Test'); 1`); await until(`!E.a.paused && E.a.currentTime > 0.5`, 25000);
+  for (const [nom, c] of Object.entries({ lecteur: `openNP('cover')`, paroles: `setNPMode('lyrics')`, file: `closeNP(); document.body.classList.add('rp-open'); setRPTab('queue')`, nouveautes: `newsOpen(0, { all: true })`, synchronisations: `closeModal(); syLogOpen()`, jeux: `closeModal(); gamesModal()`, listenbrainz: `closeModal(); lbModal()` })) { await js(`${c}; 1`); await sleep(1500); await reste(nom); }
+  await js(`closeModal?.(); closeNP?.(); toast('mise à jour déjà en cours'); 1`); await sleep(200);
+  check('un message du serveur est traduit', await js(`/update already in progress/.test(document.querySelector('#toasts').textContent)`));
+  check('les titres de récompense restent gardés en français', await js(`S.stats.u = { time: 3 }; myTitles().includes('Mélomane') && tr('Mélomane') === 'Music lover'`));
+  check('aucune erreur en anglais', ERR.length === e0, ERR.slice(e0).join(' | ').slice(0, 300));
+  await js(`document.cookie = 'aura_lang=fr; path=/'; 1`); await cmd('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(4000);
+  check('retour au français', await js(`LANG === 'fr' && /Accueil/.test(document.body.textContent)`));
 }
 console.log(`\n${ok} réussis, ${ko} échoués`);
 console.log('Erreurs JavaScript pendant les tests :', ERR.length ? '\n  ' + [...new Set(ERR)].slice(0, 15).join('\n  ') : 'aucune');

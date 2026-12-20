@@ -8,30 +8,30 @@
 'use strict';
 const H = 3600, TIERS = ['Bronze', 'Argent', 'Or', 'Platine', 'Diamant'], TXP = [50, 100, 200, 400, 800];
 const AWARDS = [
-  { id: 'time', e: '⏱️', n: 'Temps d\'écoute', d: v => `${v} h de musique`, s: [1, 10, 50, 200, 500], v: () => stat('sec') / H, t: 'Mélomane' },
-  { id: 'plays', e: '🎵', n: 'Titres écoutés', d: v => `${v} titres lancés`, s: [50, 500, 2000, 5000, 15000], v: () => stat('plays'), t: 'Juke-box' },
-  { id: 'days', e: '📅', n: 'Fidélité', d: v => `${v} jours avec Aura`, s: [3, 15, 60, 180, 365], v: () => Object.keys(S.stats.d || {}).length, t: 'Pilier' },
-  { id: 'streak', e: '🔥', n: 'Série', d: v => `${v} jours d'affilée`, s: [3, 7, 21, 60, 150], v: () => streaks().best, t: 'Inarrêtable' },
-  { id: 'artists', e: '🧭', n: 'Curiosité', d: v => `${v} artistes différents`, s: [20, 80, 250, 600, 1500], v: () => Math.max(stat('xart'), new Set(S.hist.map(x => x[3])).size), t: 'Explorateur' },
-  { id: 'night', e: '🌙', n: 'Oiseau de nuit', d: v => `${v} h d'écoute entre minuit et 5 h`, s: [1, 5, 20, 60, 150], v: () => stat('night') / H, t: 'Noctambule' },
-  { id: 'likes', e: '❤️', n: 'Coups de cœur', d: v => `${v} titres likés`, s: [25, 100, 400, 1000, 2500], v: () => S.liked.length, t: 'Grand cœur' },
-  { id: 'lists', e: '📚', n: 'Collectionneur', d: v => `${v} playlists`, s: [1, 5, 12, 25, 50], v: () => S.playlists.length, t: 'Archiviste' },
-  { id: 'host', e: '🎪', n: 'Maître de soirée', d: v => `${v} Jams lancées`, s: [1, 5, 15, 40, 100], v: () => stat('jamHost'), t: 'Maître de soirée' },
-  { id: 'join', e: '🎟️', n: 'Toujours partant', d: v => `${v} Jams rejointes`, s: [1, 5, 15, 40, 100], v: () => stat('jamJoin'), t: 'Invité VIP' },
-  { id: 'solo', e: '🎯', n: 'Entraînement', d: v => `${v} parties en solo`, s: [1, 10, 40, 120, 400], v: () => stat('gSolo'), t: 'Perfectionniste' },
-  { id: 'gp', on: 1, e: '🎮', n: 'Compétiteur', d: v => `${v} parties jouées contre d'autres`, s: [1, 10, 40, 120, 400], v: () => stat('gp'), t: 'Compétiteur' },
-  { id: 'gw', on: 1, e: '🏆', n: 'Vainqueur', d: v => `${v} victoires`, s: [1, 5, 20, 60, 200], v: () => stat('gw'), t: 'Champion' },
-  { id: 'gl', on: 1, e: '🤝', n: 'Beau joueur', d: v => `${v} défaites, et toujours là`, s: [1, 5, 20, 60, 200], v: () => stat('gl'), t: 'Beau joueur' },
-  { id: 'ws', on: 1, e: '⚡', n: 'Sans pitié', d: v => `${v} victoires de suite`, s: [2, 3, 5, 8, 12], v: () => stat('xws'), t: 'Sans pitié' },
-  { id: 'ok', on: 1, e: '🧠', n: 'Oreille absolue', d: v => `${v} bonnes réponses en ligne`, s: [10, 60, 250, 800, 2500], v: () => stat('ok'), t: 'Oreille absolue' },
-  { id: 'big', on: 1, e: '👥', n: 'Grosse tablée', d: v => `Partie à ${v} joueurs`, s: [2, 3, 5, 8, 12], v: () => stat('xbig'), t: 'Rassembleur' },
-  { id: 'riv', on: 1, e: '🥊', n: 'Rivaux', d: v => `Battre ${v} joueur${v > 1 ? 's' : ''} différent${v > 1 ? 's' : ''}`, s: [1, 3, 6, 12, 25], v: () => rivals().filter(r => r.w).length, t: 'Terreur du salon' },
+  { id: 'time', e: '⏱️', n: 'Temps d\'écoute', d: v => `${v} h de musique`, s: [1, 10, 50, 200, 500], v: () => stat('sec') / H, t: /*fr*/'Mélomane' },
+  { id: 'plays', e: '🎵', n: 'Titres écoutés', d: v => `${v} titres lancés`, s: [50, 500, 2000, 5000, 15000], v: () => stat('plays'), t: /*fr*/'Juke-box' },
+  { id: 'days', e: '📅', n: 'Fidélité', d: v => `${v} jours avec Aura`, s: [3, 15, 60, 180, 365], v: () => Object.keys(S.stats.d || {}).length, t: /*fr*/'Pilier' },
+  { id: 'streak', e: '🔥', n: 'Série', d: v => `${v} jours d'affilée`, s: [3, 7, 21, 60, 150], v: () => streaks().best, t: /*fr*/'Inarrêtable' },
+  { id: 'artists', e: '🧭', n: 'Curiosité', d: v => `${v} artistes différents`, s: [20, 80, 250, 600, 1500], v: () => Math.max(stat('xart'), new Set(S.hist.map(x => x[3])).size), t: /*fr*/'Explorateur' },
+  { id: 'night', e: '🌙', n: 'Oiseau de nuit', d: v => `${v} h d'écoute entre minuit et 5 h`, s: [1, 5, 20, 60, 150], v: () => stat('night') / H, t: /*fr*/'Noctambule' },
+  { id: 'likes', e: '❤️', n: 'Coups de cœur', d: v => `${v} titres likés`, s: [25, 100, 400, 1000, 2500], v: () => S.liked.length, t: /*fr*/'Grand cœur' },
+  { id: 'lists', e: '📚', n: 'Collectionneur', d: v => `${v} playlists`, s: [1, 5, 12, 25, 50], v: () => S.playlists.length, t: /*fr*/'Archiviste' },
+  { id: 'host', e: '🎪', n: 'Maître de soirée', d: v => `${v} Jams lancées`, s: [1, 5, 15, 40, 100], v: () => stat('jamHost'), t: /*fr*/'Maître de soirée' },
+  { id: 'join', e: '🎟️', n: 'Toujours partant', d: v => `${v} Jams rejointes`, s: [1, 5, 15, 40, 100], v: () => stat('jamJoin'), t: /*fr*/'Invité VIP' },
+  { id: 'solo', e: '🎯', n: 'Entraînement', d: v => `${v} parties en solo`, s: [1, 10, 40, 120, 400], v: () => stat('gSolo'), t: /*fr*/'Perfectionniste' },
+  { id: 'gp', on: 1, e: '🎮', n: 'Compétiteur', d: v => `${v} parties jouées contre d'autres`, s: [1, 10, 40, 120, 400], v: () => stat('gp'), t: /*fr*/'Compétiteur' },
+  { id: 'gw', on: 1, e: '🏆', n: 'Vainqueur', d: v => `${v} victoires`, s: [1, 5, 20, 60, 200], v: () => stat('gw'), t: /*fr*/'Champion' },
+  { id: 'gl', on: 1, e: '🤝', n: 'Beau joueur', d: v => `${v} défaites, et toujours là`, s: [1, 5, 20, 60, 200], v: () => stat('gl'), t: /*fr*/'Beau joueur' },
+  { id: 'ws', on: 1, e: '⚡', n: 'Sans pitié', d: v => `${v} victoires de suite`, s: [2, 3, 5, 8, 12], v: () => stat('xws'), t: /*fr*/'Sans pitié' },
+  { id: 'ok', on: 1, e: '🧠', n: 'Oreille absolue', d: v => `${v} bonnes réponses en ligne`, s: [10, 60, 250, 800, 2500], v: () => stat('ok'), t: /*fr*/'Oreille absolue' },
+  { id: 'big', on: 1, e: '👥', n: 'Grosse tablée', d: v => `Partie à ${v} joueurs`, s: [2, 3, 5, 8, 12], v: () => stat('xbig'), t: /*fr*/'Rassembleur' },
+  { id: 'riv', on: 1, e: '🥊', n: 'Rivaux', d: v => `Battre ${v} joueur${v > 1 ? 's' : ''} différent${v > 1 ? 's' : ''}`, s: [1, 3, 6, 12, 25], v: () => rivals().filter(r => r.w).length, t: /*fr*/'Terreur du salon' },
 ];
 const FRAMES = [['', 'Aucun', 0], ['neon', 'Néon', 2], ['gold', 'Or', 5], ['aurora', 'Aurore', 8], ['fire', 'Flammes', 12], ['diamond', 'Diamant', 16],
   ['galaxy', 'Galaxie', 20], ['rainbow', 'Arc-en-ciel', 25], ['holo', 'Hologramme', 30], ['legend', 'Légende', 40],
   ['crown', 'Roi des jeux', 0, () => stat('gw') >= 20, '20 victoires en ligne'], ['pioneer', 'Pionnier', 0, () => pioneer(), 'Là avant la 1.60']];
 /* titres gagnés en montant de niveau (en plus de ceux des succès) */
-const LVL_TITLES = [[5, 'Habitué'], [10, 'Passionné'], [15, 'Vétéran'], [20, 'Virtuose'], [30, 'Légende vivante'], [40, 'Mythe']];
+const LVL_TITLES = /*fr*/[[5, 'Habitué'], [10, 'Passionné'], [15, 'Vétéran'], [20, 'Virtuose'], [30, 'Légende vivante'], [40, 'Mythe']];
 /* ---------- Pionnier : les profils qui utilisaient Aura avant la 1.60 ----------
    Marqué tant que l'appli est en 1.59 ou moins (compteur « x » : gardé au maximum et partagé entre les appareils
    du profil). Après la 1.60, un profil qui a des écoutes d'avant son premier lancement en 1.60+ le reçoit aussi. */
@@ -47,7 +47,7 @@ function pioneerCheck() {
 /** Ce qui se débloque à un niveau donné (cadres, titres, options de personnalisation). */
 function rewardsAt(lv) {
   const out = FRAMES.filter(f => !f[3] && f[2] === lv).map(f => ({ k: 'Cadre', n: f[1] }));
-  for (const [l, t] of LVL_TITLES) if (l === lv) out.push({ k: 'Titre', n: t });
+  for (const [l, t] of LVL_TITLES) if (l === lv) out.push({ k: 'Titre', n: tr(t) });
   for (const k in CU) for (const [, n, need] of CU[k][2]) if (need === lv) out.push({ k: CU[k][0], n });
   return out;
 }
@@ -111,7 +111,7 @@ function myXP() {
 const lvlOf = xp => Math.floor(Math.sqrt(xp / 50)) + 1;
 const myLvl = () => lvlOf(myXP());
 const frameOk = f => f[3] ? f[3]() : myLvl() >= f[2];
-const myTitles = () => [...(pioneer() ? ['Pionnier'] : []), ...LVL_TITLES.filter(([l]) => myLvl() >= l).map(([, t]) => t), ...AWARDS.filter(a => (S.stats.u?.[a.id] || 0) >= 2).map(a => a.t)];
+const myTitles = () => [...(pioneer() ? /*fr*/['Pionnier'] : []), ...LVL_TITLES.filter(([l]) => myLvl() >= l).map(([, t]) => t), ...AWARDS.filter(a => (S.stats.u?.[a.id] || 0) >= 2).map(a => a.t)];
 const myPid = () => ME?.profile?.id && ME.profile.id !== 'local' ? ME.profile.id : DEV.id;
 function myCard() {
   if (GUEST) return null;
@@ -183,7 +183,7 @@ document.addEventListener('click', e => {
   const host = el.dataset.card === 'host', g = host ? { name: JAMS.hostName, emoji: JAMS.hostEmoji || '👑', card: JAMS.hostCard } : JAMS.guests.find(x => x.id === el.dataset.card);
   const c = g?.card; if (!c) return;
   const r = rivals().find(x => x.id === c.pid);
-  modal(`<div class="aw-card"><span class="aw-av ${c.frame ? 'fr-' + esc(c.frame) : ''}">${esc(g.emoji)}</span><h2>${esc(g.name)}</h2><p>${c.title ? esc(c.title) + ' · ' : ''}Niveau ${+c.lvl || 1}</p></div>
+  modal(`<div class="aw-card"><span class="aw-av ${c.frame ? 'fr-' + esc(c.frame) : ''}">${esc(g.emoji)}</span><h2>${esc(g.name)}</h2><p>${c.title ? esc(tr(c.title)) + ' · ' : ''}Niveau ${+c.lvl || 1}</p></div>
     <div class="aw-nums">${[[+c.wins || 0, 'victoires'], [+c.games || 0, 'parties'], [+c.ach || 0, 'paliers'], [Math.round((+c.sec || 0) / H) + ' h', 'd\'écoute']].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join('')}</div>
     ${r ? `<p class="jam-hint">Entre vous : <b>${r.w}</b> victoire${r.w > 1 ? 's' : ''} pour toi, <b>${r.l}</b> pour ${esc(g.name)}.</p>` : ''}
     <div class="row"><button class="btn ghost" data-close>Fermer</button><button class="btn solid" id="aw-back">Retour à la Jam</button></div>`, m => { $('#aw-back', m).onclick = jamModal; });
@@ -199,7 +199,7 @@ function viewAwards(v) {
     : [[num(stat('sec') / H) + ' h', 'd\'écoute'], [stat('plays').toLocaleString('fr'), 'titres'], [st.now, st.now > 1 ? 'jours d\'affilée' : 'jour d\'affilée'], [stat('jamHost') + stat('jamJoin'), 'Jams'], [stat('gSolo'), 'parties solo']];
   const titles = myTitles();
   v.innerHTML = `<div class="awards view-anim"><div class="aw-top"><span class="aw-av ${p.frame ? 'fr-' + esc(p.frame) : ''}">${esc(pr?.emoji || '🎧')}</span>
-      <div class="aw-id"><h1>${esc(USER || 'Moi')}</h1><p>${p.title ? esc(p.title) + ' · ' : ''}Niveau ${lv}</p><div class="aw-bar"><i style="width:${Math.min(100, (xp - a0) / (a1 - a0) * 100)}%"></i></div><small>${xp.toLocaleString('fr')} / ${a1.toLocaleString('fr')} XP</small></div></div>
+      <div class="aw-id"><h1>${esc(USER || 'Moi')}</h1><p>${p.title ? esc(tr(p.title)) + ' · ' : ''}Niveau ${lv}</p><div class="aw-bar"><i style="width:${Math.min(100, (xp - a0) / (a1 - a0) * 100)}%"></i></div><small>${xp.toLocaleString('fr')} / ${a1.toLocaleString('fr')} XP</small></div></div>
     <div class="seg aw-seg"><button data-aw="0" class="${awTab ? '' : 'on'}">Personnels</button><button data-aw="1" class="${awTab ? 'on' : ''}">En ligne</button></div>
     <div class="aw-nums">${nums.map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join('')}</div>
     <div class="aw-grid">${AWARDS.filter(a => !!a.on === !!awTab).map(a => {
@@ -210,7 +210,7 @@ function viewAwards(v) {
       : `<h2>Récompenses</h2><p class="jam-hint">Visibles par les autres dans les Jams et les jeux.</p>
         ${(() => { const nx = []; for (let l = lv + 1; l <= lv + 40 && nx.length < 4; l++) for (const r of rewardsAt(l)) if (nx.length < 4) nx.push({ ...r, l }); return nx.length ? `<div class="aw-next"><b>Prochaines récompenses</b>${nx.map(r => `<div><span class="lvl">Niv. ${r.l}</span>${esc(r.k)} « ${esc(r.n)} »</div>`).join('')}</div>` : ''; })()}
         <div class="aw-fr">${FRAMES.map(f => { const ok = frameOk(f); return `<button data-fr="${f[0]}" class="${(p.frame || '') === f[0] ? 'on' : ''}" ${ok ? '' : 'disabled'}><span class="aw-av sm ${f[0] ? 'fr-' + f[0] : ''}">${esc(pr?.emoji || '🎧')}</span><b>${f[1]}</b><small>${ok ? '' : '🔒 ' + (f[4] || 'Niveau ' + f[2])}</small></button>`; }).join('')}</div>
-        <div class="aw-ti"><button class="chip ${p.title ? '' : 'on'}" data-ti="">Sans titre</button>${titles.map(t => `<button class="chip ${p.title === t ? 'on' : ''}" data-ti="${esc(t)}">${t}</button>`).join('')}</div>${titles.length ? '' : '<p class="jam-hint">Atteins le palier Argent d\'un succès pour débloquer son titre.</p>'}`}</div>`;
+        <div class="aw-ti"><button class="chip ${p.title ? '' : 'on'}" data-ti="">Sans titre</button>${titles.map(t => `<button class="chip ${p.title === t ? 'on' : ''}" data-ti="${esc(t)}">${esc(tr(t))}</button>`).join('')}</div>${titles.length ? '' : '<p class="jam-hint">Atteins le palier Argent d\'un succès pour débloquer son titre.</p>'}`}</div>`;
   const set = o => { S.stats.p = { ...p, ...o, at: Date.now() }; statSave(); awardsFrame(); if (JR) jamPost('join', jamProfile()).catch(() => { }); else if (JAMS) jamSet({ card: myCard() }); rerender(); };
   $$('[data-aw]', v).forEach(b => b.onclick = () => { awTab = +b.dataset.aw; rerender(); });
   $$('[data-fr]', v).forEach(b => b.onclick = () => set({ frame: b.dataset.fr }));

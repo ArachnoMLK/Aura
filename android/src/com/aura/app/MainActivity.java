@@ -30,6 +30,20 @@ public class MainActivity extends Activity {
     static volatile String pendingJs;      // à exécuter dès que l'interface est chargée (réveil, Android Auto)
     private static final Handler main = new Handler(Looper.getMainLooper());
 
+    /** Démarre le moteur local s'il ne tourne pas (l'appli, ou le réveil quand elle est fermée). */
+    static synchronized void boot(android.content.Context c) {
+        if (http != null) return;
+        try {
+            api = new Api(new AndroidPlatform(c));
+            Http s = new Http(api);
+            // port FIXE : la mémoire de la page (identifiant, réglages) est liée à l'adresse ;
+            // un port différent à chaque lancement faisait tout oublier (doublons d'appareils, profil redemandé)
+            for (int p = 17533; p < 17543 && port == 0; p++) { try { port = s.start(p); } catch (java.io.IOException busy) { } }
+            if (port == 0) port = s.start(0);
+            http = s;
+        } catch (Exception e) { throw new RuntimeException(e); }
+    }
+
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -39,16 +53,7 @@ public class MainActivity extends Activity {
         win.setNavigationBarColor(Color.rgb(6, 6, 8));
         win.getDecorView().setBackgroundColor(Color.rgb(6, 6, 8));
 
-        if (http == null) {
-            try {
-                api = new Api(new AndroidPlatform(this));
-                http = new Http(api);
-                // port FIXE : la mémoire de la page (identifiant, réglages) est liée à l'adresse ;
-                // un port différent à chaque lancement faisait tout oublier (doublons d'appareils, profil redemandé)
-                for (int p = 17533; p < 17543 && port == 0; p++) { try { port = http.start(p); } catch (java.io.IOException busy) { } }
-                if (port == 0) port = http.start(0);
-            } catch (Exception e) { throw new RuntimeException(e); }
-        }
+        boot(this);
 
         // portrait par défaut ; l'interface autorise la rotation quand un deuxième appareil est connecté (mode paysage)
         if (!phone()) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER);
@@ -90,7 +95,8 @@ public class MainActivity extends Activity {
                 if (v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
                 v.destroy();
                 if (web == v) web = null;
-                recreate();
+                MediaService.pageGone(getApplicationContext());         // la musique continue sans la page
+                if (front) recreate();                                  // derrière une autre appli : la page sera refaite au retour (la refaire tout de suite reprenait la mémoire, en boucle)
                 return true;
             }
         });
@@ -149,14 +155,14 @@ public class MainActivity extends Activity {
 
     static String currentOut(Context c) {
         android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(AUDIO_SERVICE);
-        String key = "phone:speaker", name = "Haut-parleur du téléphone";
+        String key = "phone:speaker", name = Lang.t(c, "Haut-parleur du téléphone", "Phone speaker");
         int best = 0;
         for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
             int t = d.getType(), rank; String k;
             if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == 26 /* BLE_HEADSET */ || t == 27 /* BLE_SPEAKER */) { rank = 3; k = "bt:"; }
             else if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) { rank = 2; k = "wired:"; }
             else continue;
-            if (rank > best) { best = rank; String n = String.valueOf(d.getProductName()); key = k + n; name = rank == 2 && (n.isEmpty() || n.equals("null")) ? "Écouteurs filaires" : n; }
+            if (rank > best) { best = rank; String n = String.valueOf(d.getProductName()); key = k + n; name = rank == 2 && (n.isEmpty() || n.equals("null")) ? Lang.t(c, "Écouteurs filaires", "Wired earphones") : n; }
         }
         com.grack.nanojson.JsonObject o = new com.grack.nanojson.JsonObject();
         o.put("key", key); o.put("name", name);
@@ -192,12 +198,6 @@ public class MainActivity extends Activity {
             i.setAction(null);
             return;
         }
-        if (i == null || !"aura.ALARM".equals(i.getAction())) return;
-        setShowWhenLocked(true);
-        setTurnScreenOn(true);
-        AlarmBoot.schedule(this, 0);
-        if (web != null && web.getProgress() == 100) js("window.auraAlarm && auraAlarm()");
-        else pendingJs = "window.auraAlarm && auraAlarm()";
     }
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); handleIntent(i); }
@@ -216,6 +216,10 @@ public class MainActivity extends Activity {
             }
         });
     }
+
+    static boolean front;
+    @Override protected void onResume() { super.onResume(); front = true; if (web == null) recreate(); }
+    @Override protected void onPause() { super.onPause(); front = false; MediaService.hold(this); }
 
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
@@ -246,7 +250,7 @@ public class MainActivity extends Activity {
                 public void onInit(int status) {
                     ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS;
                     if (!ttsReady) { js("window.djDone && djDone()"); return; }
-                    tts.setLanguage(java.util.Locale.FRANCE);
+                    tts.setLanguage(Lang.en(MainActivity.this) ? java.util.Locale.UK : java.util.Locale.FRANCE);
                     tts.setSpeechRate(1.04f);
                     tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
                             .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
@@ -268,6 +272,16 @@ public class MainActivity extends Activity {
     /** Pont JavaScript -> Android (window.AuraNative). */
     final class Bridge {
         @JavascriptInterface public void media(String json) { MediaService.update(getApplicationContext(), json); }
+
+        /** File prévue et retour du lecteur de secours (voir Rescue). */
+        @JavascriptInterface public void queue(String json) { Rescue.plan(json); }
+        @JavascriptInterface public String rescue() {
+            final String[] out = {""}; final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+            runOnUiThread(new Runnable() { public void run() { out[0] = Rescue.handoff(); l.countDown(); } });
+            try { l.await(2, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+            return out[0];
+        }
+        @JavascriptInterface public void rescueStop() { runOnUiThread(new Runnable() { public void run() { Rescue.stop(); } }); }
 
         @JavascriptInterface public String crashLog() { return CrashLog.read(getApplicationContext()); }
 
@@ -368,8 +382,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String audioOut() { return currentOut(MainActivity.this); }
 
         /** Réveil : programmé via AlarmManager (affiché comme réveil par Android, fonctionne écran éteint). */
-        @JavascriptInterface public void setAlarm(double at) { AlarmBoot.schedule(MainActivity.this, (long) at); }
-        @JavascriptInterface public void cancelAlarm() { AlarmBoot.schedule(MainActivity.this, 0); }
+        @JavascriptInterface public void alarmPlan(String json) { AlarmBoot.save(MainActivity.this, json); }
+        @JavascriptInterface public void alarmTest(int sec) { AlarmBoot.test(MainActivity.this, sec); }
+        /** { on, notif, full } : réveil encore actif ? notifications et affichage sur l'écran verrouillé autorisés ? */
+        @JavascriptInterface public String alarmState() {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            return J.str(J.o("on", Boolean.TRUE.equals(AlarmBoot.plan(MainActivity.this).get("on")), "notif", nm.areNotificationsEnabled(), "full", Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent()));
+        }
+        @JavascriptInterface public void alarmAllow(boolean full) {
+            Intent i = full ? new Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", Uri.parse("package:" + getPackageName()))
+                    : new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+            try { startActivity(i); } catch (Exception ignored) {}
+        }
         @JavascriptInterface public String takePending() { String p = pendingJs; pendingJs = null; return p == null ? "" : p; }
 
         /** Catalogue (playlists) pour Android Auto et les montres. */
@@ -429,11 +453,14 @@ public class MainActivity extends Activity {
             return id;
         }
 
+        /** Langue choisie dans l'interface : « fr » ou « en ». */
+        @JavascriptInterface public void lang(String l) { if ("fr".equals(l) || "en".equals(l)) Lang.set(MainActivity.this, l); }
+
         @JavascriptInterface public String version() { return "1." + versionCode(); }
 
         @JavascriptInterface public void notify(String title, String text) {
             android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            nm.createNotificationChannel(new android.app.NotificationChannel("aura-news", "Nouveautés de tes artistes", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            nm.createNotificationChannel(new android.app.NotificationChannel("aura-news", Lang.t(MainActivity.this, "Nouveautés de tes artistes", "New from your artists"), android.app.NotificationManager.IMPORTANCE_DEFAULT));
             Intent open = new Intent(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             nm.notify((int) (System.currentTimeMillis() % 100000), new android.app.Notification.Builder(MainActivity.this, "aura-news")
                     .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text).setAutoCancel(true)

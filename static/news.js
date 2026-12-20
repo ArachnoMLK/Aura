@@ -7,6 +7,15 @@
    ===================================================================== */
 'use strict';
 const NEWS = [
+  { v: 52, items: [['alarm', 'Un vrai réveil', 'Sur Android, il sonne même appli fermée et écran verrouillé, avec son propre écran. Volume à part, montée douce, répétition et sonnerie de secours : Réglages > Réveil en musique.'],
+    ['globe', 'English', 'L’appli existe aussi en anglais : Réglages > Langue.'],
+    ['search', 'Trie et filtre tes playlists', 'Par titre, artiste, album, durée ou nombre d’écoutes, avec une recherche dans la liste.'],
+    ['library', 'Bibliothèque mieux rangée', 'Épingle tes playlists en haut, et affiche seulement les playlists, albums, artistes ou podcasts.'],
+    ['queue', 'Garde ta file', 'Un bouton transforme la file d’attente en playlist.'],
+    ['clock', 'Vitesse et son mono', 'Musique et podcasts de ×0,75 à ×2, chacun sa vitesse. Le son mono aide avec un seul écouteur.'],
+    ['sparkle', 'Thèmes tout faits', 'Six ambiances en un clic, la page d’ouverture au choix, et l’action du geste « glisser à droite ».'],
+    ['devices', 'Synchronisation visible', 'Une petite carte animée dit ce que tes appareils viennent de partager. Tout l’historique est dans les Réglages.'],
+    ['phone', 'La musique ne s’arrête plus', 'Sur Android, elle continue même si tu ouvres d’autres applis lourdes. Les téléchargements réessaient aussi tout seuls.']] },
   { v: 51, items: [['queue', 'Glisse un son vers la droite', 'Sur téléphone, dans n’importe quelle liste : il part directement dans la file d’attente. Le bouton de la file marche aussi à nouveau dans le lecteur.'],
     ['prev', 'Retour en arrière réparé', 'Revenir sur un son le garde à sa place dans l’historique, et les sons d’après se rejouent dans l’ordre.'],
     ['heart-f', 'Like et mode dans la notification', 'Sur Android, deux boutons en plus : J’aime, et un bouton qui passe d’aléatoire à répéter.'],

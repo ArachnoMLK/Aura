@@ -109,7 +109,11 @@ public final class Api implements Http.Handler {
     public void handle(Http.Req r, Http.Resp w) throws Exception {
         String p = r.path;
         String dev = r.cookie("aura_dev");
-        if (p.equals("/") || p.equals("/index.html")) { asset(w, "index.html"); return; }
+        if (p.equals("/") || p.equals("/index.html")) {
+            String l = r.cookie("aura_lang"), al = r.header("accept-language");
+            boolean en = l != null ? l.equals("en") : al != null && !al.trim().toLowerCase().startsWith("fr");
+            asset(w, en ? "en/index.html" : "index.html"); return;
+        }
         if (p.startsWith("/static/")) { asset(w, p.substring(8)); return; }
         if (!p.startsWith("/api/")) { w.error(404); return; }
 
@@ -372,7 +376,7 @@ public final class Api implements Http.Handler {
                 lib.put("data", data); lib.put("ts", ts); lib.put("dirty", dirty);
                 store.save("lib", lib);
                 try { store.save("me", J.parse(Net.get(pc.base() + "/api/me", pc.headers(dev)))); } catch (Exception ignored) {}
-                w.json(J.o("rev", 0, "data", data, "profile", prof));
+                w.json(J.o("rev", 0, "data", data, "profile", prof, "pc", true));
                 return;
             } catch (Exception e) { pf.log("lib sync " + e); }
         }
@@ -591,9 +595,11 @@ public final class Api implements Http.Handler {
         try {
             String base = (artist + " - " + title).replaceAll("[\\\\/:*?\"<>|]+", "").trim();
             if (base.length() > 120) base = base.substring(0, 120);
-            InputStream in; long len; String mime, ext, urlDl = null, localDl = null;
+            String ref = null, mime = null;
+            for (int essai = 1; ; essai++) try {      // lien expiré (403), réseau qui change ou qui traîne : on redemande un lien neuf, 3 essais en tout
+            InputStream in; long len; String ext, urlDl = null, localDl = null;
             HttpURLConnection c = null;
-            if (pc.online) {     // MP3 déjà sur le PC (avec pochette et tags) ? on le récupère
+            if (pc.online && essai == 1) {     // MP3 déjà sur le PC (avec pochette et tags) ? on le récupère
                 c = Net.open(pc.base() + "/api/download/" + id + "/file", "GET", pc.headers(dev), 6000);
                 if (c.getResponseCode() != 200) { c.disconnect(); c = null; }
             }
@@ -609,9 +615,17 @@ public final class Api implements Http.Handler {
             if (c != null) { in = c.getInputStream(); len = c.getContentLengthLong(); }
             else if (localDl != null) { in = new FileInputStream(localDl); len = new File(localDl).length(); }
             else { Chunked ch = new Chunked(urlDl); in = ch; len = ch.length(); }
-            String ref = pf.saveAudio(base + ext, title, artist, mime, in, len, new Platform.Progress() {
+            ref = pf.saveAudio(base + ext, title, artist, mime, in, len, new Platform.Progress() {
                 public void on(long done, long total) { if (total > 0) st.put("progress", Math.round(done * 1000.0 / total) / 10.0); }
             });
+            break;
+            } catch (IOException x) {
+                if (essai >= 3) throw x;
+                pf.log("download essai " + essai + " " + x);
+                Engine.forget(id);
+                st.put("progress", 0);
+                Thread.sleep(1500L * essai);
+            }
             JsonObject e = J.o("ref", ref, "mime", mime, "title", title, "artist", artist, "at", now());
             if (meta != null) for (String k : new String[]{"thumb", "duration", "channel", "album", "albumId", "artistId", "sq", "vt"})
                 if (meta.get(k) != null) e.put(k, meta.get(k));

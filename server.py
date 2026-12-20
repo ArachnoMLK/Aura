@@ -302,6 +302,29 @@ def jam_host():
     return a if a in clients else JAM["host"]
 
 
+def ui_lang():
+    """Langue de la page : le choix fait dans les Réglages, sinon celle du navigateur."""
+    c = request.cookies.get("aura_lang")
+    if c in ("fr", "en"):
+        return c
+    first = (request.headers.get("Accept-Language") or "fr").strip().lower()
+    return "fr" if first.startswith("fr") else "en"
+
+
+def page_lang(html, pairs):
+    if ui_lang() == "en":
+        for a, b in pairs:
+            html = html.replace(a, b)
+    return html
+
+
+LOCKED_EN = [("Appareil non connecté", "Device not connected"), ("Cette Jam est terminée", "This Jam is over"), ("Tu as quitté la Jam", "You left the Jam"),
+             ("Sur ton PC, ouvre Aura → bouton <b>Appareils</b> (ou Réglages) → <b>Connecter un téléphone</b>, puis scanne le QR code avec l'appareil photo.",
+              "On your PC, open Aura → <b>Devices</b> button (or Settings) → <b>Connect a phone</b>, then scan the QR code with the camera.")]
+OPEN_EN = [("Jam de @@NAME@@", "@@NAME@@'s Jam"), ("Rejoins avec ton compte dans l'appli Aura,<br>ou directement ici.", "Join with your account in the Aura app,<br>or right here."),
+           ("Ouvrir dans Aura", "Open in Aura"), ("Continuer dans le navigateur", "Continue in the browser")]
+
+
 def broadcast_jam():
     push({"type": "jam", "jam": jam_info()})
 
@@ -326,7 +349,7 @@ def guard():
         return
     if request.path.startswith("/api/"):
         abort(401)
-    return Response(LOCKED_PAGE, status=401, mimetype="text/html")
+    return Response(page_lang(LOCKED_PAGE, LOCKED_EN), status=401, mimetype="text/html")
 
 
 LAN_ORIGIN = re.compile(r"^http://(localhost|127\.0\.0\.1|10\.[\d.]+|192\.168\.[\d.]+|172\.(1[6-9]|2\d|3[01])\.[\d.]+|100\.[\d.]+)(:\d+)?$")
@@ -347,7 +370,7 @@ def jam_cors(r):
 @app.route("/pair/<tok>")
 def pair(tok):
     if not secrets.compare_digest(tok, CFG["token"]):
-        return Response(LOCKED_PAGE, status=401, mimetype="text/html")
+        return Response(page_lang(LOCKED_PAGE, LOCKED_EN), status=401, mimetype="text/html")
     r = redirect("/?paired=1")
     r.set_cookie("aura_token", CFG["token"], max_age=10 * 365 * 86400, httponly=True, samesite="Lax")
     return r
@@ -1219,7 +1242,7 @@ if(!/Android/.test(navigator.userAgent)){var t=setTimeout(function(){if(document
 @app.route("/jam/<code>")
 def jam_join_page(code):
     if not JAM["code"] or not same(code.upper(), JAM["code"]):
-        return Response(LOCKED_PAGE.replace("Appareil non connecté", "Cette Jam est terminée"), status=404, mimetype="text/html")
+        return Response(page_lang(LOCKED_PAGE.replace("Appareil non connecté", "Cette Jam est terminée"), LOCKED_EN), status=404, mimetype="text/html")
     ua = request.headers.get("User-Agent", "")
     if request.args.get("web") != "1" and ("Android" in ua or "Windows" in ua):      # appli installée : elle s'ouvre, sinon le navigateur prend le relais
         host = f"{lan_ip()}:{PORT}"
@@ -1227,7 +1250,7 @@ def jam_join_page(code):
         path = f"jam/{host}/{JAM['code']}"
         to = f"intent://{path}#Intent;scheme=aura;package=com.aura.app;S.browser_fallback_url={urllib.parse.quote(web, safe='')};end" if "Android" in ua else f"aura://{path}"
         name = re.sub(r"[<>&\"]", "", jam_host_label()[0])
-        return Response(OPEN_PAGE.replace("@@NAME@@", name).replace("@@APP@@", to).replace("@@WEB@@", web), mimetype="text/html")
+        return Response(page_lang(OPEN_PAGE, OPEN_EN).replace("@@NAME@@", name).replace("@@APP@@", to).replace("@@WEB@@", web), mimetype="text/html")
     r = redirect("/?jam=1")
     r.set_cookie("aura_jam", JAM["code"], max_age=12 * 3600, httponly=True, samesite="Lax")
     return r
@@ -1326,7 +1349,7 @@ def api_jam_near():
 
 @app.route("/jam/leave")
 def jam_leave():
-    r = Response(LOCKED_PAGE.replace("Appareil non connecté", "Tu as quitté la Jam 👋"), mimetype="text/html")
+    r = Response(page_lang(LOCKED_PAGE.replace("Appareil non connecté", "Tu as quitté la Jam 👋"), LOCKED_EN), mimetype="text/html")
     r.delete_cookie("aura_jam")
     return r
 
@@ -1581,7 +1604,9 @@ def _hotkey(k):
 # ---------------------------------------------------------------- routes
 @app.route("/")
 def index():
-    return send_from_directory(STATIC, "index.html")
+    r = send_from_directory(os.path.join(STATIC, "en") if ui_lang() == "en" else STATIC, "index.html")
+    r.headers["Cache-Control"] = "no-cache"
+    return r
 
 
 @app.route("/static/<path:p>")

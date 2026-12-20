@@ -116,14 +116,14 @@ public class ReleaseJob extends JobService {
     private static void notify(Context c, JsonObject r) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null || !nm.areNotificationsEnabled()) return;
-        nm.createNotificationChannel(new NotificationChannel("aura-news", "Nouveautés de tes artistes", NotificationManager.IMPORTANCE_DEFAULT));
-        String type = r.getString("type") == null ? "son" : r.getString("type").toLowerCase();
+        nm.createNotificationChannel(new NotificationChannel("aura-news", Lang.t(c, "Nouveautés de tes artistes", "New from your artists"), NotificationManager.IMPORTANCE_DEFAULT));
+        String type = r.getString("type") == null ? Lang.t(c, "son", "song") : r.getString("type").toLowerCase();
         Intent open = new Intent(c, MainActivity.class).setAction("aura.RELEASE").putExtra("album", r.getString("id"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         int code = r.getString("id").hashCode();
         nm.notify(code, new Notification.Builder(c, "aura-news")
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Nouveau " + type + " de " + r.getString("artist"))
+                .setContentTitle(Lang.t(c, "Nouveau ", "New ") + type + Lang.t(c, " de ", " by ") + r.getString("artist"))
                 .setContentText(r.getString("title"))
                 .setAutoCancel(true)
                 .setContentIntent(PendingIntent.getActivity(c, code, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))

@@ -58,6 +58,11 @@ def adb(*a):
     return subprocess.run([ADB, *a], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
 
 
+def clean():
+    """Efface de Musique/Aura les sons téléchargés par Aura Essai, et seulement ceux-là (avant la 1.52 ils y restaient en double)."""
+    adb("shell", f"content delete --uri content://media/external/audio/media --where \"owner_package_name='{PKG}'\"")
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if "device" not in adb("devices"):
@@ -67,6 +72,7 @@ def main():
         sys.exit("Téléphone verrouillé : déverrouille-le puis relance (derrière l'écran de verrouillage, Android bride l'appli et tout échoue).")
     apk = essai()
     stay = adb("shell", "settings", "get", "global", "stay_on_while_plugged_in").strip() or "0"
+    clean()
     adb("uninstall", PKG)                            # toujours une appli neuve : des restes d'une série précédente fausseraient les tests
     print("Aura Essai :", adb("install", "-r", apk).strip().splitlines()[-1])
     adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
@@ -82,12 +88,13 @@ def main():
         adb("shell", "settings", "put", "global", "stay_on_while_plugged_in", stay)
         adb("shell", "svc", "wifi", "enable")
         adb("shell", "am", "force-stop", PKG)
+        clean()
         if "--garder" not in sys.argv:
             adb("uninstall", PKG)
         adb("shell", "cmd", "media_session", "volume", "--stream", "3", "--set", vol)
         adb("forward", "--remove-all")
         if real:
-            adb("shell", "monkey", "-p", "com.aura.app", "-c", "android.intent.category.LAUNCHER", "1")
+            adb("shell", "am", "start", "-n", "com.aura.app/.MainActivity")   # jamais « monkey » : il active la rotation automatique du téléphone
     print("\nTESTS TÉLÉPHONE :", "tout est bon" if code == 0 else "ÉCHEC")
     return code
 

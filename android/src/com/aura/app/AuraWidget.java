@@ -11,7 +11,7 @@ import android.widget.RemoteViews;
 
 /** Widget d'écran d'accueil : pochette, titre, précédent / lecture / suivant. */
 public class AuraWidget extends AppWidgetProvider {
-    private static String title = "Aura", artist = "Touche pour ouvrir";
+    private static String title = "Aura", artist;
     private static Bitmap art;
     private static boolean playing;
 
@@ -38,7 +38,7 @@ public class AuraWidget extends AppWidgetProvider {
     private static RemoteViews views(Context c) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         v.setTextViewText(R.id.w_title, title);
-        v.setTextViewText(R.id.w_artist, artist);
+        v.setTextViewText(R.id.w_artist, artist == null ? Lang.t(c, "Touche pour ouvrir", "Tap to open") : artist);
         if (art != null) v.setImageViewBitmap(R.id.w_cover, art);
         else v.setImageViewResource(R.id.w_cover, R.mipmap.ic_launcher);
         v.setImageViewResource(R.id.w_play, playing ? R.drawable.ic_pause_dark : R.drawable.ic_play_dark);

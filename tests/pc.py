@@ -28,6 +28,8 @@ def up(timeout=40):
 def main():
     if not CHROME or not shutil.which("node"):
         sys.exit("Tests impossibles : il faut Google Chrome et Node.js sur ce PC.")
+    if subprocess.run([sys.executable, os.path.join(HERE, "scripts_check.py")]).returncode:
+        sys.exit("TESTS PC : ÉCHEC (deux scripts de l'interface se gênent)")
     try:
         urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/whoami", timeout=2).close()
         sys.exit(f"Le port {PORT} est déjà pris (une autre copie de test tourne ?).")

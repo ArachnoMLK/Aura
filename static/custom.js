@@ -13,8 +13,10 @@ const CU = {                                               // clé : [titre, aid
   glass: ['Effet verre', 'Liquide floute ce qui est derrière : plus beau, mais plus lourd pour l\'appareil.', [['', 'Léger'], ['full', 'Liquide'], ['off', 'Aucun']]],
   size: ['Taille du contenu', 'Agrandit ou réduit les pages.', [['s', 'Petite'], ['', 'Normale'], ['l', 'Grande'], ['xl', 'Très grande']]],
   lyr: ['Taille des paroles', 'En plein écran.', [['s', 'Petite'], ['', 'Normale'], ['l', 'Grande']]],
+  lyralign: ['Alignement des paroles', 'À gauche, ou au milieu de l\'écran.', [['', 'Gauche'], ['center', 'Centré']]],
+  tabtxt: ['Barre du bas', 'Sur téléphone : icônes avec ou sans leur nom.', [['', 'Avec les noms'], ['off', 'Icônes seules']]],
 };
-const HOME_SECS = ['Pour toi', 'Tes radios', 'Tes mix du jour', 'Nouveautés de tes artistes', 'Écoutés récemment', 'Inspiré de', 'Reprendre l\'écoute', 'Tes podcasts', 'Tes artistes', 'Tes mixes', 'Tendances du moment', 'Ton top', 'Nouveautés rap FR'];
+const HOME_SECS = /*fr*/['Pour toi', 'Tes radios', 'Tes mix du jour', 'Nouveautés de tes artistes', 'Écoutés récemment', 'Inspiré de', 'Reprendre l\'écoute', 'Tes podcasts', 'Tes artistes', 'Tes mixes', 'Tendances du moment', 'Ton top', 'Nouveautés rap FR'];
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 
 /** Mode daltonien : bleu et orange, que tous les types de daltonisme distinguent. */
@@ -31,13 +33,14 @@ function applyCustom() {
 function customHTML() {
   const st = S.settings, lv = GUEST ? 1 : myLvl(), hid = st.homeHide || [], th = /^#/.test(st.theme || '') ? st.theme : '';
   return `<div class="set-group"><h2>Personnalisation</h2>
+    ${themesHTML()}${habitsHTML()}
     <div class="set-row"><div class="lab"><b>Couleur</b><small>Auto : elle suit la pochette du titre en cours.</small></div><div class="color-pick cu-col"><button data-th="" class="cu-auto ${th ? '' : 'on'}" aria-label="Automatique"></button>${CU_COLORS.map(([c, n]) => `<button data-th="${c}" style="--pc:${c}" class="${th === c ? 'on' : ''}" aria-label="${n}"></button>`).join('')}<label class="cu-own ${th && !CU_COLORS.some(c => c[0] === th) ? 'on' : ''}" style="--pc:${th || '#fff'}">+<input type="color" value="${th || '#8b5cf6'}" aria-label="Ma couleur"></label></div></div>
     ${Object.entries(CU).map(([k, [t, d, o]]) => `<div class="set-row"><div class="lab"><b>${t}</b><small>${d}</small></div><div class="seg">${o.map(([v, n, need]) => `<button data-cu="${k}" data-v="${v}" class="${(st[k] || '') === v ? 'on' : ''}" ${need > lv ? `data-need="${need}"` : ''}>${need > lv ? '🔒 ' : ''}${n}</button>`).join('')}</div></div>`).join('')}
     <div class="set-row cu-prev" aria-label="Aperçu"><div class="lab"><b>Aperçu</b><small>Ce que donnent tes choix, en direct.</small></div>
       <div class="cu-pv"><div><div class="card cu-card"><div class="cover">${P.track ? `<img src="${esc(P.track.thumb)}" alt="">` : ''}</div></div><b>Coins</b></div>
       <div class="cu-np-box"><div class="np-cover-wrap cu-np"><div class="cover big">${P.track ? `<img src="${esc(P.track.thumb)}" alt="">` : ''}</div></div><b>Pochette</b></div>
       <div class="cu-viz-box"><canvas id="cu-viz"></canvas><b>Visualiseur</b></div></div></div>
-    <div class="set-row cu-home"><div class="lab"><b>Rubriques de l'accueil</b><small>Touche une rubrique pour la masquer ou la remettre.</small></div><div class="aw-ti">${HOME_SECS.map((n, i) => `<button class="chip ${hid.includes(n) ? '' : 'on'}" data-hs="${i}">${n === 'Inspiré de' ? 'Inspiré de ton dernier titre' : n}</button>`).join('')}</div></div>
+    <div class="set-row cu-home"><div class="lab"><b>Rubriques de l'accueil</b><small>Touche une rubrique pour la masquer ou la remettre.</small></div><div class="aw-ti">${HOME_SECS.map((n, i) => `<button class="chip ${hid.includes(n) ? '' : 'on'}" data-hs="${i}">${n === /*fr*/'Inspiré de' ? 'Inspiré de ton dernier titre' : tr(n)}</button>`).join('')}</div></div>
   </div>`;
 }
 function recolor() {
@@ -75,7 +78,7 @@ function bindCustom(v) {
 }
 function homeFilter(v) {
   const h = S.settings.homeHide; if (!h?.length) return;
-  $$('.section', v).forEach(s => { const t = $('h2', s)?.textContent.trim() || ''; if (h.some(n => t.startsWith(n))) s.hidden = true; });
+  $$('.section', v).forEach(s => { const t = $('h2', s)?.textContent.trim() || ''; if (h.some(n => t.startsWith(tr(n)))) s.hidden = true; });
 }
 
 /* ---------- visualiseurs plein écran ---------- */

@@ -17,7 +17,7 @@ const djArtist = a => mainArtist(a || '') || 'un artiste';
 
 /** Ce que le DJ dit pour ce son (ou null s'il se tait cette fois). */
 function djLine(t, { first = false } = {}) {
-  const ti = djTitle(t.title), ar = djArtist(t.artist), name = (ME?.profile?.name && ME.profile.name !== 'Moi') ? ME.profile.name : '';
+  const ti = djTitle(t.title), ar = djArtist(t.artist), name = (ME?.profile?.name && ME.profile.name !== /*fr*/'Moi') ? ME.profile.name : '';
   const n = (S.plays?.[t.id] || 1) - 1;                                   // écoutes avant celle-ci
   const nowM = Date.now() / 60000, prevs = S.hist.filter(e => e[0] === t.id && nowM - e[1] > 5);
   const lastM = prevs.length ? prevs[prevs.length - 1][1] : 0;
@@ -57,8 +57,8 @@ function djDuck(on) {
 }
 function djVoice() {
   if (DJ.voice) return DJ.voice;
-  const vs = (window.speechSynthesis?.getVoices() || []).filter(v => /^fr(-|_|$)/i.test(v.lang));
-  const score = v => (/natural|neural/i.test(v.name) ? 4 : 0) + (/online/i.test(v.name) ? 2 : 0) + (/fr-FR/i.test(v.lang) ? 1 : 0) + (/google/i.test(v.name) ? 1 : 0);
+  const vs = (window.speechSynthesis?.getVoices() || []).filter(v => v.lang.slice(0, 2).toLowerCase() === LANG);
+  const score = v => (/natural|neural/i.test(v.name) ? 4 : 0) + (/online/i.test(v.name) ? 2 : 0) + (/fr-FR|en-GB|en-US/i.test(v.lang) ? 1 : 0) + (/google/i.test(v.name) ? 1 : 0);
   return DJ.voice = vs.sort((a, b) => score(b) - score(a))[0] || null;
 }
 window.speechSynthesis?.addEventListener?.('voiceschanged', () => { DJ.voice = null; });

@@ -55,6 +55,7 @@ os.makedirs(os.path.join(B, "dex"))
 step(1, "Copie de l'interface (Aura/static -> assets/www)")
 www = os.path.join(HERE, "assets", "www")
 shutil.rmtree(www, ignore_errors=True)
+run("node", "--expose-internals", os.path.join(HERE, "..", "outils", "lang", "traduire.js"))      # interface anglaise (static/en)
 shutil.copytree(os.path.join(HERE, "..", "static"), www)
 
 step(2, "Ressources Android")

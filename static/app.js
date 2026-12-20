@@ -34,9 +34,9 @@ const S = {
   stats: store.get('stats', {}),
   wifiLater: store.get('wifiLater', []),         // sons filtrés par le réseau mobile, à télécharger en Wi-Fi
   settings: Object.assign({
-    crossfade: 6, volume: .8, norm: true, muted: false, autoplay: true, effects: true, calm: false, cursor: true, linked: true, perf: 'auto',
+    crossfade: 6, volume: .8, norm: true, muted: false, autoplay: true, effects: true, calm: false, cursor: true, linked: true, syncCard: true, perf: 'auto',
     viz: true, eq: [0, 0, 0], eqPreset: 'flat', shuffle: false, repeat: 'off', autoTop: true, eqByOut: true, eqOut: {},
-    alarm: { on: false, time: '07:30', days: [1, 2, 3, 4, 5], pl: 'liked', fade: 60 },
+    alarm: { on: false, time: '07:30', days: [1, 2, 3, 4, 5], pl: 'liked', fade: 60, vol: 70, snooze: 9, vib: true },
   }, store.get('settings', {})),
 };
 /* --- identité de l'appareil + synchro de la bibliothèque --- */
@@ -53,7 +53,7 @@ const pushT = {};
 function pushKey(k) {
   clearTimeout(pushT[k]);
   pushT[k] = setTimeout(() => fetch(`/api/library/${k}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value: S[k], device: DEV.id }) })
-    .then(r => setSync(r.ok)).catch(() => setSync(false)), 350);
+    .then(r => { setSync(r.ok); if (r.ok) syOut(k); }).catch(() => setSync(false)), 350);
 }
 const syncKeys = () => STANDALONE ? SYNC_KEYS.filter(k => k !== 'downloads') : SYNC_KEYS;
 const save = k => { store.set(k, S[k]); if (syncKeys().includes(k) && !GUEST) pushKey(k); };
@@ -315,7 +315,7 @@ const E = {
     }
     this.freq = new Uint8Array(this.analyser.frequencyBinCount);
     this.wave = new Uint8Array(this.analyser.fftSize);
-    applyEq(); applyVolume();
+    applyEq(); applyVolume(); applyMono();
   },
   get a() { return this.decks[this.active].audio; },
   /** xf : courbes du fondu enchaîné, qui démarrent et finissent en douceur. Le titre qui part et celui qui arrive se
@@ -343,7 +343,9 @@ const E = {
     this.active = nxt.i;
     const token = nxt.token = uid();
     nxt.pauseTok = null; nxt.startAt = startAt;
+    nxt.audio.preservesPitch = true; nxt.audio.defaultPlaybackRate = speedOf(track);
     nxt.audio.src = `/api/stream/${track.id}${S.downloads?.[track.id] ? '' : '?net=1'}`;     // net=1 : téléchargé pendant qu'il joue, il garde sa source (l'autre fichier n'a pas le même format)
+    nxt.audio.playbackRate = speedOf(track);
     applyNorm(nxt, track.id, true);
     if (startAt) nxt.audio.currentTime = startAt;
     if (!autoplay) { this.fade(nxt, 1, 0); this.fade(old, 0, .2); setTimeout(() => old.audio.pause(), 250); return; }
@@ -1314,7 +1316,7 @@ function refreshRightPanel(anim) {
     queueCheckSoon();
     b.innerHTML = `${playedRows()}${t ? `<div class="rp-sub">En cours</div>${miniRow(t, -1, true)}` : ''}
       ${rd ? `<div class="rp-sub">Ensuite sur ${esc(rd.name)}</div>` : P.user.length ? `<div class="rp-sub">File d'attente <small>${P.user.length}</small></div>` : ''}
-      ${!rd && up.length ? `<div class="rp-clear"><button class="btn ghost" id="rp-clear">${icon('trash')}Vider la file d'attente</button></div>` : ''}
+      ${!rd && up.length ? `<div class="rp-clear"><button class="btn ghost" id="rp-save">${icon('plus')}En faire une playlist</button><button class="btn ghost" id="rp-clear">${icon('trash')}Vider la file d'attente</button></div>` : ''}
       <div id="rp-q">${queueRows(up, 0, rpN)}</div>
       ${!up.length ? `<div class="empty-state" style="padding:40px 10px"><p>La file est vide.<br>La radio auto prendra le relais ✨</p></div>` : ''}`;
   } else {
@@ -1442,7 +1444,7 @@ function viewHome(v, alive) {
   const sub = h < 5 ? 'Les nuits blanches méritent une bonne bande-son.' : h < 12 ? 'Un café, un son, et c\'est parti.' : h < 18 ? 'Garde le rythme jusqu\'au soir.' : 'Laisse retomber la pression.';
   const tiles = [];
   tiles.push({ cover: specialCover('liked'), t: 'Titres likés', route: { v: 'collection', kind: 'liked' } });
-  S.playlists.slice(0, 3).forEach(p => tiles.push({ cover: plCover(p), t: p.name, route: { v: 'collection', kind: 'playlist', id: p.id } }));
+  plSorted().slice(0, 3).forEach(p => tiles.push({ cover: plCover(p), t: p.name, route: { v: 'collection', kind: 'playlist', id: p.id } }));
   MIXES.slice(0, 8 - tiles.length).forEach(m => tiles.push({ cover: mixCover(m).replace('<b>' + esc(m.name) + '</b>', ''), t: 'Mix ' + m.name, route: { v: 'collection', kind: 'mix', id: m.id }, c: m.c }));
   const recents = S.recents.slice(0, 14);
   const top = Object.entries(S.plays).sort((a, b) => b[1] - a[1]).map(([id]) => S.recents.find(r => r.id === id) || S.liked.find(r => r.id === id)).filter(Boolean).slice(0, 12);
@@ -1590,14 +1592,17 @@ function rememberSearch(q) {
 /* ---------- BIBLIOTHÈQUE ---------- */
 function viewLibrary(v) {
   const dls = Object.values(S.downloads);
-  const cards = [
+  const has = { pl: 1, al: S.albums.length, ar: S.follows.length, po: S.podcasts.length }; if (libKind && !has[libKind]) libKind = '';
+  const of = (k, l) => !libKind || libKind === k ? l : [], pls = plSorted();
+  const cards = [...of('pl', [
     linkCard(specialCover('liked'), 'Titres likés', `${S.liked.length} titre${S.liked.length > 1 ? 's' : ''}`, { v: 'collection', kind: 'liked' }, 0),
     linkCard(specialCover('downloads'), 'Téléchargés', `${dls.length} MP3 sur ton PC`, { v: 'collection', kind: 'downloads' }, 1),
     linkCard(specialCover('history'), 'Historique', `${S.recents.length} écoutes récentes`, { v: 'collection', kind: 'history' }, 2),
-    ...S.playlists.map((p, i) => linkCard(plCover(p), p.name, `Playlist · ${p.tracks.length} titre${p.tracks.length > 1 ? 's' : ''}`, { v: 'collection', kind: 'playlist', id: p.id }, i + 3)),
-    ...S.albums.map((a, i) => albumCard(a, i + 3 + S.playlists.length)),
-    ...S.follows.map((a, i) => artistCard(a, i + 3 + S.playlists.length + S.albums.length)),
-    ...S.podcasts.map((a, i) => podcastCard(a, i + 3 + S.playlists.length + S.albums.length + S.follows.length)),
+    ...pls.map((p, i) => linkCard(plCover(p), p.name, `${p.pin ? '📌 ' : ''}Playlist · ${p.tracks.length} titre${p.tracks.length > 1 ? 's' : ''}`, { v: 'collection', kind: 'playlist', id: p.id }, i + 3)),
+    ]),
+    ...of('al', S.albums.map((a, i) => albumCard(a, i + 3))),
+    ...of('ar', S.follows.map((a, i) => artistCard(a, i + 3))),
+    ...of('po', S.podcasts.map((a, i) => podcastCard(a, i + 3))),
   ];
   const inbox = S.inbox || [];
   const inboxHTML = inbox.length ? `<section class="section"><div class="section-head"><h2>Reçus <span class="count-pill">${inbox.length}</span></h2></div><div class="inbox stagger">${inbox.map((it, i) => {
@@ -1606,9 +1611,10 @@ function viewLibrary(v) {
     return `<div class="inbox-it" style="--i:${i}">${th ? sqCover(th, it.kind === 'artist' ? 'round' : '') : `<div class="cover empty">${icon('music')}</div>`}<div class="ib-txt"><b>${esc(title)}</b><span>${esc(what)} · de ${esc(it.emoji || '')} ${esc(it.from)}</span>${it.note ? `<em>« ${esc(it.note)} »</em>` : ''}</div>
       <button class="icon-btn" data-ib="open" data-k="${it.id}" data-tip="Écouter / voir">${icon('play')}</button><button class="btn small" data-ib="keep" data-k="${it.id}">${it.kind === 'playlist' ? 'Ajouter' : it.kind === 'artist' ? 'Suivre' : 'Garder'}</button><button class="icon-btn sm" data-ib="drop" data-k="${it.id}" data-tip="Retirer">${icon('close')}</button></div>`;
   }).join('')}</div></section>` : '';
-  v.innerHTML = `<div class="lib-tabs view-anim"><h1>Ta bibliothèque</h1><button class="btn" id="lib-new">${icon('plus')}Nouvelle playlist</button><button class="btn" id="lib-tr">${icon('share')}Transférer</button>${GUEST ? '' : `<button class="btn" id="lib-blend">${icon('users')}Blend</button>`}</div>${inboxHTML}
+  v.innerHTML = `<div class="lib-tabs view-anim"><h1>Ta bibliothèque</h1><button class="btn" id="lib-new">${icon('plus')}Nouvelle playlist</button><button class="btn" id="lib-tr">${icon('share')}Transférer</button>${GUEST ? '' : `<button class="btn" id="lib-blend">${icon('users')}Blend</button>`}</div>${libChips(has)}${libKind ? '' : inboxHTML}
     <section class="section"><div class="grid stagger">${cards.join('')}</div></section>
     ${!S.playlists.length ? `<div class="empty-state" style="padding-top:30px"><p>Crée ta première playlist, ou glisse un titre sur la barre de gauche ✨</p></div>` : ''}`;
+  $$('[data-lk]', v).forEach(b => b.onclick = () => { libKind = b.dataset.lk; rerender(); });
   $('#lib-new', v).onclick = () => newPlaylistModal(); $('#lib-tr', v).onclick = () => transferModal(); $('#lib-blend', v)?.addEventListener('click', openBlend);
   $$('[data-ib]', v).forEach(b => b.onclick = () => { const it = S.inbox.find(x => x.id === b.dataset.k); if (!it) return; ({ open: inboxOpen, keep: inboxKeep, drop: inboxDrop })[b.dataset.ib](it); });
 }
@@ -1640,7 +1646,8 @@ function viewCollection(v, alive) {
         ${d.mix ? `<button class="icon-btn lg" id="col-refresh" data-tip="Nouvelle sélection">${icon('sparkle')}</button>` : ''}
         ${d.pl ? `<button class="icon-btn lg" id="col-more" data-tip="Plus d'options">${icon('more')}</button>` : ''}
       </div>
-      ${tracks.length ? `<div class="tracks stagger">${tracksHead()}${trackRows(tracks, ctx, { playlist: d.pl?.id })}</div>`
+      ${colToolsHTML(tracks.length, key)}
+      ${tracks.length ? `<div class="tracks stagger">${tracksHead()}<div id="col-rows">${trackRows(tracks, ctx, { playlist: d.pl?.id })}</div></div>`
         : `<div class="empty-state"><div class="big-ic">${icon(route.kind === 'liked' ? 'heart' : 'music')}</div><h3>${route.kind === 'liked' ? 'Les titres que tu aimes apparaîtront ici' : route.kind === 'downloads' ? 'Aucun téléchargement pour l\'instant' : 'C\'est un peu vide ici'}</h3>
            <p>${route.kind === 'playlist' ? 'Fais un clic droit sur un titre → « Ajouter à la playlist », ou glisse-le sur la barre de gauche.' : 'Appuie sur le cœur ou la flèche à côté d\'un titre.'}</p><button class="btn solid" data-nav="search">${icon('search')}Trouver des titres</button></div>`}`;
     const hero = $('#col-hero', v);
@@ -1648,12 +1655,14 @@ function viewCollection(v, alive) {
     if (d.color) setHero(d.color); else if (tracks[0]) getColors(tracks[0]).then(setHero);
     $('#hero-play', v).onclick = () => {
       if (P.ctxRoute && JSON.stringify(P.ctxRoute) === rkey && P.track) return togglePlay();
-      playList(tracks, S.settings.shuffle ? -1 : 0, d.title, route);
+      playList(lists[key]?.tracks?.length ? lists[key].tracks : tracks, S.settings.shuffle ? -1 : 0, d.title, route);      // l'ordre et le filtre affichés
     };
+    colTools(v, tracks, ctx, { playlist: d.pl?.id });
     $('#col-shuffle', v).onclick = e => { toggleShuffle(); e.currentTarget.classList.toggle('on', S.settings.shuffle); };
     $('#col-dl', v).onclick = () => downloadAll(tracks);
     $('#col-refresh', v)?.addEventListener('click', () => { memo.delete(d.mix.q + '|40'); d.mix.seed = (d.mix.seed || 0) + 1; rerender(); });
     $('#col-more', v)?.addEventListener('click', e => openMenu(e, [
+      { ic: 'check', t: d.pl.pin ? 'Désépingler' : 'Épingler en haut', fn: () => togglePin(d.pl) },
       { ic: 'gear', t: 'Renommer', fn: () => renamePlaylist(d.pl) },
       { ic: 'radio', t: 'Lancer une radio', fn: () => tracks[0] && startRadio(tracks[0]) },
       { ic: 'share', t: 'Envoyer à un ami (autre PC ou téléphone)', fn: () => transferModal(d.pl.id) },
@@ -1912,6 +1921,7 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Ton DJ</b><small>De temps en temps, une voix présente le son qui commence : découvertes, classiques, vieux sons qui reviennent… La musique baisse pendant qu’elle parle.</small></div><button class="btn small" id="dj-demo">Écouter</button><button class="switch ${st.dj ? 'on' : ''}" data-sw="dj"></button></div>
       ${st.dj ? `<div class="set-row"><div class="lab"><b>Le DJ parle</b><small>À quelle fréquence il présente un son.</small></div><div class="seg" id="dj-seg">${[['often', 'Souvent'], ['some', 'Parfois'], ['rare', 'Rarement']].map(([k, l]) => `<button data-djevery="${k}" class="${(st.djEvery || 'some') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       ${sw('norm', 'Volume égalisé', 'Tous les titres au même niveau sonore : plus besoin de toucher au volume entre deux sons.')}
+      ${speedHTML()}
       <div class="set-row"><div class="lab"><b>Minuteur de sommeil</b><small>${sleepLabel()}</small></div><div class="seg" id="sleep-seg">${[['off', 'Off'], ['15', '15 min'], ['30', '30 min'], ['45', '45 min'], ['60', '1 h'], ['end', 'Fin du titre']].map(([k, l]) => `<button data-sleep="${k}" class="${sleepMode === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     </div>
     ${GUEST ? '' : `<div class="set-group"><h2>Sorties de tes artistes</h2>
@@ -1930,8 +1940,9 @@ function viewSettings(v) {
     </div>
     <div class="set-group"><h2>Accessibilité</h2>
       ${sw('cb', 'Mode daltonien', 'Couleurs faciles à distinguer, et une forme en plus partout où seule la couleur faisait la différence (réponses des jeux, interrupteurs, votes…).')}
+      ${sw('mono', 'Son mono', 'Les deux oreilles entendent la même chose. Utile avec un seul écouteur.')}
     </div>
-    ${customHTML()}
+    ${langHTML()}${customHTML()}
     <div class="set-group"><h2>Effets visuels</h2>
       <div class="set-row"><div class="lab"><b>Rendu</b><small>Qualité : toutes les animations. Performance : aucune animation, le design reste beau. Auto : s'adapte à l'appareil.</small></div><div class="seg" id="perf-seg">${[['max', 'Qualité'], ['lite', 'Performance'], ['auto', 'Auto']].map(([k, l]) => `<button data-perf="${k}" class="${st.perf === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${sw('effects', 'Transitions entre les pages', 'Fondus et flous quand tu changes de menu.')}
@@ -1946,6 +1957,8 @@ function viewSettings(v) {
     <div class="set-group"><h2>Appareils & synchronisation</h2>
       <div class="set-row"><div class="lab"><b>Nom de cet appareil</b><small>Visible par tes autres appareils.</small></div><input class="set-input" id="dev-name" value="${esc(DEV.name)}" maxlength="30"></div>
       <div class="set-row"><div class="lab"><b>Appareils connectés</b><small>${devices.length ? devices.map(d => esc(d.name)).join(', ') : 'Aucun autre appareil pour le moment'} · bibliothèque ${syncOk ? 'synchronisée ✓' : 'hors ligne'}</small></div><button class="btn" id="set-devices">${icon('devices')}Gérer</button></div>
+      <div class="set-row"><div class="lab"><b>Synchronisations</b><small>Ce que tes appareils se sont échangé, et quand.</small></div><button class="btn" id="set-sync">${icon('clock')}Voir</button></div>
+      ${sw('syncCard', 'Prévenir à chaque synchronisation', 'Une petite carte dit ce qui vient d’arriver d’un autre appareil.')}
       ${STANDALONE ? `<div class="set-row"><div class="lab"><b>Mon PC</b><small id="pc-status">…</small></div><button class="btn" id="pc-link">${icon('laptop')}Relier à mon PC</button></div>` : ''}
       ${!IS_LAN && !STANDALONE ? `<div class="set-row"><div class="lab"><b>Connecter un téléphone</b><small>Scanne un QR code : playlists, likés et lecture synchronisés.</small></div><button class="btn" id="set-pair">${icon('phone')}QR code</button></div>
       <div class="set-row"><div class="lab"><b>Déconnecter tous les appareils</b><small>Les téléphones devront rescanner le QR code.</small></div><button class="btn" id="set-reset">Réinitialiser</button></div>` : ''}
@@ -1973,10 +1986,10 @@ function viewSettings(v) {
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
   bindAlarmSettings(v); bindCustom(v);
   $('#off-sw', v).onclick = e => { e.currentTarget.classList.toggle('on'); setManualOffline(!st.offline); };
-  $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'cb') recolor(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); if (b.dataset.sw === 'beta' && st.beta) (STANDALONE ? checkNativeUpdate : checkPcUpdate)(true); if (b.dataset.sw === 'dj') { if (!st.dj) djStop(); rerender(); } });
+  $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'cb') recolor(); if (b.dataset.sw === 'mono') applyMono(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); if (b.dataset.sw === 'beta' && st.beta) (STANDALONE ? checkNativeUpdate : checkPcUpdate)(true); if (b.dataset.sw === 'dj') { if (!st.dj) djStop(); rerender(); } });
   $('#set-usb', v)?.addEventListener('click', () => usbSend(S.liked, 'Titres likés'));
   $$('[data-eq]', v).forEach(b => b.onclick = () => { st.eqPreset = b.dataset.eq; st.eq = [...EQ_PRESETS[b.dataset.eq]]; save('settings'); applyEq(); rerender(); });
-  eqDevBind(v);
+  eqDevBind(v); speedBind(v); extrasBind(v);
   $$('[data-band]', v).forEach(inp => inp.oninput = () => { const i = +inp.dataset.band; st.eq[i] = +inp.value; st.eqPreset = 'custom'; $(`#eqv${i}`).textContent = `${st.eq[i] > 0 ? '+' : ''}${st.eq[i]} dB`; $$('[data-eq]', v).forEach(b => b.classList.remove('on')); save('settings'); applyEq(); });
   $$('[data-shuf]', v).forEach(b => b.onclick = () => { setShuffleMode(b.dataset.shuf); rerender(); });
   $$('[data-every]', v).forEach(b => b.onclick = () => { st.smartEvery = +b.dataset.every; save('settings'); rerender(); });
@@ -1993,6 +2006,7 @@ function viewSettings(v) {
   lbSettingsBind(v);
   $('#dg-open', v)?.addEventListener('click', diagModal);
   $('#dg-sugg', v)?.addEventListener('click', suggestModal);
+  $('#set-sync', v)?.addEventListener('click', syLogOpen);
   $('#rel-notif', v)?.addEventListener('click', async e => {
     const b = e.currentTarget, on = st.relNotif === false;
     if (on && !STANDALONE && window.Notification && Notification.permission === 'default') await Notification.requestPermission().catch(() => { });
@@ -2068,7 +2082,7 @@ function renderSidebar() {
   const items = [
     { cover: specialCover('liked'), t: 'Titres likés', s: `Playlist · ${S.liked.length} titres`, r: { v: 'collection', kind: 'liked' } },
     { cover: specialCover('downloads'), t: 'Téléchargés', s: `${Object.keys(S.downloads).length} titres`, r: { v: 'collection', kind: 'downloads' } },
-    ...S.playlists.map(p => ({ cover: plCover(p), t: p.name, s: `Playlist · ${p.tracks.length} titres`, r: { v: 'collection', kind: 'playlist', id: p.id }, pl: p.id })),
+    ...plSorted().map(p => ({ cover: plCover(p), t: p.name, s: `${p.pin ? '📌 ' : ''}Playlist · ${p.tracks.length} titres`, r: { v: 'collection', kind: 'playlist', id: p.id }, pl: p.id })),
     ...S.albums.map(a => ({ cover: sqCover(a.thumb), t: a.title, s: `${a.type || 'Album'} · ${a.artist || ''}`, r: { v: 'album', id: a.id } })),
     ...S.follows.map(a => ({ cover: sqCover(a.thumb, 'round'), t: a.name, s: 'Artiste', r: { v: 'artist', id: a.id } })),
     ...S.podcasts.map(a => ({ cover: sqCover(a.thumb), t: a.title, s: `Podcast · ${a.author || ''}`, r: { v: 'podcast', id: a.id } })),
@@ -2103,7 +2117,7 @@ function makeSlider(el, { value = 0, onInput, onCommit, label }) {
 /* ============================ UI : toasts, menu, modal, tooltip ============================ */
 function toast(msg, ic = 'check', t = null, action = null, ms = null) {
   const el = document.createElement('div'); el.className = 'toast';
-  el.innerHTML = `${t ? coverHTML(t) : `<span class="ti">${ic === 'load' ? AURA_LOAD : icon(ic)}</span>`}<span>${esc(msg)}</span>${action ? `<button class="btn" style="height:30px;padding:0 12px;margin-left:6px">${esc(action.label)}</button>` : ''}`;
+  el.innerHTML = `${t ? coverHTML(t) : `<span class="ti">${ic === 'load' ? AURA_LOAD : icon(ic)}</span>`}<span>${esc(tr(msg))}</span>${action ? `<button class="btn" style="height:30px;padding:0 12px;margin-left:6px">${esc(action.label)}</button>` : ''}`;
   if (action) el.querySelector('button').onclick = () => { action.fn(); kill(); };
   $('#toasts').appendChild(el);
   const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 400); };
@@ -2141,6 +2155,7 @@ function trackMenu(e, t, { pl } = {}) {
     { ic: 'next', t: 'Lire ensuite', fn: () => addToQueue(t, true) },
     { ic: 'queue', t: 'Ajouter à la file d\'attente', fn: () => addToQueue(t) },
     { ic: 'radio', t: 'Lancer la radio du titre', fn: () => startRadio(t) },
+    ...(t.id === P.track?.id && !remoteDev() ? [{ ic: 'clock', t: `Vitesse : ${spTxt(speedOf(t)).toLowerCase()}`, fn: () => setTimeout(() => speedMenu(e), 30) }] : []),
     ...(t.artistId ? [{ ic: 'users', t: 'Voir l\'artiste', fn: () => { closeNP(); go({ v: 'artist', id: t.artistId }); } }] : []),
     ...(t.albumId ? [{ ic: 'disc', t: 'Voir l\'album', fn: () => { closeNP(); go({ v: 'album', id: t.albumId }); } }] : []),
     '-',
@@ -2148,7 +2163,7 @@ function trackMenu(e, t, { pl } = {}) {
     { ic: S.downloads[t.id] && !IS_LAN ? 'trash' : 'download', t: S.downloads[t.id] && !IS_LAN ? 'Retirer le téléchargement' : 'Télécharger en MP3', fn: () => download(t) },
     '-', { title: 'Ajouter à une playlist' },
     { ic: 'plus', t: 'Nouvelle playlist…', fn: () => newPlaylistModal([t]) },
-    ...S.playlists.slice(0, 8).map(p => ({ ic: 'music', t: p.name, fn: () => addToPlaylist(p.id, [t]) })),
+    ...plSorted().slice(0, 8).map(p => ({ ic: 'music', t: p.name, fn: () => addToPlaylist(p.id, [t]) })),
   ];
   if (pl) items.push('-', { ic: 'trash', t: 'Retirer de cette playlist', fn: () => { const p = S.playlists.find(x => x.id === pl); p.tracks = p.tracks.filter(x => x.id !== t.id); save('playlists'); renderSidebar(); rerender(); toast('Retiré de la playlist', 'trash'); } });
   if (!GUEST) items.push({ ic: 'users', t: 'Envoyer à…', fn: () => shareTo('track', slim(t)) });
@@ -2545,7 +2560,7 @@ function bind() {
   // topbar au scroll
   let vRaf = 0; const vSoon = () => { vRaf ||= requestAnimationFrame(() => { vRaf = 0; vTick(); }); };
   $('#view-wrap').addEventListener('scroll', vSoon, { passive: true }); window.addEventListener('resize', vSoon);
-  $('#rp-body').addEventListener('click', e => e.target.closest('#rp-clear') && clearQueue());
+  $('#rp-body').addEventListener('click', e => e.target.closest('#rp-save') ? saveQueue() : e.target.closest('#rp-clear') && clearQueue());
   $('#rp-body').addEventListener('scroll', e => { const b = e.target; if (rpTab === 'queue' && b.scrollTop + b.clientHeight > b.scrollHeight - 600) moreQueue(); }, { passive: true });
   $('#view-wrap').addEventListener('scroll', e => $('#topbar').classList.toggle('scrolled', e.target.scrollTop > 30), { passive: true });
 
@@ -2594,7 +2609,8 @@ function bind() {
     e.preventDefault();
     const side = e.target.closest('.side-pl[data-drop]'); const row = e.target.closest('.trow[data-pl]');
     if (side && dragTrack) addToPlaylist(side.dataset.drop, [dragTrack]);
-    else if (row && dragRow && row.dataset.pl === dragRow.dataset.pl) {
+    else if (row && dragRow?.dataset.pl && row.dataset.pl === dragRow.dataset.pl && lists[row.dataset.ctx]?.ctx.changed) toast('Remets « Ordre de la playlist » pour déplacer les sons', 'music');
+    else if (row && dragRow?.dataset.pl && row.dataset.pl === dragRow.dataset.pl) {
       const p = S.playlists.find(x => x.id === row.dataset.pl); const from = +dragRow.dataset.i, to = +row.dataset.i;
       const [m] = p.tracks.splice(from, 1); p.tracks.splice(to > from ? to - 1 : to, 0, m); save('playlists'); rerender();
     }
@@ -2675,7 +2691,7 @@ setInterval(() => { if (P.track && !P.paused && E.a.src && !remoteDev()) reportS
 
 async function syncInit() {
   try {
-    const r = await api('/api/library');
+    const before = syBefore(), r = await api('/api/library');
     const lp = store.get('libProfile', null), same = lp === r.profile;
     const has = SYNC_KEYS.some(k => r.data?.[k] != null);
     const localHas = k => Array.isArray(S[k]) ? S[k].length : Object.keys(S[k] || {}).length;
@@ -2687,6 +2703,7 @@ async function syncInit() {
     }
     store.set('libProfile', r.profile);
     setSync(true);
+    syFull(before, !STANDALONE || !!r.pc, same || lp === 'local');
   } catch { setSync(false); }
   const pr = store.get('libProfile', null); if (pr && RX.pid === pr) rxSyncSoon(500); else if (pr) rxOpen(pr);
 }
@@ -2885,6 +2902,7 @@ function onEvent(m) {
   if (m.type === 'devices') return onDevices(m);
   if (m.type === 'lib' && m.from !== DEV.id && syncKeys().includes(m.key)) {
     if (m.key === 'stats') return statMerge(m.value);
+    syIn(m);
     S[m.key] = m.value; store.set(m.key, m.value);
     // écoutes, compteurs, positions… changent à chaque titre : on les garde sans redessiner la page
     if (['hist', 'recents', 'plays', 'epPos', 'searches', 'downloads'].includes(m.key)) return;
@@ -3358,8 +3376,39 @@ function nativeMedia() {
   if (!window.AuraNative?.media) return;
   const t = P.track;
   try {
-    AuraNative.media(JSON.stringify(t ? { title: t.title, artist: t.artist, album: t.album || P.ctxName || 'Aura', thumb: t.sq ? hiRes(t.thumb, 512) : t.thumb, playing: !P.paused, duration: duration() || t.duration || 0, position: curTime(), remote: remoteDev()?.name || '', liked: isLiked(t.id), mode: remoteDev() ? '' : playMode(), ep: !!t.ep } : {}));
+    AuraNative.media(JSON.stringify(t ? { title: t.title, artist: t.artist, album: t.album || P.ctxName || 'Aura', thumb: t.sq ? hiRes(t.thumb, 512) : t.thumb, playing: !P.paused, duration: duration() || t.duration || 0, position: curTime(), remote: remoteDev()?.name || '', rate: remoteDev() ? 1 : speedOf(t), liked: isLiked(t.id), mode: remoteDev() ? '' : playMode(), ep: !!t.ep } : {}));
+    nativePlan();
   } catch { }
+}
+/* Android peut fermer la page (mémoire pleine) alors qu'elle joue la musique : l'appli garde la suite de la file pour continuer sans elle. */
+let planSig = '', rescueBusy = false;
+function nativePlan() {
+  if (!AuraNative.queue || !P.track || rescueBusy) return;
+  const one = S.settings.repeat === 'one', all = S.settings.repeat === 'all', left = P.order.slice(P.pos + 1, P.pos + 60).map(i => P.list[i]);
+  const up = jamGuest() ? [] : [...P.user, ...left, ...(all ? P.order.slice(0, P.pos + 1).map(i => P.list[i]) : [])].filter(Boolean).slice(0, 60);
+  const sig = [P.track.id, P.pos, up.length, P.user.map(t => t.id).join(), up[0]?.id, one, all, sleepAt, sleepEndOfTrack, S.settings.speed, S.settings.speedEp].join('|');
+  if (sig === planSig) return; planSig = sig;
+  const f = t => ({ id: t.id, title: t.title, artist: t.artist, album: t.album || P.ctxName || 'Aura', thumb: t.sq ? hiRes(t.thumb, 512) : t.thumb, duration: t.duration || 0, rate: speedOf(t), liked: isLiked(t.id), ep: !!t.ep });
+  AuraNative.queue(JSON.stringify({ id: P.track.id, first: f(P.track), items: up.map(f), one, stopAt: sleepAt || 0, end: !!sleepEndOfTrack }));
+}
+/** Retour de la page : on reprend le son, la position et la file là où le lecteur de secours en est. */
+async function rescueBack() {
+  if (!window.AuraNative?.rescue) return;
+  let r = null; try { r = JSON.parse(AuraNative.rescue() || 'null'); } catch { }
+  if (!r) return;
+  rescueBusy = true;
+  try {
+    if (P.track?.id !== r.base) { const i = P.list.findIndex(t => t.id === r.base); if (i >= 0) { P.order = P.list.map((_, k) => k); P.pos = i; } }
+    for (let k = 0; k < r.n; k++) { if (P.user.length) { P.user.shift(); P.cur = 'user'; } else { P.cur = 'list'; P.pos = P.pos + 1 < P.order.length ? P.pos + 1 : 0; } }
+    const t = P.cur === 'list' && P.list[P.order[P.pos]]?.id === r.track.id ? P.list[P.order[P.pos]] : r.n || P.track?.id !== r.track.id ? slim(r.track) : P.track;
+    (r.heard || []).forEach(([id, min]) => { if (id !== r.track.id) { const x = P.list.find(y => y.id === id); if (x) { S.plays[id] = (S.plays[id] || 0) + 1; histAdd(x); S.hist[S.hist.length - 1][1] = min; } } });
+    if (r.heard?.length) { save('plays'); save('hist'); }
+    P.track = t; S._resumeAt = r.pos; P.paused = true;
+    if (r.playing) {
+      await playTrack(t, { startAt: r.pos + .4, back: !r.n });
+      for (let i = 0; i < 60 && !(E.a.currentTime > 0 && !E.a.paused); i++) await sleep(100);
+    } else { renderNowPlaying(true); setPaused(true, { silent: true }); }
+  } finally { AuraNative.rescueStop(); rescueBusy = false; planSig = ''; setTimeout(nativeMedia, 300); }
 }
 setInterval(() => { if (P.track && !P.paused) nativeMedia(); }, 5000);
 /* Raccourcis clavier globaux (PC) : le serveur capte Ctrl+Alt+… dans tout Windows et les envoie ici. */
@@ -3813,8 +3862,8 @@ async function boot() {
   else { setTimeout(checkPcUpdate, 8000); setInterval(checkPcUpdate, 6 * 3600000); setTimeout(checkPhoneUpdates, 4000); setInterval(checkPhoneUpdates, 5 * 60000); if (!IS_LAN) setTimeout(usbWatch, 2500); }
   L.trOn = !!S.settings.lyricsTr;
   watchAudioOut();
-  if (STANDALONE) { alarmSchedule(true); setTimeout(pushBrowse, 4000); setInterval(pushBrowse, 5 * 60000); }
-  if (window.AuraNative?.takePending) setTimeout(() => { const pj = AuraNative.takePending(); if (/^window\.(auraAlarm|auraPlayFrom|auraJoin|auraSon|auraVoice|go) && /.test(pj || '')) new Function(pj)(); }, 1800);   // ouvert par le réveil / Android Auto
+  if (STANDALONE) { auraAlarmSync(); alarmSchedule(true); setTimeout(pushBrowse, 4000); setInterval(pushBrowse, 5 * 60000); }
+  if (window.AuraNative?.takePending) setTimeout(() => { const pj = AuraNative.takePending(); if (/^window\.(auraAlarmGo|auraPlayFrom|auraJoin|auraSon|auraVoice|go) && /.test(pj || '')) new Function(pj)(); }, 1800);   // ouvert par le réveil / Android Auto
   setTimeout(() => checkReleases(), 15000); setInterval(() => checkReleases(), 3600e3);
   if (STANDALONE) document.addEventListener('visibilitychange', () => { if (!document.hidden) releaseTakeNative(); });
   if (new URLSearchParams(location.search).has('paired')) { history.replaceState(null, '', '/'); setTimeout(() => toast('Téléphone connecté à ton PC ✓', 'check'), 1200); }
@@ -3829,9 +3878,11 @@ async function boot() {
   setRPTab(rpTab);
   // une session ou une page sauvegardée abîmée ne doit jamais bloquer le démarrage
   if (!GUEST) try { restoreSession(); } catch (e) { console.warn('session ignorée', e); store.set('session', null); P.track = null; P.list = []; }
+  if (STANDALONE) rescueBack().catch(e => console.warn('reprise', e));
+  if (P.track) nativeMedia();                                     // Android connaît le son chargé, même avant la première lecture
   let spotOk = false;
   if (!GUEST) try { spotOk = restoreSpot(); } catch (e) { console.warn('page ignorée', e); store.set('spot', null); }
-  if (!spotOk) go({ v: 'home' }, { replace: true });
+  if (!spotOk || S.settings.start) go(GUEST ? { v: 'home' } : startRoute(), { replace: true });
   setNPMode('cover');
   requestAnimationFrame(loop);
   const hide = () => $('#splash').classList.add('gone');
@@ -4002,7 +4053,6 @@ document.addEventListener('click', e => {
 }, true);
 
 /* ============================ RÉVEIL EN MUSIQUE (téléphone) ============================ */
-const JOURS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 function alarmNext(a = S.settings.alarm) {
   if (!a?.on || !a.time) return 0;
   const [h, m] = a.time.split(':').map(Number), now = new Date();
@@ -4012,22 +4062,49 @@ function alarmNext(a = S.settings.alarm) {
   }
   return 0;
 }
-function alarmSchedule(quiet) {
-  const at = alarmNext();
-  try { at ? AuraNative.setAlarm(at) : AuraNative.cancelAlarm(); } catch { }
+/** Sons du réveil : 40 au hasard, ceux qui sont téléchargés en priorité (ils partent même sans réseau). */
+async function alarmTracks(a) {
+  let l = a.pl === 'daily' ? await dailyTracks(dailyMixes()[0]).catch(() => null) : a.pl === 'liked' ? S.liked : S.playlists.find(p => p.id === a.pl)?.tracks;
+  l = (l?.length ? l : S.liked.length ? S.liked : S.recents).filter(t => t?.id && !t.ep);
+  const mix = [...l].sort(() => Math.random() - .5), dl = t => !!S.downloads?.[t.id];
+  return [...mix.filter(dl).slice(0, 20), ...mix.filter(t => !dl(t))].slice(0, 40).map(t => ({ id: t.id, title: t.title, artist: t.artist, thumb: t.thumb, duration: t.duration || 0, dl: dl(t) }));
+}
+/** Donne le réveil à Android : c'est lui qui sonne, même si Aura est fermée. */
+async function alarmSchedule(quiet) {
+  const a = S.settings.alarm, at = alarmNext();
+  if (!window.AuraNative?.alarmPlan) return;
+  const put = tracks => AuraNative.alarmPlan(JSON.stringify({ on: a.on, time: a.time, days: a.days, fade: a.fade ?? 60, vol: a.vol ?? 70, snooze: a.snooze ?? 9, vib: a.vib !== false, tracks }));
+  put(alarmSchedule.last || []);                       // l'heure tout de suite, les sons juste après
+  put(alarmSchedule.last = await alarmTracks(a));
   if (!quiet && at) {
-    const ms = at - Date.now(), h = Math.floor(ms / 3600e3), mn = Math.round(ms % 3600e3 / 60000);
-    toast(`Réveil dans ${h ? h + ' h ' : ''}${mn} min ⏰`, 'alarm');
+    const mn = Math.max(1, Math.round((at - Date.now()) / 60000)), h = Math.floor(mn / 60);
+    toast(`Réveil dans ${h ? h + ' h ' : ''}${mn % 60} min ⏰`, 'alarm');
   }
 }
+const alarmState = () => { try { return JSON.parse(AuraNative.alarmState()); } catch { return { on: S.settings.alarm.on, notif: true, full: true }; } };
+/** Un réveil « une seule fois » qui a sonné se coupe tout seul : l'interface suit. */
+window.auraAlarmSync = () => { const a = S.settings.alarm; if (a.on && !a.days.length && !alarmState().on) { a.on = false; save('settings'); if (route.v === 'settings') rerender(); } };
+/** « Continuer dans Aura » sur l'écran du réveil. */
+window.auraAlarmGo = (t, pos) => {
+  const rest = (alarmSchedule.last || []).filter(x => x.id !== t.id).sort(() => Math.random() - .5);
+  playList([t, ...rest], 0, 'Réveil');
+  if (pos > 3) E.a.addEventListener('playing', () => { E.a.currentTime = pos; }, { once: true });
+};
 function alarmSettingsHTML() {
-  const a = S.settings.alarm, pls = [['liked', 'Titres likés'], ['daily', 'Mix du jour 1'], ...S.playlists.map(p => [p.id, p.name])];
+  const a = S.settings.alarm, pls = [['liked', 'Titres likés'], ['daily', 'Mix du jour 1'], ...S.playlists.map(p => [p.id, p.name])], st = alarmState();
+  const seg = (k, cur, o) => `<div class="seg">${o.map(([v, n]) => `<button data-al="${k}" data-v="${v}" class="${cur === v ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  const sel = (k, cur, o) => `<select class="set-input" data-als="${k}">${o.map(([v, n]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
   return `<div class="set-group"><h2>Réveil en musique</h2>
-    <div class="set-row"><div class="lab"><b>Réveil</b><small>${a.on ? 'Prochain : ' + new Date(alarmNext()).toLocaleString('fr-FR', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : 'Aura te réveille avec ta musique, le son monte doucement.'}</small></div><button class="switch ${a.on ? 'on' : ''}" id="al-on"></button></div>
+    <div class="set-row"><div class="lab"><b>Réveil</b><small>${a.on ? 'Prochain : ' + new Date(alarmNext()).toLocaleString('fr-FR', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : 'Aura te réveille avec ta musique, même fermée et écran verrouillé.'}</small></div><button class="switch ${a.on ? 'on' : ''}" id="al-on"></button></div>
+    ${!st.notif ? `<div class="set-row"><div class="lab"><b>Notifications bloquées</b><small>Sans elles, tu n’auras pas les boutons du réveil.</small></div><button class="btn" data-al-allow="">Autoriser</button></div>` : !st.full ? `<div class="set-row"><div class="lab"><b>Affichage sur l’écran verrouillé</b><small>À autoriser pour voir le réveil en grand.</small></div><button class="btn" data-al-allow="1">Autoriser</button></div>` : ''}
     <div class="set-row al-row"><input type="time" class="set-input al-time" id="al-time" value="${a.time}">
-      <div class="al-days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${a.days.includes(d) ? 'on' : ''}" data-al-day="${d}">${JOURS[d]}</button>`).join('')}</div></div>
-    <div class="set-row"><div class="lab"><b>Musique</b><small>Lue en aléatoire, le volume monte en ${a.fade} s.</small></div><select class="set-input" id="al-pl">${pls.map(([id, n]) => `<option value="${esc(id)}" ${a.pl === id ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
-    <div class="set-row"><div class="lab"><b>Tester</b><small>Lance le réveil maintenant (fondu compris).</small></div><button class="btn" id="al-test">${icon('alarm')}Essayer</button></div>
+      <div class="al-days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${a.days.includes(d) ? 'on' : ''}" data-al-day="${d}" aria-label="${new Date(2026, 1, 1 + d).toLocaleString('fr-FR', { weekday: 'long' })}">${new Date(2026, 1, 1 + d).toLocaleString('fr-FR', { weekday: 'narrow' })}</button>`).join('')}</div>${a.days.length ? '' : '<small class="al-once">Aucun jour choisi : il sonne une seule fois.</small>'}</div>
+    <div class="set-row"><div class="lab"><b>Musique</b><small>Lue en aléatoire, tes sons téléchargés d’abord. Si rien ne se lance, la sonnerie du téléphone prend le relais.</small></div><select class="set-input" id="al-pl">${pls.map(([id, n]) => `<option value="${esc(id)}" ${a.pl === id ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+    <div class="set-row"><div class="lab"><b>Volume du réveil</b><small>À part du volume de la musique, même en mode silencieux.</small></div>${sel('vol', a.vol ?? 70, [30, 50, 70, 85, 100].map(v => [v, v + ' %']))}</div>
+    <div class="set-row"><div class="lab"><b>Montée du son</b><small>Temps pour arriver au volume choisi.</small></div>${sel('fade', a.fade ?? 60, [[0, 'Aucune'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [300, '5 min']])}</div>
+    <div class="set-row"><div class="lab"><b>Répétition</b><small>Durée du bouton « Encore un peu ».</small></div>${seg('snooze', a.snooze ?? 9, [[5, '5 min'], [9, '9 min'], [15, '15 min']])}</div>
+    <div class="set-row"><div class="lab"><b>Vibrer</b><small>En plus de la musique.</small></div><button class="switch ${a.vib !== false ? 'on' : ''}" id="al-vib"></button></div>
+    <div class="set-row"><div class="lab"><b>Tester</b><small>Il sonne 10 secondes plus tard : verrouille ton téléphone pour voir.</small></div><button class="btn" id="al-test">${icon('alarm')}Essayer</button></div>
   </div>`;
 }
 function bindAlarmSettings(v) {
@@ -4037,28 +4114,12 @@ function bindAlarmSettings(v) {
   $('#al-time', v).onchange = e => { a.time = e.target.value || a.time; a.on = true; done(); };
   $$('[data-al-day]', v).forEach(b => b.onclick = () => { const d = +b.dataset.alDay; a.days = a.days.includes(d) ? a.days.filter(x => x !== d) : [...a.days, d]; done(!a.on); });
   $('#al-pl', v).onchange = e => { a.pl = e.target.value; done(true); };
-  $('#al-test', v).onclick = () => auraAlarm(true);
+  $$('[data-als]', v).forEach(s => s.onchange = () => { a[s.dataset.als] = +s.value; done(true); });
+  $$('[data-al]', v).forEach(b => b.onclick = () => { a[b.dataset.al] = +b.dataset.v; done(true); });
+  $('#al-vib', v).onclick = () => { a.vib = a.vib === false; done(true); };
+  $('[data-al-allow]', v)?.addEventListener('click', e => { AuraNative.alarmAllow(!!e.target.dataset.alAllow); const back = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', back); if (route.v === 'settings') rerender(); }; document.addEventListener('visibilitychange', back); });
+  $('#al-test', v).onclick = async () => { await alarmSchedule(true); AuraNative.alarmTest(10); toast('Il sonne dans 10 secondes : tu peux verrouiller ton téléphone', 'alarm'); };
 }
-async function auraAlarm(test) {
-  const a = S.settings.alarm;
-  let tracks = a.pl === 'liked' ? S.liked : a.pl === 'daily' ? await dailyTracks(dailyMixes()[0]).catch(() => S.liked) : (S.playlists.find(p => p.id === a.pl)?.tracks || S.liked);
-  if (!tracks?.length) tracks = S.liked;
-  const list = [...tracks].sort(() => Math.random() - .5);
-  const keep = S.settings.volume, wasMuted = S.settings.muted;
-  S.settings.muted = false; S.settings.volume = .05; applyVolume();
-  playList(list, 0, 'Réveil');
-  const t0 = Date.now(), dur = (a.fade || 60) * 1000;
-  const iv = setInterval(() => { const k = Math.min(1, (Date.now() - t0) / dur); S.settings.volume = .05 + (Math.max(keep, .5) - .05) * k; applyVolume(); if (k >= 1) { clearInterval(iv); save('settings'); } }, 500);
-  const el = document.createElement('div'); el.id = 'alarm-ui';
-  el.innerHTML = `<div class="al-inner"><div class="al-time-big">${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div><p>Bonjour ${esc(USER || '')} ☀️</p>
-    <div class="row"><button class="btn ghost" id="al-snooze">Encore 9 min</button><button class="btn solid" id="al-stop">Je suis réveillé</button></div></div>`;
-  document.body.appendChild(el);
-  const close = () => { clearInterval(iv); el.remove(); };
-  $('#al-stop', el).onclick = () => { close(); S.settings.volume = Math.max(keep, .5); S.settings.muted = wasMuted; applyVolume(); save('settings'); };
-  $('#al-snooze', el).onclick = () => { close(); if (!P.paused) togglePlay(); S.settings.volume = keep; applyVolume(); try { AuraNative.setAlarm(Date.now() + 9 * 60000); } catch { } toast('On se rappelle dans 9 minutes 😴', 'alarm'); };
-  if (!test) alarmSchedule(true);
-}
-window.auraAlarm = auraAlarm;
 
 /* ============================ ANDROID AUTO / MONTRE : catalogue envoyé à l'appli Android ============================ */
 function pushBrowse() {

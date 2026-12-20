@@ -33,7 +33,7 @@ const memo = quand => console.log(`  (mémoire ${quand} : ${Math.round(+(sh(`dum
 const wifi = on => { sh(`svc wifi ${on ? 'enable' : 'disable'}`); };
 const net = () => (sh('dumpsys connectivity').match(/Active default network: (\d+)/) || [])[1];
 
-const launch = async () => { sh(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`); await sleep(5000); if (!await connect()) { console.log('Impossible de joindre l’appli sur le téléphone'); process.exit(2); } await sleep(2500); };
+const launch = async () => { sh(`am start -n ${PKG}/com.aura.app.MainActivity`); await sleep(5000); if (!await connect()) { console.log('Impossible de joindre l’appli sur le téléphone'); process.exit(2); } await sleep(2500); };
 adb('logcat', '-b', 'crash', '-c');
 await launch();
 const setup = () => js(`(() => { if (localStorage.getItem('auraDiagOk') === null) localStorage.setItem('auraDiagOk', '0'); document.querySelectorAll('#modal-root .backdrop').forEach(b => b.remove());
@@ -242,6 +242,33 @@ if (!only || only.includes('f')) {
   check('défilement de l’accueil fluide', tot > 30 && +jank < 30, `${tot} images, ${jank} % saccadées, 90 % en moins de ${p90} ms`);
   const mem = (sh(`dumpsys meminfo ${PKG}`).match(/TOTAL PSS:\s+(\d+)/) || sh(`dumpsys meminfo ${PKG}`).match(/TOTAL\s+(\d+)/) || [])[1];
   check('mémoire raisonnable (< 600 Mo)', mem && +mem < 600 * 1024, `${Math.round(mem / 1024)} Mo`);
+}
+if (!only || only.includes('k')) {
+  console.log('\n— Aura derrière d’autres applis (mémoire pleine)');
+  const pid0 = sh(`pidof ${PKG}`).trim(), all = sh('pm list packages');
+  const lu = () => { const d = sh('dumpsys media_session'), i = d.indexOf(`package=${PKG}`), b = i < 0 ? '' : d.slice(i, i + 2500); const m = b.match(/state=(\w+)\(\d\), position=(\d+)/) || []; return { etat: m[1] || 'aucun', pos: +(m[2] || 0) / 1000, titre: (b.match(/description=([^\n]*)/) || [])[1] || '' }; };
+  const page = () => +sh(`logcat -d -s Aura:I | grep -c "secours : page"`).trim();
+  const retour = async () => { sh(`am start -n ${PKG}/com.aura.app.MainActivity`); await sleep(5000); const c = await connect(); await sleep(2500); await setup(); await js(`window.TT = ${JSON.stringify(TTF)}; 1`); return c; };
+  adb('logcat', '-c');
+  await js(`S.settings.repeat = 'off'; save('settings'); playList(TT, 0, 'Essai'); 1`); await playing(); await js(`seekAbs(60); 1`); await sleep(2500);
+  sh('input keyevent KEYCODE_HOME'); await sleep(1500);
+  cmd('Page.enable'); cmd('Page.crash'); await sleep(7000);
+  const a1 = lu(); check('page fermée : la musique continue au même endroit', page() >= 1 && a1.etat === 'PLAYING' && a1.pos > 58 && a1.pos < 90, JSON.stringify(a1));
+  sh('input keyevent KEYCODE_MEDIA_PAUSE'); await sleep(1500); const a2 = lu(); sh('input keyevent KEYCODE_MEDIA_PLAY'); await sleep(2000); const a3 = lu();
+  check('page fermée : pause et lecture au casque', a2.etat === 'PAUSED' && a3.etat === 'PLAYING', a2.etat + ' puis ' + a3.etat);
+  sh('input keyevent KEYCODE_MEDIA_NEXT'); await sleep(6000); const a4 = lu();
+  check('page fermée : son suivant', a4.etat === 'PLAYING' && a4.titre.includes(TTF[1].title) && a4.pos < 15, JSON.stringify(a4));
+  check('la page revient', await retour());
+  check('au retour : bon son, bon moment, sans coupure', await until(`P.track?.id === TT[1].id && !E.a.paused && E.a.currentTime > 5`, 12000), await js(`P.track?.title + ' à ' + E.a.currentTime.toFixed(0) + ' s, rang ' + P.pos`));
+  check('au retour : la file est au bon rang', await js(`P.pos === 1 && P.list.length === 5`)); await sleep(1500); const a5 = lu(); check('la notification suit de nouveau la page', a5.etat === 'PLAYING' && Math.abs(a5.pos - await js('E.a.currentTime')) < 8, JSON.stringify(a5));
+  // et pour de vrai : des applis lourdes, musique en cours
+  const apps = ['com.android.chrome', 'com.google.android.youtube', 'com.sec.android.gallery3d', 'com.google.android.apps.maps', 'com.sec.android.app.camera', 'com.android.vending', 'com.google.android.gm', 'com.samsung.android.calendar'].filter(a => all.includes('package:' + a));
+  let mort = '', muet = []; adb('logcat', '-c'); sh('input keyevent KEYCODE_HOME');
+  for (const a of apps) { sh(`am start -n $(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${a} | tail -1)`); await sleep(7000); if (sh(`pidof ${PKG}`).trim() !== pid0) { mort = a; break; } if (lu().etat !== 'PLAYING') muet.push(a.split('.').pop()); }
+  sh('input keyevent KEYCODE_HOME'); for (const a of apps) sh(`am kill ${a}`);
+  console.log(`  (page fermée par Android pendant ce test : ${page()} fois)`);
+  check(`${apps.length} applis lourdes ouvertes : Aura reste en vie`, !mort, mort && 'fermée après ' + mort); check('… et la musique ne s’arrête pas', !muet.length, muet.join(', '));
+  if (!mort) { const b = lu(); await retour(); check('au retour : la musique joue toujours', await until(`!E.a.paused && E.a.currentTime > 1`, 12000), b.titre + ' → ' + await js('P.track?.title')); }
 }
 // en dernier : l'écran éteint peut verrouiller le téléphone, et Android bride alors l'appli
 if (!only || only.includes('e')) {

@@ -107,7 +107,7 @@ Sur le téléphone (une seule fois) :
     Write-Host "Aura $ver installé." -ForegroundColor Green
 
     Write-Step "Lancement"
-    Invoke-Adb -s $serial shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 | Out-Null
+    Invoke-Adb -s $serial shell am start -n "$pkg/.MainActivity" | Out-Null
     Write-Host "`nC'est prêt ! Aura s'ouvre sur le téléphone." -ForegroundColor Green
     Write-Host "Pour relier le téléphone à Aura sur ce PC : dans l'appli, Réglages > « Relier à mon PC » (même Wi-Fi)."
     Write-Host "Pour mettre à jour plus tard : relance simplement ce script."
