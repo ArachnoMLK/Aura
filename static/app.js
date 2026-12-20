@@ -410,7 +410,7 @@ setInterval(() => {
 }, 400);
 function applyEq() {
   const st = S.settings;
-  if (st.eqByOut && OUT.key) { st.eqOut = st.eqOut || {}; st.eqOut[OUT.key] = { eq: [...st.eq], eqPreset: st.eqPreset, name: OUT.name }; }
+  if (st.eqByOut && OUT.key) { st.eqOut = st.eqOut || {}; st.eqOut[OUT.key] = { eq: [...st.eq], eqPreset: st.eqPreset, name: OUT.name, ...(st.eqOut[OUT.key]?.auto ? { auto: 1 } : {}) }; }
   if (!E.ctx) return; st.eq.forEach((v, i) => E.eq[i].gain.setTargetAtTime(v, E.ctx.currentTime, .05));
 }
 /* sortie audio actuelle : chaque casque / enceinte garde son propre réglage d'égaliseur */
@@ -419,7 +419,8 @@ function onAudioOut(key, name) {
   if (!key || key === OUT.key) return;
   const first = !OUT.key; OUT.key = key; OUT.name = name || key;
   const st = S.settings, saved = st.eqOut?.[key];
-  if (st.eqByOut && saved) {
+  if (eqAuto(key, OUT.name)) { /* réglage adapté à ce type d'appareil */ }
+  else if (st.eqByOut && saved) {
     const changed = JSON.stringify(saved.eq) !== JSON.stringify(st.eq);
     st.eq = [...saved.eq]; st.eqPreset = saved.eqPreset; save('settings'); applyEq();
     if (changed && !first) toast(`Égaliseur de « ${OUT.name} » appliqué`, 'vol');
@@ -519,7 +520,7 @@ async function loadSmart() {
 }
 function peekNext() { return upcoming()[0] || null; }
 
-async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
+async function playTrack(t, { fade = 0, startAt = 0, autoplay = true, back = false } = {}) {
   t = slim(t);
   // hors ligne détecté tout seul (pas choisi) : on revérifie avant de sauter un son, le réseau a pu revenir (passage Wi-Fi -> 4G)
   if (OFFLINE && autoplay && !S.settings.offline && !S.downloads?.[t.id] && Date.now() - (netCheck.at || 0) > 4000) await netCheck();
@@ -537,7 +538,8 @@ async function playTrack(t, { fade = 0, startAt = 0, autoplay = true } = {}) {
   P.track = t; P.xfading = false; P.bad = null;
   setPaused(!autoplay);
   if (autoplay) {
-    S.recents = [keep(t), ...S.recents.filter(r => r.id !== t.id)].slice(0, 60); save('recents');
+    // retour en arrière : le son garde sa place dans l'historique, qui montre alors ce qui avait été écouté avant lui
+    if (!back || !S.recents.some(r => r.id === t.id)) { S.recents = [keep(t), ...S.recents.filter(r => r.id !== t.id)].slice(0, 60); save('recents'); }
     S.plays[t.id] = (S.plays[t.id] || 0) + 1; save('plays');
     histAdd(t); rxStart(t, startAt); rxArrange();
   }
@@ -571,25 +573,40 @@ function next({ auto = false } = {}) {
   if (S.settings.autoplay || isRadioCtx()) { pushBack(); P.cur = 'list'; return extendWithRadio(true, fade); }
   if (auto) { setPaused(true); E.pause(); }
 }
-function prev() {
+/** recule d'un cran dans ce qui a vraiment été joué (sans lancer la lecture) ; rend le son à jouer */
+function stepBack() {
+  const b = P.back.pop(); if (!b) return null;
+  const same = b.list === P.list;
+  // le son quitté redevient « le suivant » s'il ne l'est pas déjà dans la liste
+  if (P.cur === 'sugg' && same) P.sugg.unshift(P.track);
+  else if (P.cur !== 'list' || !same) P.user.unshift(P.track);
+  if (same) {
+    const at = P.list[P.order[b.pos]]?.id === b.t.id ? b.pos : P.order.findIndex(x => P.list[x]?.id === b.t.id);      // l'ordre a pu changer (aléatoire activé entre-temps)
+    P.pos = b.cur === 'list' && at >= 0 ? at : Math.min(b.pos, P.order.length - 1);
+  }
+  P.cur = same ? b.cur : 'user';
+  return b.t;
+}
+function prev({ force = false } = {}) {
   if (gameBusy()) return;
   if (viaRemote('prev')) return;
   if (!P.track) return;
   const fade = Math.min(.8, S.settings.crossfade || .3);
-  if (E.a.currentTime > 3) { E.a.currentTime = 0; return; }
-  const b = P.back.pop();
+  if (E.a.currentTime > 3 && !force) { E.a.currentTime = 0; return; }
   RX.why = 'b';
-  if (b) {
-    // le titre quitté repasse en tête de file s'il venait de la file d'attente (Jam, « lire ensuite »)
-    if (P.cur === 'user') P.user.unshift(P.track);
-    else if (P.cur === 'sugg') P.sugg.unshift(P.track);
-    if (b.list === P.list && b.cur === 'list') P.pos = b.pos;
-    P.cur = b.list === P.list ? b.cur : 'user';
-    if (P.cur !== 'list' && b.list === P.list) P.pos = b.pos;
-    return playTrack(b.t, { fade });
-  }
+  const t = stepBack(); if (t) return playTrack(t, { fade, back: true });
   if (P.pos <= 0) { E.a.currentTime = 0; return; }
-  P.pos--; playTrack(P.list[P.order[P.pos]], { fade });
+  P.pos--; P.cur = 'list'; playTrack(P.list[P.order[P.pos]], { fade, back: true });
+}
+/** son touché dans « Derniers sons écoutés » : on remonte jusqu'à lui, et les sons d'après se rejouent ensuite dans l'ordre */
+function backTo(x) {
+  if (gameBusy() || !x) return;
+  if (remoteDev() || jamGuest() || !P.track) return playNow(x);
+  const n = [...P.back].reverse().findIndex(b => b.t.id === x.id);
+  RX.why = 'c'; const fade = Math.min(1.2, S.settings.crossfade || .3);
+  if (n < 0) { pushBack(); P.cur = 'user'; return playTrack(x, { fade, back: true }); }
+  for (let k = 0; k <= n; k++) { const t = stepBack(); if (k < n) P.track = t; else x = t; }
+  playTrack(x, { fade, back: true });
 }
 const isRadioCtx = () => /^Radio ·/.test(P.ctxName || '');
 async function extendWithRadio(thenPlay = false, fade = 1) {
@@ -1215,6 +1232,7 @@ let npMode = 'cover';
 function openNP(mode) {
   if (!P.track) return toast('Lance un titre d\'abord 🎧', 'music');
   $('#np').classList.add('open'); $('#np').setAttribute('aria-hidden', 'false');
+  if (isMobile() && document.body.classList.contains('rp-open')) toggleRP();      // téléphone : la file ouverte cacherait le lecteur
   setNPMode(mode || npMode); rpOver = false; rpHost();
 }
 function closeNP() {
@@ -1245,6 +1263,7 @@ function toggleRP(tab) {
    pour l'afficher par-dessus le lecteur. */
 let rpOver = false;
 function rpHost() {
+  if (isMobile()) return;                                        // téléphone : la file reste toujours au-dessus (voir bindMobile)
   const rp = $('#rightpanel'), over = rpOver && !isMobile() && !!$('#np.open') && document.body.classList.contains('rp-open');
   if (over && rp.parentElement !== document.body) document.body.appendChild(rp);
   else if (!over && rp.parentElement === document.body) $('#app').appendChild(rp);
@@ -1265,7 +1284,7 @@ function queueRows(up, a, b) {
   const rd = remoteDev();
   return up.slice(a, b).map((x, k) => { const i = a + k; return (!rd && i === P.user.length && up.length > P.user.length ? `<div class="rp-sub">Ensuite${P.ctxName ? ` · <small>${esc(P.ctxName)}</small>` : ''}</div>` : '') + miniRow(x, i); }).join('');
 }
-const lastPlayed = () => S.recents.filter(x => x.id !== P.track?.id).slice(0, 20);
+const lastPlayed = () => { const i = S.recents.findIndex(x => x.id === P.track?.id); return S.recents.slice(i + 1, i + 21); };      // ce qui a été écouté avant le son en cours
 function playedRows() {                                       // les 20 derniers sons écoutés, du plus récent au plus ancien
   const l = lastPlayed(); if (!l.length) return '';
   return `<details class="rp-played" ${store.get('rpPlayed', false) ? 'open' : ''}><summary class="rp-sub"><span>Derniers sons écoutés <small>${l.length}</small></span>${icon('chev-down')}</summary>${l.map((x, k) => `<div class="mini-row" data-h="${k}" data-id="${x.id}">${coverHTML(x)}<div><div class="tt">${esc(x.title)}</div><div class="ta">${esc(x.artist)}</div></div></div>`).join('')}</details>`;
@@ -1535,8 +1554,9 @@ function viewSearch(v, alive) {
   }
   if (OFFLINE) return drawLocalSearch(v, q, 'offline');
   v.innerHTML = `<div style="height:84px"></div><div class="search-top"><div class="sk" style="height:250px;border-radius:16px"></div><div>${skRows(4)}</div></div><section class="section"><div class="section-head"><h2>Titres</h2></div>${skRows(8)}</section>`;
-  setTimeout(() => addScRow(v, q, alive), 50);
-  Promise.all([search(q, 30), mapi(`/api/music/search?q=${encodeURIComponent(q)}`).catch(() => null)]).then(([res, all]) => {
+  const exact = exactId(q);                                      // tag ou lien collé : on montre ce son-là, rien d'autre
+  if (!exact) setTimeout(() => addScRow(v, q, alive), 50);
+  Promise.all(exact ? [findTrack(exact).then(t => t ? [t] : []), null] : [search(q, 30), mapi(`/api/music/search?q=${encodeURIComponent(q)}`).catch(() => null)]).then(([res, all]) => {
     if (!alive()) return;
     if (all && (all.artists?.length || all.albums?.length || all.playlists?.length)) return drawSearchAll(v, q, res, all);
     return res;
@@ -1905,6 +1925,7 @@ function viewSettings(v) {
     <div class="set-group"><h2>Égaliseur</h2>
       ${sw('eqByOut', 'Un réglage par casque / enceinte', `Chaque sortie garde son égaliseur et le reprend toute seule.${OUT.name ? ` Réglé en ce moment pour : <b>${esc(OUT.name)}</b>.` : ''}`)}
       <div class="set-row"><div class="lab"><b>Préréglage</b><small>Ajuste le son à ton goût.</small></div><div class="seg" id="eq-seg">${[['flat', 'Neutre'], ['bass', 'Basses+'], ['vocal', 'Voix'], ['electro', 'Électro'], ['acoustic', 'Acoustique'], ['night', 'Nuit']].map(([k, l]) => `<button data-eq="${k}" class="${st.eqPreset === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      ${eqDevHTML()}
       <div class="eq-box">${['Basses', 'Médiums', 'Aigus'].map((l, i) => `<label class="eq-band"><span id="eqv${i}">${st.eq[i] > 0 ? '+' : ''}${st.eq[i]} dB</span><input type="range" min="-12" max="12" step="1" value="${st.eq[i]}" data-band="${i}">${l}</label>`).join('')}</div>
     </div>
     <div class="set-group"><h2>Accessibilité</h2>
@@ -1955,6 +1976,7 @@ function viewSettings(v) {
   $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'cb') recolor(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); if (b.dataset.sw === 'beta' && st.beta) (STANDALONE ? checkNativeUpdate : checkPcUpdate)(true); if (b.dataset.sw === 'dj') { if (!st.dj) djStop(); rerender(); } });
   $('#set-usb', v)?.addEventListener('click', () => usbSend(S.liked, 'Titres likés'));
   $$('[data-eq]', v).forEach(b => b.onclick = () => { st.eqPreset = b.dataset.eq; st.eq = [...EQ_PRESETS[b.dataset.eq]]; save('settings'); applyEq(); rerender(); });
+  eqDevBind(v);
   $$('[data-band]', v).forEach(inp => inp.oninput = () => { const i = +inp.dataset.band; st.eq[i] = +inp.value; st.eqPreset = 'custom'; $(`#eqv${i}`).textContent = `${st.eq[i] > 0 ? '+' : ''}${st.eq[i]} dB`; $$('[data-eq]', v).forEach(b => b.classList.remove('on')); save('settings'); applyEq(); });
   $$('[data-shuf]', v).forEach(b => b.onclick = () => { setShuffleMode(b.dataset.shuf); rerender(); });
   $$('[data-every]', v).forEach(b => b.onclick = () => { st.smartEvery = +b.dataset.every; save('settings'); rerender(); });
@@ -2133,12 +2155,12 @@ function trackMenu(e, t, { pl } = {}) {
   items.push(...rxMenu(t));
   if (t.ep) items.unshift({ ic: 'check', t: S.epPos[t.id]?.done ? 'Marquer comme non écouté' : 'Marquer comme écouté', fn: () => { S.epPos[t.id] = S.epPos[t.id]?.done ? null : { t: 0, done: true, at: Date.now() }; if (!S.epPos[t.id]) delete S.epPos[t.id]; save('epPos'); rerender(); } });
   if (t.podcastId) items.unshift({ ic: 'radio', t: 'Voir le podcast', fn: () => { closeNP(); go({ v: 'podcast', id: t.podcastId }); } });
-  if (/^[\w-]{11}$/.test(t.id)) items.push({ ic: 'share', t: 'Partager le lien', fn: () => shareLink('track', t) });
+  if (/^[\w-]{11}$/.test(t.id)) items.push({ ic: 'share', t: 'Partager le lien ou le tag', fn: () => shareLink('track', t) });
   openMenu(e, items);
 }
 /* ---------- liens de partage : un lien qui s'ouvre chez n'importe qui (Spotify, Deezer, Apple Music, YouTube…) ---------- */
 function shareLinks(kind, x) {
-  if (kind === 'track') return { main: `https://song.link/y/${x.id}`, yt: `https://music.youtube.com/watch?v=${x.id}`, text: `${x.title} — ${x.artist}` };
+  if (kind === 'track') return { main: shareUrl(x), other: `https://song.link/y/${x.id}`, tag: tagOf(x.id), yt: `https://music.youtube.com/watch?v=${x.id}`, text: `${x.title} — ${x.artist}` };
   if (kind === 'album') return { main: `https://music.youtube.com/browse/${x.id}`, text: `${x.title} — ${x.artist || ''}`.replace(/ — $/, '') };
   if (kind === 'artist') return { main: `https://music.youtube.com/channel/${x.id}`, text: x.name };
   return null;
@@ -2152,11 +2174,13 @@ function shareLink(kind, x) {
   const msg = `🎧 ${l.text}\n${l.main}`;
   const native = window.AuraNative?.shareText ? () => AuraNative.shareText(msg) : navigator.share && isMobile() ? () => navigator.share({ text: msg }).catch(() => { }) : null;
   modal(`<h2>Partager ${kind === 'track' ? 'ce son' : kind === 'album' ? 'cet album' : 'cet artiste'}</h2>
-    <div class="shl">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<div><b>${esc(l.text)}</b><small>${kind === 'track' ? 'Le lien s\'ouvre dans l\'appli de ton ami : Spotify, Deezer, Apple Music, YouTube…' : 'Le lien s\'ouvre dans YouTube Music.'}</small></div></div>
+    <div class="shl">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<div><b>${esc(l.text)}</b><small>${kind === 'track' ? 'Le lien s\'ouvre dans Aura si ton ami l\'a. Sinon, une page lui propose Spotify, Deezer, YouTube…' : 'Le lien s\'ouvre dans YouTube Music.'}</small></div></div>
     <div class="shl-url"><input readonly value="${esc(l.main)}" aria-label="Lien"><button class="btn" data-cp="main">Copier</button></div>
+    ${l.tag ? `<div class="tag-row"><code>${l.tag}</code><button class="btn" data-cp="tag">Copier le tag</button></div><p class="muted">Ce tag est le même pour tout le monde : il suffit de le taper dans la recherche d’Aura.</p>` : ''}
+    ${l.other ? `<button class="btn ghost shl-yt" data-cp="other">${icon('music')}Copier le lien Spotify, Deezer…</button>` : ''}
     ${l.yt ? `<button class="btn ghost shl-yt" data-cp="yt">${icon('music')}Copier le lien YouTube Music</button>` : ''}
     <div class="row">${native ? `<button class="btn solid" id="shl-go">${icon('share')}Envoyer…</button>` : ''}<button class="btn ghost" data-close>Fermer</button></div>`, m => {
-    $$('[data-cp]', m).forEach(b => b.onclick = async () => toast(await copyText(l[b.dataset.cp]) ? 'Lien copié ✓' : 'Copie impossible', 'check'));
+    $$('[data-cp]', m).forEach(b => b.onclick = async () => toast(await copyText(l[b.dataset.cp]) ? (b.dataset.cp === 'tag' ? 'Tag copié ✓' : 'Lien copié ✓') : 'Copie impossible', 'check'));
     $('#shl-go', m)?.addEventListener('click', () => { native(); closeModal(); });
     if (kind === 'track') rxFeel?.('share', x);
   });
@@ -2195,7 +2219,7 @@ function toggleShuffle() {
   const cur = P.order[P.pos];
   if (P.list.length && !(st.shuffle && st.smart)) buildOrder(cur);
   if (st.smart) { P.smartN = 0; loadSmart(); } else P.sugg = [];
-  syncModeButtons(); refreshRightPanel();
+  syncModeButtons(); refreshRightPanel(); nativeMedia();
   toast(st.smart ? 'Aléatoire intelligent ✨ des suggestions hors de la playlist se glissent entre tes titres' : st.shuffle ? 'Lecture aléatoire activée (appuie encore pour l\'aléatoire intelligent)' : 'Lecture aléatoire désactivée', st.smart ? 'sparkle' : 'shuffle');
 }
 function cycleRepeat() {
@@ -2203,6 +2227,7 @@ function cycleRepeat() {
   setTimeout(reportState, 50);
   const r = S.settings.repeat; S.settings.repeat = r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'; save('settings');
   syncModeButtons(); refreshRightPanel();
+  nativeMedia();
   toast({ off: 'Répétition désactivée', all: 'Répéter la file', one: 'Répéter ce titre' }[S.settings.repeat], 'repeat');
 }
 function syncModeButtons() {
@@ -2435,7 +2460,7 @@ function bind() {
       return;
     }
     const goEl = t.closest('[data-go]'); if (goEl) { go(JSON.parse(goEl.dataset.go)); return; }
-    const ph = t.closest('.mini-row[data-h]'); if (ph) { const x = lastPlayed().find(x => x.id === ph.dataset.id); if (x) playNow(x); return; }
+    const ph = t.closest('.mini-row[data-h]'); if (ph) { const x = lastPlayed().find(x => x.id === ph.dataset.id); backTo(x); return; }
     const q = t.closest('[data-q]'); const qrm = t.closest('[data-qrm]');
     if (qrm) { removeFromQueue(+qrm.dataset.qrm); return; }
     if (q && q.classList.contains('mini-row') && +q.dataset.q >= 0) { playFromQueue(+q.dataset.q); return; }
@@ -2853,6 +2878,7 @@ function connectEvents() {
 }
 function onEvent(m) {
   if (m.type === 'jam-link') return auraJoin(m.url);
+  if (m.type === 'song-link') return auraSon(m.id);
   if (JR && !m.away && /^(jam|react|cmd)/.test(m.type)) return;                    // je suis dans la Jam de quelqu'un d'autre
   if (!JAMS && /^(jam-|react)/.test(m.type)) return;                               // Jam d'un autre profil de ce PC
   if (m.type === 'taste') return rxSyncSoon(800);
@@ -3332,7 +3358,7 @@ function nativeMedia() {
   if (!window.AuraNative?.media) return;
   const t = P.track;
   try {
-    AuraNative.media(JSON.stringify(t ? { title: t.title, artist: t.artist, album: t.album || P.ctxName || 'Aura', thumb: t.sq ? hiRes(t.thumb, 512) : t.thumb, playing: !P.paused, duration: duration() || t.duration || 0, position: curTime(), remote: remoteDev()?.name || '' } : {}));
+    AuraNative.media(JSON.stringify(t ? { title: t.title, artist: t.artist, album: t.album || P.ctxName || 'Aura', thumb: t.sq ? hiRes(t.thumb, 512) : t.thumb, playing: !P.paused, duration: duration() || t.duration || 0, position: curTime(), remote: remoteDev()?.name || '', liked: isLiked(t.id), mode: remoteDev() ? '' : playMode(), ep: !!t.ep } : {}));
   } catch { }
 }
 setInterval(() => { if (P.track && !P.paused) nativeMedia(); }, 5000);
@@ -3359,7 +3385,7 @@ function onHotkey(k) {
   if (k === 'like' && P.track) { toggleLike(P.track, $('#np.open') ? $('#np-like') : $('#pl-like')); }
 }
 
-window.auraNative = (cmd, arg) => ({ toggle: togglePlay, play: () => P.paused && togglePlay(), pause: () => !P.paused && togglePlay(), next: () => next(), prev: () => prev(), seek: () => seekAbs(+arg) })[cmd]?.();
+window.auraNative = (cmd, arg) => ({ toggle: togglePlay, play: () => P.paused && togglePlay(), pause: () => !P.paused && togglePlay(), next: () => next(), prev: () => prev(), seek: () => seekAbs(+arg), like: () => P.track && toggleLike(P.track), mode: cycleMode })[cmd]?.();
 window.auraBack = () => {
   if (document.body.classList.contains('lyr-pick')) { lyricsPick(false); return true; }
   if (document.body.classList.contains('lyr-full')) { lyricsFull(false); return true; }
@@ -3683,30 +3709,24 @@ function bindMobile() {
   // gestes : glisser sur le mini-lecteur / la pochette = suivant / précédent ; vers le bas = fermer
   const pl = $('#player'), plL = $('.pl-left', pl), hint = document.createElement('div');
   hint.id = 'pl-hint'; pl.appendChild(hint);
-  const plReset = () => { plL.style.transition = ''; plL.style.transform = ''; plL.style.opacity = ''; hint.className = ''; pl.classList.remove('swiping'); };
-  const plGo = dir => {                                       // le son part du côté du geste, le suivant arrive de l'autre
-    plL.style.transition = 'transform .2s ease-in, opacity .2s'; plL.style.transform = `translateX(${dir * -70}%)`; plL.style.opacity = '0'; hint.className = '';
-    setTimeout(() => { swipeGo(dir); plL.style.transition = 'none'; plL.style.transform = `translateX(${dir * 40}%)`; requestAnimationFrame(() => requestAnimationFrame(plReset)); }, 200);
-  };
+  const plC = carousel(plL, { html: barGhost, width: () => pl.clientWidth, cls: 'pl-ghost' });
+  const plReset = () => { plC.reset(); hint.className = ''; pl.classList.remove('swiping'); };
+  const plGo = dir => { hint.className = ''; plC.go(dir, () => swipeGo(dir)).then(() => pl.classList.remove('swiping')); };
   swipe(pl, {
     left: () => isMobile() ? plGo(1) : plReset(), right: () => isMobile() ? plGo(-1) : plReset(), reset: plReset,
     drag: dx => {
       if (!isMobile()) return;
-      plL.style.transition = 'none'; plL.style.transform = `translateX(${dx * .85}px)`; plL.style.opacity = String(1 - Math.min(.6, Math.abs(dx) / 260));
+      plC.drag(dx);
       const far = Math.abs(dx) > 110; pl.classList.add('swiping');
       hint.className = (dx < 0 ? 'r' : 'l') + (far ? ' go' : '');
       hint.innerHTML = dx < 0 ? `${far ? 'Lâche : son suivant' : 'Son suivant'}${icon('next')}` : `${icon('prev')}${far ? 'Lâche : son précédent' : 'Son précédent'}`;
       hint.style.opacity = String(Math.min(1, Math.abs(dx) / 80));
     },
   });
-  const cw = $('#np-cover-wrap'), flick = dir => {            // la pochette part du côté du geste, la suivante arrive
-    cw.style.transition = 'transform .22s ease-in, opacity .22s'; cw.style.transform = `translateX(${dir * -110}vw) rotate(${dir * -8}deg)`; cw.style.opacity = '0';
-    setTimeout(() => { swipeGo(dir); cw.style.transition = 'none'; cw.style.transform = `translateX(${dir * 40}vw)`; requestAnimationFrame(() => requestAnimationFrame(() => { cw.style.transition = ''; cw.style.transform = ''; cw.style.opacity = ''; })); }, 200);
-  };
+  const cw = $('#np-cover-wrap'), cwC = carousel(cw, { html: coverGhost, width: () => innerWidth, cls: 'np-cover-wrap np-ghost', tilt: 6 }), flick = dir => cwC.go(dir, () => swipeGo(dir));
   swipe($('#np .np-stage'), {
     left: () => npMode === 'cover' && flick(1), right: () => npMode === 'cover' && flick(-1), down: () => npMode !== 'lyrics' && closeNP(),
-    drag: dx => { if (npMode !== 'cover') return; cw.style.transition = 'none'; cw.style.transform = `translateX(${dx}px) rotate(${dx / 30}deg)`; cw.style.opacity = String(1 - Math.min(.5, Math.abs(dx) / 700)); },
-    reset: () => { cw.style.transition = ''; cw.style.transform = ''; cw.style.opacity = ''; },
+    drag: dx => npMode === 'cover' && cwC.drag(dx), reset: () => cwC.reset(),
   });
   swipe($('#np .np-head'), { down: closeNP });
   // téléphone : la file s'ouvre par-dessus le lecteur plein écran, elle doit donc sortir de #app (qui passe dessous)
@@ -3729,13 +3749,14 @@ function bindMobile() {
 }
 /** Son suivant / précédent par un geste, avec « Annuler » pour revenir au son d'avant (au même moment). */
 function swipeGo(dir) {
-  if (remoteDev() || jamGuest() || !P.track) return (dir > 0 ? next : prev)();
-  const was = { t: P.track, at: curTime(), pos: P.pos, user: [...P.user], order: [...P.order], list: P.list };
-  (dir > 0 ? next : prev)();
+  const go = () => dir > 0 ? next() : prev({ force: true });       // un geste « précédent » change toujours de son, même après 3 s
+  if (remoteDev() || jamGuest() || !P.track) return go();
+  const was = { t: P.track, at: curTime(), pos: P.pos, user: [...P.user], order: [...P.order], list: P.list, back: [...P.back], sugg: [...(P.sugg || [])], cur: P.cur };
+  go();
   toast(dir > 0 ? 'Son suivant' : 'Son précédent', dir > 0 ? 'next' : 'prev', null, { label: 'Annuler', fn: () => {
     if (P.list !== was.list || P.track?.id === was.t.id && Math.abs(curTime() - was.at) < 2) return;
-    Object.assign(P, { pos: was.pos, user: was.user, order: was.order });
-    playTrack(was.t, { startAt: was.at, fade: .3 });
+    Object.assign(P, { pos: was.pos, user: was.user, order: was.order, back: was.back, sugg: was.sugg, cur: was.cur });
+    playTrack(was.t, { startAt: was.at, fade: .3, back: true });
   } }, 4500);
 }
 function swipe(el, h) {
@@ -3764,7 +3785,7 @@ async function boot() {
   setTimeout(() => $('#splash')?.classList.add('gone'), 8000);   // filet de sécurité : jamais d'écran de chargement infini
   E.init();
   bind();
-  bindMobile();
+  bindMobile(); plusInit();
   $('#btn-devices').onclick = devicesModal;
   $('#remote-listen').onclick = listenHere;
   $('#btn-jam').onclick = jamModal;
@@ -3793,7 +3814,7 @@ async function boot() {
   L.trOn = !!S.settings.lyricsTr;
   watchAudioOut();
   if (STANDALONE) { alarmSchedule(true); setTimeout(pushBrowse, 4000); setInterval(pushBrowse, 5 * 60000); }
-  if (window.AuraNative?.takePending) setTimeout(() => { const pj = AuraNative.takePending(); if (/^window\.(auraAlarm|auraPlayFrom|auraJoin|auraVoice|go) && /.test(pj || '')) new Function(pj)(); }, 1800);   // ouvert par le réveil / Android Auto
+  if (window.AuraNative?.takePending) setTimeout(() => { const pj = AuraNative.takePending(); if (/^window\.(auraAlarm|auraPlayFrom|auraJoin|auraSon|auraVoice|go) && /.test(pj || '')) new Function(pj)(); }, 1800);   // ouvert par le réveil / Android Auto
   setTimeout(() => checkReleases(), 15000); setInterval(() => checkReleases(), 3600e3);
   if (STANDALONE) document.addEventListener('visibilitychange', () => { if (!document.hidden) releaseTakeNative(); });
   if (new URLSearchParams(location.search).has('paired')) { history.replaceState(null, '', '/'); setTimeout(() => toast('Téléphone connecté à ton PC ✓', 'check'), 1200); }

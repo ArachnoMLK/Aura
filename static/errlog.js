@@ -31,6 +31,8 @@ async function errReport() {
   const l = errList();
   if (!l.length) lines.push('aucune');
   for (const e of l.slice(-30)) lines.push(`[${d(e.t)}] ${e.w} : ${e.m}${e.n > 1 ? ` (×${e.n})` : ''}${e.s ? '\n   ' + e.s.replace(/\n/g, '\n   ') : ''}`);
+  const jr = typeof diagOn === 'function' && diagOn() ? dgLoad().j || [] : []; if (jr.length) lines.push('', '— Journal technique —', ...jr.slice(-40).map(dgLine));
+  try { const f = JSON.parse(native?.deviceInfo?.() || '{}').fermetures; if (f?.length) lines.push('', '— Dernières fermetures (vues par Android) —', ...f); } catch { }
   const crash = native?.crashLog ? native.crashLog() : '';
   if (crash) lines.push('', '— Plantages de l\'appli Android —', crash);
   if (srv?.log) lines.push('', '— Journal du serveur PC (fin) —', srv.log);

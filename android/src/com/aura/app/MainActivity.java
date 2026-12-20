@@ -94,6 +94,8 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        // l'affichage porte aussi la musique : Android ne doit pas le sacrifier dès qu'une autre appli s'ouvre
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         setContentView(web);
         web.loadUrl("http://127.0.0.1:" + port + "/");
 
@@ -169,6 +171,11 @@ public class MainActivity extends Activity {
                 String code = "window.auraJoin && auraJoin('http://" + l.group(1) + "/jam/" + l.group(2) + "')";
                 if (web != null && web.getProgress() == 100) js(code); else pendingJs = code;
             }
+            java.util.regex.Matcher so = i.getData() == null ? null : java.util.regex.Pattern.compile("^aura://s/([A-Za-z0-9_-]{11})/?$").matcher(i.getData().toString());     // son partagé
+            if (so != null && so.matches()) {
+                String code = "window.auraSon && auraSon('" + so.group(1) + "')";
+                if (web != null && web.getProgress() == 100) js(code); else pendingJs = code;
+            }
             i.setData(null);
             return;
         }
@@ -208,6 +215,11 @@ public class MainActivity extends Activity {
                 if (v == null || !v.contains("true")) moveTaskToBack(true);   // on garde la musique en arrière-plan
             }
         });
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level != TRIM_MEMORY_UI_HIDDEN) js("window.auraTrim && auraTrim(" + level + ")");
     }
 
     @Override
@@ -261,6 +273,20 @@ public class MainActivity extends Activity {
 
         /** Matériel du téléphone pour le diagnostic choisi par la personne. Types de sorties audio seulement :
          *  le nom d'un casque Bluetooth peut contenir un prénom. */
+        private String why(int r) {
+            switch (r) {
+                case android.app.ApplicationExitInfo.REASON_LOW_MEMORY: return "mémoire pleine";
+                case android.app.ApplicationExitInfo.REASON_CRASH: return "plantage";
+                case android.app.ApplicationExitInfo.REASON_CRASH_NATIVE: return "plantage du moteur";
+                case android.app.ApplicationExitInfo.REASON_ANR: return "appli figée";
+                case android.app.ApplicationExitInfo.REASON_USER_REQUESTED: return "fermée à la main";
+                case android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE: return "trop gourmande";
+                case android.app.ApplicationExitInfo.REASON_SIGNALED: return "arrêtée par le système";
+                case android.app.ApplicationExitInfo.REASON_EXIT_SELF: return "fin normale";
+                default: return "autre (" + r + ")";
+            }
+        }
+
         @JavascriptInterface public String deviceInfo() {
             org.json.JSONObject d = new org.json.JSONObject();
             try {
@@ -287,6 +313,16 @@ public class MainActivity extends Activity {
                     }
                 }
                 d.put("sorties", new org.json.JSONArray(out));
+                d.put("ram_juste", mi.lowMemory);
+                android.os.Debug.MemoryInfo me = new android.os.Debug.MemoryInfo();
+                android.os.Debug.getMemoryInfo(me);
+                d.put("appli_mo", me.getTotalPss() / 1024);
+                org.json.JSONArray ex = new org.json.JSONArray();        // pourquoi Android a fermé Aura les dernières fois
+                for (android.app.ApplicationExitInfo e : ((android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE)).getHistoricalProcessExitReasons(getPackageName(), 0, 8)) {
+                    long hrs = (System.currentTimeMillis() - e.getTimestamp()) / 3600000L;
+                    ex.put(why(e.getReason()) + (e.getPss() > 0 ? " " + e.getPss() / 1024 + " Mo" : "") + (e.getImportance() <= 125 ? " en cours d'usage" : " en arrière-plan") + " il y a " + (hrs < 48 ? hrs + " h" : hrs / 24 + " j"));
+                }
+                d.put("fermetures", ex);
             } catch (Exception ignored) { }
             return d.toString();
         }

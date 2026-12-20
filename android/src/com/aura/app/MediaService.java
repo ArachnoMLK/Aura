@@ -92,6 +92,7 @@ public class MediaService extends android.service.media.MediaBrowserService {
             @Override public void onPlayFromSearch(String query, android.os.Bundle extras) {   // voix : Assistant, Android Auto
                 runJs("window.auraVoice && auraVoice(" + com.grack.nanojson.JsonWriter.string(query == null ? "" : query) + ")");
             }
+            @Override public void onCustomAction(String a, android.os.Bundle extras) { if ("like".equals(a) || "mode".equals(a)) MainActivity.js("auraNative('" + a + "')"); }
             @Override public void onSeekTo(long pos) { MainActivity.js("auraNative('seek'," + (pos / 1000.0) + ")"); }
         });
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -134,7 +135,15 @@ public class MediaService extends android.service.media.MediaBrowserService {
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, (long) (dur * 1000));
         if (art != null) md.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
         session.setMetadata(md.build());
-        session.setPlaybackState(new PlaybackState.Builder()
+        // Android 13 et plus : ces deux boutons s'affichent autour de précédent / lecture / suivant
+        String mode = J.s(m, "mode");
+        boolean liked = Boolean.TRUE.equals(m.get("liked")), extra = title != null && !Boolean.TRUE.equals(m.get("ep"));
+        PlaybackState.Builder ps = new PlaybackState.Builder();
+        if (extra && mode != null && !mode.isEmpty()) ps.addCustomAction(new PlaybackState.CustomAction.Builder("mode",
+                "shuffle".equals(mode) ? "Aléatoire" : "all".equals(mode) ? "Répéter la file" : "one".equals(mode) ? "Répéter ce son" : "Dans l'ordre",
+                "shuffle".equals(mode) ? R.drawable.ic_shuffle : "all".equals(mode) ? R.drawable.ic_repeat : "one".equals(mode) ? R.drawable.ic_repeat_one : R.drawable.ic_order).build());
+        if (extra) ps.addCustomAction(new PlaybackState.CustomAction.Builder("like", liked ? "Retirer des likés" : "J'aime", liked ? R.drawable.ic_heart_f : R.drawable.ic_heart).build());
+        session.setPlaybackState(ps
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                         | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID
                         | PlaybackState.ACTION_PLAY_FROM_SEARCH)

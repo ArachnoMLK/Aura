@@ -10,6 +10,7 @@ const CU = {                                               // clé : [titre, aid
   coverShape: ['Pochette plein écran', 'Le vinyle tourne pendant la lecture.', [['', 'Arrondie'], ['square', 'Carrée'], ['vinyl', 'Vinyle']]],
   corners: ['Coins', 'Forme des pochettes et des cartes.', [['', 'Doux'], ['sharp', 'Droits'], ['round', 'Très ronds']]],
   font: ['Police', 'Écriture de toute l\'appli.', [['', 'Aura'], ['system', 'Système'], ['serif', 'Élégante'], ['mono', 'Machine']]],
+  glass: ['Effet verre', 'Liquide floute ce qui est derrière : plus beau, mais plus lourd pour l\'appareil.', [['', 'Léger'], ['full', 'Liquide'], ['off', 'Aucun']]],
   size: ['Taille du contenu', 'Agrandit ou réduit les pages.', [['s', 'Petite'], ['', 'Normale'], ['l', 'Grande'], ['xl', 'Très grande']]],
   lyr: ['Taille des paroles', 'En plein écran.', [['s', 'Petite'], ['', 'Normale'], ['l', 'Grande']]],
 };

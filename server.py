@@ -911,7 +911,7 @@ def api_events():
     if JAM["code"]:
         q.put({"type": "jam", "jam": jam_info()})
     if is_local() and time.time() - JOINLINK["t"] < 90:      # lien de Jam ouvert dans le navigateur avant le lancement d'Aura
-        q.put({"type": "jam-link", "url": JOINLINK["url"]})
+        q.put({"type": "song-link", "id": JOINLINK["id"]} if JOINLINK["id"] else {"type": "jam-link", "url": JOINLINK["url"]})
         JOINLINK["t"] = 0
 
     def gen():
@@ -1021,6 +1021,20 @@ VALID_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _info_cache = {}           # id -> (expire_ts, info dict réduit)
 _info_lock = threading.Lock()
 _search_cache = {}
+
+
+def purge_caches():
+    """Toutes les 10 minutes : oublie les résultats périmés, sinon ils restent en mémoire tant qu'Aura tourne."""
+    while True:
+        time.sleep(600)
+        for c in (_info_cache, _search_cache, sources._cache, getattr(music, "_cache", {}) if music else {}):
+            now = time.time()
+            for k, v in list(c.items()):
+                if v[0] < now:
+                    c.pop(k, None)
+
+
+threading.Thread(target=purge_caches, daemon=True).start()
 
 
 def check_id(vid):
@@ -1190,7 +1204,7 @@ def _qr(url):
         return None
 
 
-JOINLINK = {"url": "", "t": 0}
+JOINLINK = {"url": "", "id": "", "t": 0}
 OPEN_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Jam · Aura</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#060608;color:#f5f5f7;font-family:system-ui;text-align:center;padding:24px;box-sizing:border-box}
 i{display:block;width:90px;height:90px;margin:0 auto 24px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#8b5cf6 45%,#ec4899);box-shadow:0 0 60px #8b5cf6}
@@ -1233,7 +1247,22 @@ def api_jam_open():
     if there:
         push({"type": "jam-link", "url": u}, local_only=True)
     else:
-        JOINLINK.update(url=u, t=time.time())
+        JOINLINK.update(url=u, id="", t=time.time())
+    return jsonify(ok=True)
+
+
+@app.route("/api/song/open", methods=["POST"])
+def api_song_open():
+    """Lien aura://s/<identifiant> cliqué sur ce PC : le son s'ouvre dans la fenêtre d'Aura."""
+    i = str((request.get_json(silent=True) or {}).get("id") or "")
+    if not is_local() or not re.fullmatch(r"[\w-]{11}", i):
+        abort(403)
+    with clients_lock:
+        there = any(v.get("local") for v in clients.values())
+    if there:
+        push({"type": "song-link", "id": i}, local_only=True)
+    else:
+        JOINLINK.update(url="", id=i, t=time.time())
     return jsonify(ok=True)
 
 

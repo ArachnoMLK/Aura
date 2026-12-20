@@ -32,6 +32,26 @@ function dgTime(name, ms) {
   m.n++; m.l.push(Math.round(ms)); if (m.l.length > 80) m.l.shift(); dgDirty = true;
 }
 function dgCount(group, k, n = 1) { if (!diagOn()) return; const d = dgLoad(); d[group][k] = (d[group][k] || 0) + n; dgDirty = true; }
+/** Journal : les 60 derniers évènements techniques, avec l'heure et la situation (jamais de titre ni de recherche). */
+let dgTrims = 0;
+function dgLog(k, x = {}) {
+  if (!diagOn()) return; const d = dgLoad(), l = d.j = d.j || [], last = l[l.length - 1], c = navigator.connection;
+  const e = { t: Math.round(Date.now() / 1000), k, ...x, r: OFFLINE ? 'hors ligne' : c?.type || c?.effectiveType || '', ...(document.hidden ? { fond: 1 } : {}) };
+  if (performance.memory) e.mo = Math.round(performance.memory.usedJSHeapSize / 1048576);
+  if (last && last.k === k && e.t - last.t < 5) { last.n = (last.n || 1) + 1; last.t = e.t; } else l.push(e);
+  if (l.length > 60) l.splice(0, l.length - 60); dgDirty = true;
+}
+const dgLine = e => { const p = n => String(n).padStart(2, '0'), x = new Date(e.t * 1000), { t, k, n, ...o } = e; return `${p(x.getDate())}/${p(x.getMonth() + 1)} ${p(x.getHours())}:${p(x.getMinutes())}:${p(x.getSeconds())} ${k}${n > 1 ? ' ×' + n : ''} (${Object.entries(o).filter(([, v]) => v !== '').map(([a, b]) => a + ' ' + b).join(', ')})`; };
+addEventListener('online', () => dgLog('réseau revenu')); addEventListener('offline', () => dgLog('réseau perdu'));
+/** Android manque de mémoire : on libère ce qui peut l'être sans couper la musique */
+window.auraTrim = lvl => {
+  dgTrims++; dgLog('mémoire demandée par Android', { niveau: lvl });
+  if (document.hidden) { memo.clear(); for (const k in lists) if (!['rpq', 'home'].includes(k) && !document.querySelector(`[data-ctx="${CSS.escape(k)}"], [data-vk="${CSS.escape(k)}"]`)) delete lists[k]; }
+};
+/** Aura s'est-elle fermée pendant qu'un son jouait ? (marque posée pendant la lecture, retirée à la pause) */
+function dgAlive() { try { if (P.track && !P.paused) localStorage.setItem('auraAlive', Date.now()); else localStorage.removeItem('auraAlive'); } catch { } }
+setInterval(dgAlive, 5000); addEventListener('pagehide', () => { try { localStorage.removeItem('auraAlive'); } catch { } });
+addEventListener('load', () => setTimeout(() => { let a = 0; try { a = +localStorage.getItem('auraAlive'); localStorage.removeItem('auraAlive'); } catch { } if (a) dgLog('fermée en pleine lecture', { il_y_a_min: Math.round((Date.now() - a) / 60000) }); }, 1500));
 const dgPct = (l, p) => { const s = [...l].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(s.length * p))]; };
 
 /* ---------- boutons : un nom technique fixe (id, action), jamais le texte affiché ---------- */
@@ -72,7 +92,9 @@ window.fetch = (u, o) => {
 let dgPlay = null;
 function dgPlayStart(t) { dgPlay = { t0: performance.now(), k: S.downloads?.[t.id] ? 'son téléchargé' : 'son en ligne' }; }
 function dgPlayed() { if (dgPlay) { dgTime(dgPlay.k, performance.now() - dgPlay.t0); dgPlay = null; } }
-function dgPlayFail() { if (dgPlay) { dgCount('err', dgPlay.k); dgPlay = null; } }
+function dgPlayFail() {
+  const a = E.a; dgLog('lecture en échec', { code: a?.error?.code || 0, etat: a?.readyState, reseau_audio: a?.networkState, a_s: Math.round(a?.currentTime || 0), source: S.downloads?.[P.track?.id] ? 'téléchargé' : 'en ligne', essai: (P.retry?.n || 0) + 1 });
+  if (dgPlay) { dgCount('err', dgPlay.k); dgPlay = null; } }
 /** changement de page : de la demande à l'affichage */
 function dgPage(v) { if (!diagOn()) return; const t0 = performance.now(), k = 'page ' + (DG_NAME.test(v || '') ? v : 'autre'); requestAnimationFrame(() => setTimeout(() => dgTime(k, performance.now() - t0), 0)); }
 /** fluidité : images par seconde (fenêtre visible), séparées entre pages et lecteur en grand */
@@ -112,9 +134,9 @@ async function dgReport() {
   const top = (o, n) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n));
   return { s: 1, id: dgTag(), v: NEWS[0].v, jours: Math.max(1, Math.round((Date.now() - d.at) / 864e5)), appareil: await dgDevice(),
     reglages: { rendu: st.perf || 'auto', effets: !!st.effects, calme: !!st.calm, visu: st.viz ? st.vizStyle || 'barres' : 'non', fond: st.bg || 'lumieres', fondu: st.crossfade, leger: document.body.classList.contains('lite') },
-    mesures: m, boutons: top(d.btn, 25), lents: top(d.slow, 10), erreurs: top(d.err, 10) };
+    mesures: m, boutons: top(d.btn, 25), lents: top(d.slow, 10), erreurs: top(d.err, 10), js: errList().slice(-5).map(e => `${e.w} : ${e.m}`.slice(0, 120)), journal: (d.j || []).slice(-20).map(dgLine) };
 }
-const DG_LAB = { app: 'Appli', modele: 'Modèle', os: 'Système', puce: 'Processeur', cpu_coeurs: 'Cœurs', ram_go: 'Mémoire (Go)', ram_libre_go: 'Mémoire libre (Go)', gpu: 'Carte graphique', ecran: 'Écran', hz: 'Écran (Hz)', sorties: 'Sorties audio', reseau: 'Réseau', moteur: 'Moteur web', economie: 'Économie d’énergie', chauffe: 'Chauffe', audio_hz: 'Audio (Hz)', audio_latence_ms: 'Latence audio (ms)' };
+const DG_LAB = { app: 'Appli', modele: 'Modèle', os: 'Système', puce: 'Processeur', cpu_coeurs: 'Cœurs', ram_go: 'Mémoire (Go)', ram_libre_go: 'Mémoire libre (Go)', gpu: 'Carte graphique', ecran: 'Écran', hz: 'Écran (Hz)', sorties: 'Sorties audio', ram_juste: 'Mémoire presque pleine', appli_mo: 'Mémoire prise par Aura (Mo)', fermetures: 'Dernières fermetures', reseau: 'Réseau', moteur: 'Moteur web', economie: 'Économie d’énergie', chauffe: 'Chauffe', audio_hz: 'Audio (Hz)', audio_latence_ms: 'Latence audio (ms)' };
 function dgText(r) {
   const val = x => Array.isArray(x) ? x.join(', ') : x === true ? 'oui' : x === false ? 'non' : String(x), u = k => /^fps/.test(k) ? 'images/s' : 'ms';
   return [`Appareil #${r.id} · Aura 1.${r.v} · ${r.jours} jour${r.jours > 1 ? 's' : ''} de mesures`, '', '### Appareil', ...Object.entries(r.appareil).filter(([, x]) => x !== '' && x !== 0).map(([k, x]) => `- ${DG_LAB[k] || k} : ${val(x)}`),
@@ -122,12 +144,15 @@ function dgText(r) {
     '', '### Vitesse (normal / pire cas)', ...(Object.keys(r.mesures).length ? Object.entries(r.mesures).map(([k, [n, a, b]]) => `- ${k} : ${a} / ${b} ${u(k)} (${n} fois)`) : ['- pas encore de mesure']),
     '', '### Boutons les plus utilisés', Object.entries(r.boutons).map(([k, n]) => `${k} ×${n}`).join(', ') || 'aucun',
     ...(Object.keys(r.lents).length ? ['', '### Boutons lents', Object.entries(r.lents).map(([k, n]) => `${k} ${n} ms`).join(', ')] : []),
-    ...(Object.keys(r.erreurs).length ? ['', '### Échecs', Object.entries(r.erreurs).map(([k, n]) => `${k} ×${n}`).join(', ')] : [])].join('\n');
+    ...(Object.keys(r.erreurs).length ? ['', '### Échecs', Object.entries(r.erreurs).map(([k, n]) => `${k} ×${n}`).join(', ')] : []),
+    ...(r.js?.length ? ['', '### Erreurs de l’interface', ...r.js.map(x => '- ' + x)] : []),
+    ...(r.journal?.length ? ['', '### Journal technique', ...r.journal.map(x => '- ' + x)] : [])].join('\n');
 }
 /** Adresse GitHub déjà remplie ; trop longue, GitHub la refuse : on enlève alors les boutons les moins utilisés. */
 function dgUrl(title, r) {
   const make = full => `${DIAG_REPO}?title=${encodeURIComponent(title)}&body=${encodeURIComponent((full ? dgText(r) + '\n\n' : '') + '```json\n' + JSON.stringify(r) + '\n```')}`;
   let u = make(true); if (u.length > 7000) u = make(false);
+  while (u.length > 7000 && r.journal?.length) { r.journal.shift(); u = make(false); }
   while (u.length > 7000 && Object.keys(r.boutons).length) { const k = Object.keys(r.boutons); delete r.boutons[k[k.length - 1]]; u = make(false); }
   return u;
 }
@@ -173,7 +198,7 @@ function diagAsk() {
     <p>Autorise Aura à mesurer ses performances sur cet appareil. Ça sert à trouver ce qui ralentit l’appli et à la faire avancer.</p>
     <button class="btn solid" id="dg-yes">Accepter</button><button class="btn" id="dg-no">Refuser</button>
     <button class="dg-what" id="dg-what" aria-expanded="false">Qu’est-ce que je partage ?</button>
-    <div class="dg-more" hidden><b>Mesuré</b><p>Ton appareil (modèle, système, processeur, carte graphique, mémoire, écran, type de sortie audio), la vitesse et la fluidité d’Aura, les échecs, les boutons les plus utilisés et tes réglages d’affichage.</p>
+    <div class="dg-more" hidden><b>Mesuré</b><p>Ton appareil (modèle, système, processeur, carte graphique, mémoire, écran, type de sortie audio), la vitesse et la fluidité d’Aura, les échecs, un journal technique (heure, type de réseau, mémoire, raison d’une fermeture), les boutons les plus utilisés et tes réglages d’affichage.</p>
       <b>Jamais</b><p>Ta musique, tes recherches, tes playlists, ton nom ou ta position.</p>
       <b>Où ça va</b><p>Tout reste sur ton appareil. Rien ne part tant que tu n’envoies pas toi-même un diagnostic depuis les Réglages : il est alors publié sur la page GitHub publique d’Aura. Un code au hasard, comme #K7QX2M, sépare les appareils sans dire qui tu es ; seul ton pseudo GitHub est visible. Tu peux changer d’avis au même endroit.</p></div></div>`, m => {
     $('#dg-what', m).onclick = e => { const x = $('.dg-more', m); x.hidden = !x.hidden; e.currentTarget.setAttribute('aria-expanded', !x.hidden); };

@@ -35,7 +35,8 @@ def check(r):
     return {"id": clean(r.get("id"), 12), "v": r["v"] if num(r.get("v")) else 0, "jours": r["jours"] if num(r.get("jours")) else 0,
             "appareil": flat(r.get("appareil")), "reglages": flat(r.get("reglages")),
             "mesures": {clean(k, 40): v for k, v in list(r["mesures"].items())[:80] if isinstance(v, list) and len(v) == 3 and all(map(num, v))},
-            "boutons": cnt(r.get("boutons")), "lents": cnt(r.get("lents")), "erreurs": cnt(r.get("erreurs"))}
+            "boutons": cnt(r.get("boutons")), "lents": cnt(r.get("lents")), "erreurs": cnt(r.get("erreurs")),
+            **{k: [clean(x, 160) for x in r[k][:20]] for k in ("js", "journal") if isinstance(r.get(k), list)}}
 
 
 def load(args):
@@ -134,6 +135,9 @@ def main():
     for r in reps:
         a = r["appareil"]
         print(f"- #{r['id']} · {a.get('modele', a.get('app'))} · {a.get('os', '')} · {a.get('puce', '')} · {a.get('ram_go', '?')} Go · {a.get('gpu', '')} · sorties : {a.get('sorties', '?')} · Aura 1.{r['v']}, {r['jours']} j")
+        for k, v in (("fermetures", [a["fermetures"]] if a.get("fermetures") else []), ("js", r.get("js") or []), ("journal", r.get("journal") or [])):
+            for x in v:
+                print(f"    {k} : {x}")
     if reps:
         analyse(reps)
         total(reps, "boutons", "Boutons les plus utilisés")

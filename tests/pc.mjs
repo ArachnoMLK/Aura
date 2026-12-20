@@ -170,7 +170,7 @@ if (!only || only.includes('p')) {
   await js(`trackMenu(new MouseEvent('click', { clientX: 300, clientY: 300 }), TT[0]); 1`); await sleep(300);
   check('« Partager le lien » est dans le menu d\'un son', await js(`[...document.querySelectorAll('#ctx-menu button')].some(b => /Partager le lien/.test(b.textContent))`));
   await js(`[...document.querySelectorAll('#ctx-menu button')].find(b => /Partager le lien/.test(b.textContent)).click(); 1`); await sleep(400);
-  check('le lien universel est proposé (song.link)', await js(`document.querySelector('.shl-url input')?.value === 'https://song.link/y/' + TT[0].id`), await js(`document.querySelector('.shl-url input')?.value`));
+  check('le lien Aura et le lien universel (song.link) sont proposés', await js(`document.querySelector('.shl-url input')?.value === shareUrl(TT[0]) && !!document.querySelector('[data-cp="other"]') && shareLinks('track', TT[0]).other === 'https://song.link/y/' + TT[0].id`), await js(`document.querySelector('.shl-url input')?.value`));
   await shot('t_share');
   const sl = await (await fetch('https://song.link/y/' + await js(T(0)), { redirect: 'follow' }).catch(() => null))?.status;
   check('le lien song.link répond', sl === 200, 'HTTP ' + sl);
@@ -529,9 +529,10 @@ if (!only || only.includes('t')) {
 }
 if (!only || only.includes('1')) {
   console.log('\n— ListenBrainz (faux service : rien ne sort du PC)');
-  await js(`(() => { if (window.LBF) return; const o = fetch; window.LBF = { log: [], mode: 'ok', recs: 204 }; const par = {}; window.LBT = TT.filter(t => (par[mainArtist(t.artist)] = (par[mainArtist(t.artist)] || 0) + 1) <= 3).slice(0, 8);
+  await js(`(() => { if (window.LBF) return; const o = fetch; window.LBF = { log: [], mode: 'ok', recs: 204 }; window.LBT = [...TT.slice(0, 3), ...['Angèle', 'Ninho', 'Orelsan'].map((a, i) => ({ ...TT[3], id: 'lbessai000' + i, title: 'Essai ' + a, artist: a }))];
     const J = (x, st = 200) => new Response(x == null ? null : JSON.stringify(x), { status: st, headers: { 'Content-Type': 'application/json' } });
-    window.fetch = async (u, p = {}) => { u = String(u?.url || u); if (!u.startsWith('https://api.listenbrainz.org')) return o(u, p);
+    window.fetch = async (u, p = {}) => { u = String(u?.url || u); if (LBF.recs === 200 && u.includes('/api/search?q=')) return J(window.LBT);      // recherche simulée : le test ne dépend pas de YouTube
+      if (!u.startsWith('https://api.listenbrainz.org')) return o(u, p);
       const tok = (p.headers?.Authorization || '').slice(6), b = p.body ? JSON.parse(p.body) : null; LBF.log.push({ u, tok, b });
       if (LBF.mode === 'panne') throw new TypeError('Failed to fetch');
       if (u.includes('validate-token')) return J(tok === GOOD ? { code: 200, valid: true, user_name: 'essai_lb' } : { code: 200, valid: false });
@@ -574,7 +575,7 @@ if (!only || only.includes('1')) {
   check('une écoute refusée ne bloque pas les autres', await until(`!LB.busy && lbState().q.length === 0`, 15000) && await js(`LBF.log.filter(x => x.b.listen_type === 'single' && /Son/.test(x.b.payload[0].track_metadata.track_name)).length === 2`));
   check('les artistes préférés nourrissent « Mes goûts » (pas ceux écoutés une fois)', await until(`(RX.ext || []).some(x => x.src === 'ListenBrainz' && x.arts.includes('Stromae') && !x.arts.includes('Rare'))`, 10000));
   await js(`go({ v: 'home' }); 1`); await sleep(900); check('pas encore de conseils : pas de rangée vide', await js(`document.querySelector('#lb-home').hidden`));
-  await until(`!LB.filling`, 10000); await js(`LBF.recs = 200; lbRefresh(true); 1`); await until(`!LB.filling && lbState().recs?.length`, 60000); await js(`go({ v: 'library' }); 1`); await sleep(700); await js(`go({ v: 'home' }); 1`); await sleep(1200);
+  await until(`!LB.filling`, 10000); await js(`LBF.recs = 200; lbRefresh(true); 1`); await until(`!LB.filling && lbState().recs?.length`, 60000); await js(`LBF.recs = 204; go({ v: 'library' }); 1`); await sleep(700); await js(`go({ v: 'home' }); 1`); await sleep(1200);
   check('les sons conseillés ont leur rangée à l’accueil', await js(`!document.querySelector('#lb-home').hidden && document.querySelectorAll('#lb-home .card').length >= 4`), await js(`(lbState().recs || []).map(t => t.title).join(' | ')`)); await js(`document.querySelector('#lb-home').scrollIntoView({ block: 'center' }); 1`); await sleep(600); await shot('lb-accueil');
   await js(`S.hist.unshift(['vieuxson001', Math.round((lbState().at - 90000) / 60), 210, 'Vieil artiste', 'Vieux son', ''], ['vieuxson002', Math.round((lbState().at - 80000) / 60), 12, 'Vieil artiste', 'Passé vite', '']); go({ v: 'settings' }); 1`); await sleep(1200);
   await js(`LBF.log.length = 0; document.querySelector('#lb-past').click(); 1`); await sleep(400);
@@ -588,6 +589,89 @@ if (!only || only.includes('1')) {
   await js(`LBF.mode = 'ok'; lbForget(); 1`); await sleep(300);
   check('déconnecter efface le code et les artistes appris', await js(`localStorage.getItem('aura.lb.' + RX.pid) === null && !(RX.ext || []).some(x => x.src === 'ListenBrainz')`));
   await js(`S.hist = S.hist.filter(h => !/^vieuxson/.test(h[0])); go({ v: 'home' }); 1`);
+}
+if (!only || only.includes('2')) {
+  console.log('\n— 1.51 : retour en arrière, gestes, tags, liens, égaliseur par appareil');
+  const play = async i => { await js(`S.recents = []; P.back = []; P.user = []; S.settings.repeat = 'off'; playList(TT.slice(0, 6), ${i}, 'Essai'); 1`); await sleep(700); };
+  const ids = () => js(`({ cur: TT.findIndex(t => t.id === P.track.id), hist: lastPlayed().map(x => TT.findIndex(t => t.id === x.id)).join(), up: upcoming().slice(0, 4).map(x => TT.findIndex(t => t.id === x.id)).join(), back: P.back.length })`);
+  await js(`closeModal?.(); closeNP?.(); 1`); await play(0);
+  for (let i = 0; i < 3; i++) { await js(`next(); 1`); await sleep(500); }
+  let r = await ids(); check('après 3 « suivant » : historique dans l’ordre', r.cur === 3 && r.hist === '2,1,0', JSON.stringify(r));
+  await js(`prev({ force: true }); 1`); await sleep(600); r = await ids();
+  check('précédent : le son quitté ne monte pas en haut de l’historique, il redevient le suivant', r.cur === 2 && r.hist === '1,0' && r.up.startsWith('3,4'), JSON.stringify(r));
+  await js(`backTo(TT[0]); 1`); await sleep(600); r = await ids();
+  check('toucher un son de l’historique : on y revient, la suite se rejoue dans l’ordre', r.cur === 0 && r.hist === '' && r.up.startsWith('1,2,3'), JSON.stringify(r));
+  await js(`next(); 1`); await sleep(500); await js(`addToQueue(TT[5]); next(); 1`); await sleep(600); r = await ids(); const a1 = r.cur;
+  await js(`prev({ force: true }); 1`); await sleep(600); r = await ids();
+  check('précédent depuis un son de la file : il y retourne, rien n’est perdu', a1 === 5 && r.cur === 1 && r.up.startsWith('5,2,3'), JSON.stringify(r));
+  await js(`playList(TT.slice(3, 6), 0, 'Autre'); 1`); await sleep(600); await js(`prev({ force: true }); 1`); await sleep(600); r = await ids();
+  check('précédent après un changement de liste : l’ancien son revient, le nouveau attend', r.cur === 1 && r.up.startsWith('3,'), JSON.stringify(r));
+  // format téléphone, avec un vrai doigt
+  await size(390, 800); await cmd('Emulation.setTouchEmulationEnabled', { enabled: true }); await sleep(500);
+  const glisse = async (x0, y0, x1, y1, mid) => {
+    await cmd('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+    for (let i = 1; i <= 12; i++) { await cmd('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * i / 12, y: y0 + (y1 - y0) * i / 12 }] }); await sleep(18); }
+    if (mid) await mid(); await cmd('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  await play(1); await js(`document.body.classList.remove('rp-open'); openNP('cover'); 1`); await sleep(900);
+  await js(`document.querySelector('#np-queue').click(); 1`); await sleep(900); await shot('p51-file');
+  check('téléphone : le bouton file d’attente l’affiche par-dessus le lecteur', await js(`(() => { const e = document.elementFromPoint(195, 400); return !!e?.closest('#rightpanel'); })()`));
+  await js(`toggleRP(); 1`); await sleep(700);
+  let ghost; await glisse(300, 330, 90, 335, async () => { await shot('p51-carrousel'); ghost = await js(`(() => { const g = document.querySelector('.np-ghost'); if (!g) return null; const r = g.getBoundingClientRect(); return { x: Math.round(r.left), src: !!g.querySelector('img'), bon: g.querySelector('img')?.src.includes(new URL(TT[2].thumb).pathname.slice(0, 20)) }; })()`); });
+  await sleep(1900); r = await ids();
+  check('glisser la pochette : la suivante est visible sous le doigt, puis prend sa place', ghost?.src && ghost.x < 390 && r.cur === 2 && await js(`!document.querySelector('.np-ghost') && document.querySelector('#np-cover-wrap').style.opacity === ''`), JSON.stringify({ ghost, cur: r.cur }));
+  await glisse(90, 330, 320, 335); await sleep(1900); r = await ids(); check('glisser dans l’autre sens : son précédent', r.cur === 1, JSON.stringify(r));
+  await js(`closeNP(); lists.t51 = null; document.querySelector('#view').innerHTML = '<div style="height:90px"></div>' + trackRows(TT.slice(0, 6), { key: 't51', name: 'Essai' }); 1`); await sleep(500);
+  const row = await js(`(() => { const b = document.querySelectorAll('#view .trow')[4].getBoundingClientRect(); return { x: b.left + 60, y: b.top + 30 }; })()`), avant = await js(`P.track.id`);
+  await glisse(row.x, row.y, row.x + 60, row.y + 2); await sleep(500); check('petit glissement : rien n’est ajouté', await js(`P.user.length === 0`));
+  await glisse(row.x, row.y, row.x + 190, row.y + 4, () => shot('p51-glisser')); await sleep(600);
+  check('glisser une ligne à droite : ajoutée à la file, le son en cours ne change pas', await js(`P.user.length === 1 && P.user[0].id === TT[4].id && P.track.id === ${JSON.stringify(avant)} && !document.querySelector('.sw-box')`));
+  await glisse(row.x, row.y, row.x + 4, row.y - 160); await sleep(400); check('glisser vers le haut : la page défile, rien n’est ajouté', await js(`P.user.length === 1`));
+  await cmd('Emulation.setTouchEmulationEnabled', { enabled: false }); await cmd('Emulation.clearDeviceMetricsOverride'); await sleep(400);
+  // tags et liens
+  const tg = await js(`({ t: tagOf(TT[0].id), ok: tagId(tagOf(TT[0].id)) === TT[0].id, swap: tagId('#' + tagOf(TT[0].id).slice(2, 3) + tagOf(TT[0].id).slice(1, 2) + tagOf(TT[0].id).slice(3)) })`);
+  check('tag : aller-retour exact, lettres inversées refusées', tg.ok && !tg.swap, JSON.stringify(tg));
+  await js(`S.liked = S.liked.filter(x => x.id !== 'dQw4w9WgXcQ'); go({ v: 'search', q: tagOf('dQw4w9WgXcQ') }); 1`);
+  check('un tag tapé dans la recherche trouve le son, même jamais vu ici', await until(`[...document.querySelectorAll('#view [data-id]')].some(x => x.dataset.id === 'dQw4w9WgXcQ')`, 15000)); await shot('p51-tag');
+  await js(`setPaused(true); E.pause(); fetch('/api/song/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'dQw4w9WgXcQ' }) }); 1`);
+  check('lien partagé (aura://s/…) : le son s’ouvre dans Aura', await until(`P.track?.id === 'dQw4w9WgXcQ'`, 20000));
+  check('lien trafiqué refusé', await js(`fetch('/api/song/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: '<script>aaa' }) }).then(r => r.status === 403)`));
+  await js(`shareLink('track', TT[0]); 1`); await sleep(500); await shot('p51-partage'); check('partager : lien Aura et tag', await js(`/arachnomlk.github.io/.test(document.querySelector('.shl-url input').value) && document.querySelector('.tag-row code').textContent === tagOf(TT[0].id)`)); await js(`closeModal(); 1`);
+  // égaliseur par appareil
+  const g = await js(`[['bt:1','OpenRun by Shokz'],['bt:2','JBL Boombox 3'],['bt:3','Galaxy Buds2 Pro'],['bt:4','JBL Flip 6'],['bt:5','Truc inconnu'],['phone:speaker','Haut-parleur du téléphone'],['pc:x','Haut-parleurs (Realtek)'],['bt:6','Peugeot']].map(x => eqGuess(...x)).join()`);
+  check('appareils reconnus à leur nom', g === 'bone,boom,buds,speaker,,,,car', g);
+  const e = await js(`(() => { const o = OUT.key, n = OUT.name, st = S.settings; st.eqByOut = true; st.eq = [0,0,0]; st.eqPreset = 'flat'; applyEq(); onAudioOut('bt:test', 'OpenRun by Shokz'); const a = [...st.eq]; st.eq = [1, 1, 1]; st.eqPreset = 'custom'; applyEq(); onAudioOut(o, n); const b = [...st.eq]; onAudioOut('bt:test', 'OpenRun by Shokz'); const c = [...st.eq]; onAudioOut(o, n); delete st.eqOut['bt:test']; return { a, b, c }; })()`);
+  check('conduction osseuse : basses réduites ; ton réglage à toi est respecté ensuite', e.a[0] < 0 && e.b.join() === '0,0,0' && e.c.join() === '1,1,1', JSON.stringify(e));
+  const md = await js(`(() => { S.settings.shuffle = false; S.settings.repeat = 'off'; const l = []; for (let i = 0; i < 4; i++) { cycleMode(); l.push(playMode()); } return l.join(); })()`);
+  check('bouton mode de la notification : aléatoire, répéter, répéter un, normal', md === 'shuffle,all,one,off', md);
+  await js(`localStorage.setItem('auraDiagOk', '1'); dgLog('essai', { code: 4 }); auraTrim(15); 1`);
+  const jr = await js(`dgReport().then(r => ({ j: r.journal.length, t: dgText(r), u: dgUrl('x', r).length, fuite: TT.some(t => JSON.stringify(r).includes(t.title)) }))`);
+  check('diagnostic : journal technique présent, aucun titre dedans, lien GitHub assez court', jr.j >= 2 && /Journal technique/.test(jr.t) && jr.u <= 7000 && !jr.fuite, jr.j + ' lignes, ' + jr.u);
+  await js(`localStorage.setItem('auraDiagOk', '0'); S.settings.glass = 'full'; applyCustom(); openMenu({ preventDefault() {}, stopPropagation() {}, clientX: 500, clientY: 200 }, [{ ic: 'play', t: 'Lire', fn() {} }, { ic: 'queue', t: 'File', fn() {} }]); 1`); await sleep(600); await shot('p51-verre');
+  await js(`closeMenu(); S.settings.glass = ''; applyCustom(); go({ v: 'home' }); 1`);
+}
+if (only.includes('3')) {                                    // mesures (à la demande seulement) : mémoire, blocages, fluidité
+  console.log('\n— Mémoire et fluidité');
+  await cmd('Performance.enable'); await cmd('HeapProfiler.enable'); await size(1440, 900);
+  await js(`window.LT = []; new PerformanceObserver(l => l.getEntries().forEach(e => LT.push(Math.round(e.duration)))).observe({ type: 'longtask' }); 1`);
+  const mes = async (nom, gc = false) => {
+    if (gc) { await cmd('HeapProfiler.collectGarbage'); await sleep(500); }
+    const m = Object.fromEntries((await cmd('Performance.getMetrics')).result.metrics.map(x => [x.name, x.value]));
+    const f = await js(`new Promise(r => { let n = 0, t0 = performance.now(), last = t0, pire = 0; const k = t => { n++; pire = Math.max(pire, t - last); last = t; t - t0 < 2000 ? requestAnimationFrame(k) : r({ fps: Math.round(n * 1000 / (t - t0)), pire: Math.round(pire) }); }; requestAnimationFrame(k); })`);
+    const lt = await js(`LT.splice(0)`);
+    console.log(`MESURE ${Date.now()} ${nom} | js ${Math.round(m.JSHeapUsedSize / 1048576)} Mo, éléments ${m.Nodes}, écouteurs ${m.JSEventListeners} | ${f.fps} img/s, pire image ${f.pire} ms | blocages ${lt.length}, max ${Math.max(0, ...lt)} ms`);
+    return m.JSHeapUsedSize / 1048576;
+  };
+  await js(`go({ v: 'home' }); 1`); await sleep(4000); const h0 = await mes('accueil au repos', true);
+  await js(`playList(TT, 0, 'Essai'); 1`); await until(`!E.a.paused && E.a.currentTime > 1`, 30000); await mes('lecture');
+  await js(`openNP('cover'); 1`); await sleep(2500); await mes('lecteur plein écran');
+  await js(`S.settings.glass = 'full'; applyCustom(); 1`); await sleep(800); await mes('plein écran + verre liquide'); await js(`S.settings.glass = ''; applyCustom(); closeNP(); 1`);
+  await js(`S.playlists.unshift({ id: 'gros', name: 'Grosse', created: 1, tracks: Array.from({ length: 5000 }, (_, i) => ({ ...slim(TT[i % TT.length]), id: 'z' + String(i).padStart(10, '0'), title: 'Son ' + i })) }); go({ v: 'collection', kind: 'playlist', id: 'gros' }); 1`); await sleep(1500); await mes('playlist de 5000 sons ouverte');
+  await js(`(async () => { const v = document.querySelector('#view-wrap'); for (let i = 0; i < 120; i++) { v.scrollTop += 2400; await new Promise(requestAnimationFrame); } return 1; })()`); await mes('après défilement rapide');
+  await js(`(async () => { for (const q of ['ninho','angele','daft punk','jul','adele','gims','pnl','dua lipa','sdm','aya']) { go({ v: 'search', q }); await new Promise(r => setTimeout(r, 2500)); } return 1; })()`); await mes('après 10 recherches');
+  await js(`(async () => { for (let i = 0; i < 60; i++) { go({ v: ['home', 'library', 'settings', 'podcasts', 'awards'][i % 5] }); await new Promise(r => setTimeout(r, 250)); } return 1; })()`); await mes('après 60 changements de page');
+  await js(`S.playlists = S.playlists.filter(p => p.id !== 'gros'); setPaused(true); E.pause(); go({ v: 'home' }); 1`); await sleep(6000); const h1 = await mes('retour à l’accueil, après nettoyage', true);
+  check('la mémoire redescend après usage (moins de 40 Mo gardés)', h1 - h0 < 40, `${Math.round(h0)} → ${Math.round(h1)} Mo`);
 }
 if (!only || only.includes('m')) {
   console.log('\n— Aider Aura : accord, mesures, diagnostic, suggestions');

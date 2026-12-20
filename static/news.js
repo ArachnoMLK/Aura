@@ -7,6 +7,12 @@
    ===================================================================== */
 'use strict';
 const NEWS = [
+  { v: 51, items: [['queue', 'Glisse un son vers la droite', 'Sur téléphone, dans n’importe quelle liste : il part directement dans la file d’attente. Le bouton de la file marche aussi à nouveau dans le lecteur.'],
+    ['prev', 'Retour en arrière réparé', 'Revenir sur un son le garde à sa place dans l’historique, et les sons d’après se rejouent dans l’ordre.'],
+    ['heart-f', 'Like et mode dans la notification', 'Sur Android, deux boutons en plus : J’aime, et un bouton qui passe d’aléatoire à répéter.'],
+    ['share', 'Liens et tags', 'Un lien partagé s’ouvre dans Aura. Chaque son a aussi un tag, le même pour tout le monde, à taper dans la recherche.'],
+    ['vol', 'Le son s’adapte à ton appareil', 'Aura reconnaît les casques à conduction osseuse, les enceintes, la voiture… et règle l’égaliseur. Tout se change dans les Réglages.'],
+    ['sparkle', 'Plus vivant', 'Les pochettes défilent sous ton doigt, les boutons réagissent, et un effet verre se choisit dans Personnalisation.']] },
   { v: 50, items: [['trophy', 'Ton journal d’écoutes avec ListenBrainz', 'Réglages > ListenBrainz : avec un compte ListenBrainz, tes écoutes y sont gardées avec des statistiques. Tu peux couper quand tu veux.'],
     ['sparkle', 'Des sons conseillés', 'Une fois que ListenBrainz te connaît assez, ses conseils ont leur rangée à l’accueil, et tes artistes préférés là-bas aident Aura à mieux choisir.']] },
   { v: 49, items: [['users', 'Aura sur ton profil Discord', 'Sur PC, tes amis voient ce que tu écoutes, avec la pochette et la progression. Rien en pause, et tu peux le couper dans Réglages > Lecture.'],
