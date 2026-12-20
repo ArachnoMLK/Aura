@@ -213,3 +213,6 @@ J
 V
 Ctrl K
 nightloop
+.settings
+h1, .set-find, #set-none
+scope

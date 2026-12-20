@@ -15,20 +15,70 @@ function sortTracks(tracks, by) {
   return [...tracks].sort(f);
 }
 const colToolsHTML = (n, key) => n < 5 ? '' : `<div class="col-tools"><label class="col-find">${icon('search')}<input type="text" id="col-q" placeholder="Chercher dans la liste" aria-label="Chercher dans la liste" autocomplete="off"></label><button class="chip" id="col-sort">${esc(PL_SORT[plSorts()[key] || ''])}</button></div>`;
+/* La barre du haut cherche dans la playlist ouverte, ou dans les Réglages. FIND garde ce qui est tapé quand la page se redessine. */
+const FIND = { key: '', q: '' };
+const findIn = () => $('#view #col-q, #view #set-q');                     // le champ de la playlist ouverte ou des Réglages, s'il y en a un
+/** la barre du haut suit la page : « Chercher dans … » sur une playlist, recherche générale ailleurs */
+function findBar(name) {
+  const si = $('#search-input'); if (!si) return;
+  si.placeholder = name ? `Chercher dans « ${name} »` : 'Que veux-tu écouter ?';
+  if (name) { si.value = FIND.q; FIND.bar = true; }
+}
+/** texte tapé en haut : filtre la playlist ; rend false s'il faut chercher partout (pas de playlist ouverte, ou lien/tag collé) */
+function findType(txt) {
+  const q = findIn(); if (!q || exactId(txt.trim())) return false;
+  q.value = txt; q.oninput();
+  const top = q.closest('.col-tools').getBoundingClientRect().top, sc = $('#view-wrap'), y = sc.getBoundingClientRect().top + 84;
+  if (top > y + 120 || top < y) sc.scrollTop += top - y;                  // la liste vient sous la barre
+  return true;
+}
+function findAll() { const x = FIND.q.trim(); FIND.q = ''; rememberSearch(x); go({ v: 'search', q: x }); }
+/* ---------- chercher un réglage ---------- */
+const setFindHTML = () => `<div class="col-tools set-find"><label class="col-find">${icon('search')}<input type="text" id="set-q" placeholder="Chercher un réglage" aria-label="Chercher un réglage" autocomplete="off"></label></div><div id="set-none" hidden><p class="muted">Aucun réglage ne correspond.</p><button class="btn col-all">${icon('search')}<span></span></button></div>`;
+/** garde les lignes dont le nom, l'explication, les boutons ou la rubrique contiennent tous les mots */
+function setFilter(v) {
+  const q = $('#set-q', v); if (!q) return; FIND.q = q.value;
+  const si = $('#search-input'); if (si !== document.activeElement) si.value = FIND.q;
+  const w = foldTxt(FIND.q).split(/\s+/).filter(Boolean), ok = s => w.every(x => s.includes(x)); let n = 0;
+  for (const g of $$('.settings > *', v)) {
+    if (g.matches('h1, .set-find, #set-none')) continue;
+    const t = $(':scope > h2', g), title = foldTxt(t?.textContent), rows = t ? [...g.children].filter(x => x !== t) : [g]; let any = 0, prev = false;
+    for (const x of rows) {                                              // un bloc sans nom (curseurs, aperçu) suit la ligne au-dessus de lui
+      const hit = !w.length || ok(title + ' ' + foldTxt(x.textContent)) || !x.matches('.set-row') && prev;
+      if (x.matches('.set-row')) prev = hit; x.classList.toggle('set-hid', !hit); if (hit) any++;
+    }
+    if (t) g.classList.toggle('set-hid', !any); n += any;
+  }
+  const none = $('#set-none', v); none.hidden = n > 0; $('.col-all span', none).textContent = `Chercher « ${FIND.q.trim()} » partout`;
+}
+function setFind(v) {
+  const q = $('#set-q', v); if (!q) return;
+  if (FIND.key !== 'settings') Object.assign(FIND, { key: 'settings', q: '' });
+  q.value = FIND.q; findBar('Réglages'); let tm; q.oninput = () => { clearTimeout(tm); tm = setTimeout(() => setFilter(v), 100); };
+  $('#set-none .col-all', v).onclick = findAll;
+  if (FIND.q) { setFilter(v); setTimeout(() => FIND.q && $('#set-q', v) === q && setFilter(v), 700); }      // des lignes arrivent un peu après
+}
 /** branche la recherche et le tri d'une page de playlist ; `box` contient les lignes */
 function colTools(v, tracks, ctx, opt) {
   const box = $('#col-rows', v), q = $('#col-q', v), btn = $('#col-sort', v); if (!box) return;
+  if (FIND.key !== ctx.key) Object.assign(FIND, { key: ctx.key, q: '' });
+  if (q) { q.value = FIND.q; findBar(ctx.name); }
   const draw = () => {
+    FIND.q = q?.value || ''; const si = $('#search-input'); if (q && si !== document.activeElement) si.value = FIND.q;
     const w = foldTxt(q?.value).split(/\s+/).filter(Boolean), by = plSorts()[ctx.key] || '';
     let l = sortTracks(tracks, by); if (w.length) l = l.filter(t => { const s = foldTxt(`${t.title} ${t.artist} ${t.album || ''}`); return w.every(x => s.includes(x)); });
     const changed = l !== tracks;                                        // triée ou filtrée : on ne peut pas y déplacer les sons à la souris
     box.innerHTML = l.length ? trackRows(l, { ...ctx, changed }, opt) : `<p class="muted col-none">Aucun son ne correspond.</p>`;
     if (!l.length) lists[ctx.key] = { tracks: [], ctx: { ...ctx, changed }, o: opt };
+    if (w.length && !OFFLINE) {
+      box.insertAdjacentHTML('beforeend', `<button class="btn col-all">${icon('search')}<span>Chercher « ${esc(FIND.q.trim())} » partout</span></button>`);
+      $('.col-all', box).onclick = findAll;
+    }
     vTick(); syncPlayingMarks();
   };
   let tm; if (q) q.oninput = () => { clearTimeout(tm); tm = setTimeout(draw, 120); };
   if (btn) btn.onclick = e => openMenu(e, Object.entries(PL_SORT).map(([k, n]) => ({ ic: (plSorts()[ctx.key] || '') === k ? 'check' : 'music', t: n, fn: () => { if (k) plSorts()[ctx.key] = k; else delete plSorts()[ctx.key]; save('settings'); btn.textContent = n; draw(); } })));
-  if (plSorts()[ctx.key] && tracks.length >= 5) draw();
+  if ((plSorts()[ctx.key] || FIND.q) && tracks.length >= 5) draw();
 }
 
 /* ---------- playlists épinglées, et filtres de la bibliothèque ---------- */

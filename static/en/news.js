@@ -9,6 +9,9 @@
 /* Nom d'une version : 1.0 à 1.59, puis 2.0 à partir du numéro 60 (le numéro interne continue de monter de 1 en 1). */
 const vName = n => n < 60 ? `1.${n}` : `2.${n - 60}`;
 const NEWS = [
+  { v: 62, items: [['sparkle', "“For you” gets bolder", "More than half are songs you’ve never played: more from an album you like, an artist you heard on a feature, artists close to yours."],
+    ['shuffle', "Unpredictable smart shuffle", "Suggestions now come at random instead of at a fixed pace. The longer you listen, the further they drift from your habits. Skip one and they come closer again."]],
+    fix: ["Inside a playlist, the search bar at the top searches that playlist. A button lets you search everywhere.", "In Settings, the same bar finds a setting: type “alarm”, “language” or “bass”.", "Going back during a suggestion no longer loses it."] },
   { v: 61, items: [['sparkle', "Clearer ListenBrainz", "If your listens are rejected, Nightloop tells you why and what to do, such as confirming your email address."]],
     fix: ["On phones, the number of downloaded songs now correctly says “on your phone”."] },
   { v: 60, items: [['sparkle', 'Nightloop 2.0', "On Windows, the app has been completely rewritten in Rust: one small program, faster to open and to search."],

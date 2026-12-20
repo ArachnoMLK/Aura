@@ -342,6 +342,49 @@ async function rxNext(t, n = 25) {
   return rxRank([...l, ...l2].filter(x => !known.has(x.id)), { n, fresh: .7, rel }).map(s => s.t);
 }
 
+/* ---------- découvertes : jamais écoutées, mais avec une bonne raison de plaire ---------- */
+const RX_VAR = /\b(remix|live|sped ?up|slowed|nightcore|karaok\w*|instrumental|cover|8d|reverb|acoustic|acoustique|acapella)\b/i;
+/** même son sous un autre identifiant (single, album, réédition) */
+const rxSong = t => Reco.main(t.artist) + '|' + (Reco.fold(String(t.title || '').replace(/\s*[([].*$/, '')) || Reco.fold(t.title));
+/** → fonction : ce titre est-il déjà connu (liké, en playlist ou déjà lancé) ? */
+function rxKnown() {
+  const ids = new Set(Object.keys(S.plays || {})), so = new Set();
+  for (const t of libPool().values()) { ids.add(t.id); so.add(rxSong(t)); }
+  for (const h of S.hist || []) { ids.add(h[0]); if (h[4]) so.add(rxSong({ artist: h[3], title: h[4] })); }
+  return t => ids.has(t.id) || so.has(rxSong(t));
+}
+const rxWait = (p, ms = 6000) => Promise.race([Promise.resolve(p).catch(() => null), sleep(ms).then(() => null)]);
+/** n éléments au hasard ; w = poids (plus il est grand, plus on a de chances) */
+const rxDraw = (l, n, w = () => 1) => l.map(x => [-Math.log(Math.random() + 1e-9) / Math.max(1e-6, w(x)), x]).sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]);
+/** À partir de titres aimés : la suite d'un album aimé, un artiste croisé en feat, d'autres sons d'un artiste aimé.
+    Rend { l: titres, why: { id: raison }, src: { id: 'al' | 'ft' | 'ar' } }. */
+async function rxFinds(from, { albums = 3, feats = 3, deep = 2 } = {}) {
+  const out = { l: [], why: {}, src: {} }; if (OFFLINE || GUEST) return out;
+  const m = rxModel(), known = rxKnown(), al = new Map(), ft = new Map(), ar = new Map();
+  for (const t of from) {
+    if (!t?.artist || t.ep) continue;
+    const x = m.tr.get(t.id), w = (m.liked.has(t.id) ? 1 : 0) + Math.min(3, x ? x.g - x.b : 0); if (w <= 0) continue;
+    const a = Reco.main(t.artist), name = mainArtist(t.artist);
+    if (t.albumId) { const o = al.get(t.albumId) || { id: t.albumId, w: 0, n: 0 }; o.w += w; o.n++; al.set(t.albumId, o); }
+    if (t.artistId && a) { const o = ar.get(a) || { id: t.artistId, name, w: 0 }; o.w += w; ar.set(a, o); }
+    const inTitle = (String(t.title).match(/[([](?:feat|ft|avec)\.?\s+([^)\]]+)/i) || [])[1] || '';
+    for (const n of [...t.artist.split(/\s*(?:,|&|\sfeat\.?|\sft\.?)\s*/i).slice(1), ...inTitle.split(/\s*(?:,|&)\s*/)]) {
+      const k = Reco.fold(n), y = m.ar.get(k); if (!k || k === a || y && (y.n >= 6 || y.lk >= 3)) continue;        // déjà un de tes artistes
+      const o = ft.get(k) || { k, name: n.trim(), by: name, w: 0 }; o.w += w; ft.set(k, o);
+    }
+  }
+  const add = (l, n, src, why) => { for (const t of rxDraw((l || []).filter(t => t?.id && !t.ep && !known(t) && !RX_VAR.test(t.title)), n)) if (!out.src[t.id]) { out.l.push(t); out.src[t.id] = src; out.why[t.id] = why; } };
+  await Promise.all([
+    ...rxDraw([...al.values()].filter(a => a.w >= 2), albums, a => Math.min(8, a.w)).map(async a => { const d = await rxWait(mapi(`/api/music/album/${a.id}`)); if (d?.tracks) add(d.tracks, 4, 'al', `From “${d.title}”, which you liked`); }),
+    ...rxDraw([...ft.values()], feats, a => Math.min(4, a.w)).map(async a => { const l = await rxWait(search(a.name, 12)); add((l || []).filter(t => Reco.main(t.artist) === a.k), 3, 'ft', `Heard with ${a.by}`); }),
+    ...rxDraw([...ar.values()], deep, a => Math.min(8, a.w)).map(async a => {
+      const d = await rxWait(mapi(`/api/music/artist/${a.id}`), 4000), alb = d && rxDraw(d.albums || [], 1)[0], dd = alb && await rxWait(mapi(`/api/music/album/${alb.id}`), 4000);
+      add([...(d?.top || []), ...(dd?.tracks || [])], 4, 'ar', `${a.name}, a song that’s new to you`);
+    }),
+  ]);
+  return out;
+}
+
 /* ---------- accueil : « Pour toi » ---------- */
 const rxTitle = () => "For you " + ["tonight", "this morning", "at midday", "this afternoon", "this evening", "this evening"][Reco.slot(new Date().getHours())];
 function rxHomeHTML() { return GUEST ? '' : `<section class="section" id="rx-home"><div class="section-head"><h2>${rxTitle()}</h2><span class="more" data-go='{"v":"taste"}'>My taste</span></div><div class="row-scroll stagger">${skCards(6)}</div></section>`; }
@@ -355,16 +398,31 @@ async function rxHomeFill(v, alive) {
   if (c && c.key === key && Date.now() - c.at < 40 * 60000) return draw(c.l);
   await sleep(30);                                                          // la page s'affiche d'abord
   const pool = OFFLINE ? Object.values(S.downloads || {}).filter(t => t?.id) : [...libPool().values()];
-  let cand = pool;
-  if (!OFFLINE) {
+  let l;
+  if (OFFLINE) l = rxRank(pool, { n: 20, perArtist: 2, mix: 1, why: 1 });
+  else {
     const seeds = rxRank(pool.filter(t => /^[\w-]{11}$/.test(t.id)), { n: 5, perArtist: 1 }).map(s => s.t); if (!seeds.length) { const el = $('#rx-home', v); el?.remove(); return; }
-    cand = [...pool, ...(await Promise.all(seeds.map(t => Promise.race([radio(t.id).catch(() => []), sleep(6000).then(() => [])])))).flat()];
+    const [near, f] = await Promise.all([Promise.all(seeds.map(t => rxWait(radio(t.id)))), rxWait(rxFinds(pool), 9000)]);
+    l = rxForYou(pool, near.flatMap(x => x || []), f || { l: [], why: {}, src: {} });
   }
-  const l = rxRank(cand, { n: 20, perArtist: 2, mix: 1, why: 1 }); RX.home = { key, at: Date.now(), l }; draw(l);
+  RX.home = { key, at: Date.now(), l }; draw(l);
   const day = today(), sh = store.get('rxShown', {}); if (sh.day !== day && l.length) {                     // proposés hier et jamais lancés : léger malus
     for (const t of sh.l || []) if (!(S.hist || []).slice(-400).some(h => h[0] === t.id)) rxFeel('ign', t);
     store.set('rxShown', { day, l: l.slice(0, 5).map(s => slim(s.t)) });
   }
+}
+/** un peu plus de la moitié de découvertes, de sources variées, mêlées à des titres que tu aimes */
+function rxForYou(pool, near, f, n = 20) {
+  const known = rxKnown(), seen = new Set(), cnt = {}, fresh = [], quota = { al: 3, ft: 3, ar: 2, ra: 4 };
+  const one = t => { const k = rxSong(t); if (seen.has(k)) return false; seen.add(k); return true; };
+  const cand = [...f.l, ...near.filter(t => t?.id && !t.ep && !known(t) && !RX_VAR.test(t.title))].filter(one);
+  const want = Math.round(n * rxModel().share().new), r = rxRank(cand, { explore: .6, perArtist: 4, why: 1 });
+  const take = s => { if (fresh.length >= want || fresh.includes(s) || (cnt[s.art] || 0) >= 2) return; cnt[s.art] = (cnt[s.art] || 0) + 1; fresh.push(s); };
+  for (const s of r) { const k = f.src[s.t.id] || 'ra'; if (quota[k] > 0) { const b = fresh.length; take(s); if (fresh.length > b) quota[k]--; } }
+  for (const s of r) take(s);
+  for (const s of fresh) s.why = f.why[s.t.id] || s.why;
+  const old = rxRank(pool, { n: 60, perArtist: 2, why: 1 }).filter(s => (cnt[s.art] || 0) < 2 && (cnt[s.art] = (cnt[s.art] || 0) + 1)).slice(0, n - fresh.length);
+  return Reco.weave(fresh, old);
 }
 const rxMenu = t => GUEST || t.ep ? [] : ['-', { ic: 'sparkle', t: "More like this", fn: () => { rxFeel('more', t); RX.home = null; toast("Nightloop will suggest more of it", 'sparkle', t); } },
   { ic: 'close', t: "Less like this", fn: () => rxLess(t, 'less') }, { ic: 'close', t: `Less ${mainArtist(t.artist) || "this artist"}`, fn: () => rxLess(t, 'lessA') }];

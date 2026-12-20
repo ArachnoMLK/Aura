@@ -252,7 +252,7 @@ const Reco = (() => {
       return out;
     }
     /** part de découvertes : monte si tu les écoutes, baisse si tu les passes */
-    share() { const d = clamp(this.disc.g / (this.disc.g + this.disc.b) * .6, .15, .5); return { new: d, lost: .2, known: .8 - d }; }
+    share() { const d = .5 + .2 * clamp((this.disc.g / (this.disc.g + this.disc.b) - .2) / .5, 0, 1); return { new: d, lost: .12, known: .88 - d }; }
     /** used : raisons déjà affichées dans la même rangée, pour ne pas répéter la même dix fois */
     why(s, now, used = {}) {
       const g = k => this.w[IX[k]] * s.f[IX[k]], c = now.c || ctxOf(now), o = [], n = this.ar.get(s.art)?.n || 0;
@@ -273,6 +273,20 @@ const Reco = (() => {
     typical(dim, key, t, n = 3) { const p = this.prof[dim].get(key); if (!p || p.n < 4 || this.all.n < 10) return []; return this.tops(t, 80).map(([k, w]) => { const v = this.vecOf(k); return [k, (dot(v, p.v) / p.n - dot(v, this.all.v) / this.all.n) * 3 + w * .15]; }).sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]); }
   }
 
+  /** mêle découvertes et titres connus sans rythme régulier : jamais plus de 2 connus ni 3 découvertes d'affilée (s'il en reste), ni deux fois le même artiste à la suite */
+  function weave(fresh, known, rnd = Math.random) {
+    const a = [...fresh], b = [...known], out = []; let run = 0, was = null;
+    while (a.length || b.length) {
+      let f = rnd() < a.length / (a.length + b.length);
+      if (f === was && run >= (f ? 3 : 2)) f = !f;
+      if (!(f ? a : b).length) f = !f;
+      const l = f ? a : b, last = out[out.length - 1]?.art; let i = l.findIndex(s => s.art !== last); if (i < 0) i = 0;
+      out.push(l.splice(i, 1)[0]); run = f === was ? run + 1 : 1; was = f;
+    }
+    return out;
+  }
+  /** nombre de titres de la liste avant la prochaine suggestion : au hasard, « every » en moyenne (parfois deux suggestions de suite) */
+  const gap = (every, first, rnd = Math.random) => !first && rnd() < .1 ? 0 : 1 + Math.floor(rnd() * (every * 2 - 1 + .999));
   /** relit tout le journal dans l'ordre */
   function build(events, lib) { const m = new Model(lib); for (const e of order(events)) m.add(e); return m; }
   /** les fiches d'abord, puis les évènements du plus ancien au plus récent (n derniers au plus) */
@@ -290,6 +304,6 @@ const Reco = (() => {
     for (let bpm = 70; bpm <= 180; bpm++) { const L = Math.round(rate * 60 / bpm), s = (Math.max(ac(L - 1), ac(L), ac(L + 1)) + .5 * ac(Math.round(rate * 120 / bpm))) * Math.exp(-.5 * Math.pow(Math.log2(bpm / 115) / .9, 2)); if (s > best) { best = s; bl = bpm; } }
     return best > .18 ? bl : 0;
   }
-  return { Model, build, order, ctxOf, weather, tempo, main, fold, slot, SLOTS, FEATS, DIMS };
+  return { Model, build, weave, gap, order, ctxOf, weather, tempo, main, fold, slot, SLOTS, FEATS, DIMS };
 })();
 if (typeof module !== 'undefined') module.exports = Reco;

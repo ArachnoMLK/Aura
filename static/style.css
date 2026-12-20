@@ -1971,7 +1971,7 @@ body[data-glass="full"]:not(.perf):not(.lite) :is(.glass-menu, #player) { -webki
 .col-find { display: flex; align-items: center; gap: 8px; flex: 0 1 300px; min-width: 0; height: 38px; padding: 0 14px; border-radius: 99px; background: rgba(255,255,255,.08); }
 .col-find:focus-within { outline: 2px solid var(--accent); } .col-find svg { width: 16px; height: 16px; flex: none; opacity: .7; }
 .col-find input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--txt); font: inherit; font-size: 14px; }
-.col-tools .chip { margin-left: auto; white-space: nowrap; } .col-none { padding: 24px 28px; }
+.col-tools .chip { margin-left: auto; white-space: nowrap; } .col-none { padding: 24px 28px; } .set-hid { display: none !important; } .settings .set-find { padding: 0 0 18px; } .set-find .col-find { flex: 1 1 auto; max-width: 420px; } #set-none .col-all { margin: 12px 0; } .col-all { margin: 14px 28px; max-width: calc(100% - 56px); } .col-all span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-chips { padding: 0 0 4px; } .lib-tabs + .lib-chips { padding-left: 28px; }
 .rp-clear { flex-wrap: wrap; gap: 8px; }
 body[data-tabtxt="off"] #tabbar span { display: none; }

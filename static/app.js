@@ -449,7 +449,7 @@ function applyVolume() {
 /* ============================ LECTEUR / FILE ============================ */
 const P = {
   track: null, list: [], order: [], pos: -1, user: [], ctxName: '', ctxRoute: null,
-  paused: true, xfading: false, errors: 0, radioLoading: false, sugg: [], smartN: 0,
+  paused: true, xfading: false, errors: 0, radioLoading: false, sugg: [], smartN: 0, gaps: [],
   back: [], cur: 'list',   // back = titres déjà joués (pour « précédent ») ; cur = d'où vient le titre en cours
 };
 /** retient le titre en cours avant d'en lancer un autre (bouton « précédent ») */
@@ -475,7 +475,7 @@ function playList(tracks, idx = 0, ctxName = '', ctxRoute = null) {
     if (viaRemote('play-list', { list: list.map(slim), idx: i, ctxName, ctxRoute })) return;
   }
   pushBack(); P.cur = 'list'; RX.why = 'c'; P.radioFrom = /^(Pour toi|Mix du jour)/.test(ctxName) ? 0 : null; P.arr = 0;   // listes faites par Nightloop : elles s'adaptent quand tu passes des titres
-  P.list = tracks.map(slim); P.ctxName = ctxName; P.ctxRoute = ctxRoute; P.sugg = []; P.smartN = 0;
+  P.list = tracks.map(slim); P.ctxName = ctxName; P.ctxRoute = ctxRoute; P.sugg = []; P.smartN = 0; P.gaps = [];
   loadSmart();
   buildOrder(S.settings.shuffle && idx === -1 ? Math.floor(Math.random() * tracks.length) : Math.max(0, idx));
   playTrack(P.list[P.order[P.pos]], { fade: Math.min(1.2, S.settings.crossfade) });
@@ -483,15 +483,20 @@ function playList(tracks, idx = 0, ctxName = '', ctxRoute = null) {
 function upcoming() {
   let rest = P.order.slice(P.pos + 1).map(i => P.list[i]);
   if (S.settings.repeat === 'all') rest.push(...P.order.slice(0, P.pos).map(i => P.list[i]));
-  if (smartOn() && P.sugg?.length) {          // aléatoire intelligent : une suggestion tous les 3 titres
-    const out = []; let k = 0, n = P.smartN || 0;
-    for (const t of rest) { if ((n + 1) % smartGap() === 0 && P.sugg[k]) out.push(P.sugg[k++]), n++; out.push(t); n++; }
+  if (smartOn() && P.sugg?.length) {          // aléatoire intelligent : des suggestions, à des moments tirés au hasard
+    const out = [], g = smartGaps(P.sugg.length); let k = 0, n = g[0];
+    for (const t of rest) { while (n <= 0 && P.sugg[k]) { out.push(P.sugg[k++]); n = g[k] ?? 1e9; } out.push(t); n--; }
     rest = out;
   }
   return [...P.user, ...rest].filter(Boolean);
 }
 /* ---------- aléatoire intelligent : des sons qui ne sont pas dans la playlist, dans le même esprit ---------- */
-const smartGap = () => (S.settings.smartEvery || 3) + 1;        // une suggestion tous les N titres
+/** P.gaps : titres de la liste à jouer avant chaque suggestion. Tirés au hasard une fois, pour que la file affichée soit bien celle qui sera jouée. */
+function smartGaps(n = 1) { const g = P.gaps || (P.gaps = []); while (g.length < n) g.push(Reco.gap(S.settings.smartEvery || 3, !g.length && !P.smartN)); return g; }
+/** la suggestion k s'en va : les titres prévus avant elle passent avant la suivante */
+function smartDrop(k) { const [g] = smartGaps(k + 2).splice(k, 1); P.gaps[k] += g; }
+/** 0 = dans l'esprit de la liste … 1 = loin de ce que tu connais. Monte avec les titres écoutés, redescend quand tu passes une suggestion. */
+const smartFar = () => 1 - Math.exp(-Math.max(0, P.smartN || 0) / 25);
 const smartOn = () => S.settings.shuffle && S.settings.smart && P.list.length >= 4 && !P.list[0]?.ep;
 let smartBusy = false;
 async function loadSmart() {
@@ -502,20 +507,30 @@ async function loadSmart() {
     // graines : le titre en cours, les derniers gardés, et les titres de la liste qui vont le mieux avec le moment
     const yt = t => t && !/^(rs_|sc_|sp_)/.test(t.id), recentIn = (P.back || []).slice(-3).map(x => x.t).filter(t => t && inList.has(t.id)).reverse();
     const favs = rxRank(list.filter(yt), { n: 5, perArtist: 1, explore: .8 }).map(s => s.t);
-    const seeds = []; for (const t of [P.track, ...recentIn, ...favs]) if (yt(t) && !seeds.some(x => x.id === t.id) && seeds.length < 5) seeds.push(t);
-    const radios = await Promise.all(seeds.map(t => radio(t.id).catch(() => [])));
+    const far = smartFar(), nb = far > .6 ? 2 : far > .3 ? 3 : 5;
+    const seeds = []; for (const t of [P.track, ...recentIn, ...favs]) if (yt(t) && inList.has(t.id) && !seeds.some(x => x.id === t.id) && seeds.length < nb) seeds.push(t);
+    const arts = new Set(list.map(t => Reco.main(t.artist))), known = rxKnown(), m = rxModel(), mine = a => { const y = m.ar.get(a); return !!y && (y.n >= 3 || y.lk > 0); }, listHasVariants = list.some(t => RX_VAR.test(t.title)), same = new Set((P.sugg || []).map(rxSong));
+    const cand = new Map(), step = {}, rel = {}, rest = [];
+    const put = (l, d) => (l || []).forEach((t, pos) => {
+      if (!t?.id || t.ep || inList.has(t.id) || same.has(rxSong(t)) || !listHasVariants && RX_VAR.test(t.title)) return;
+      if (known(t)) return rest.push(t);                                                      // déjà liké ou écouté : seulement s'il n'y a rien d'autre
+      cand.set(t.id, t); step[t.id] = Math.min(step[t.id] ?? 9, d); rel[t.id] = Math.min(.5, (rel[t.id] || 0) + .12 + Math.max(0, .15 - pos / 160));
+    });
+    const hop = (ls, ok, n) => Promise.all(rxDraw(ls.flatMap(x => x || []).filter(t => yt(t) && !t.ep && ok(Reco.main(t.artist))), n).map(t => rxWait(radio(t.id))));
+    const [near, finds] = await Promise.all([Promise.all(seeds.map(t => rxWait(radio(t.id)))), far < .7 ? rxWait(rxFinds(list, { albums: 1, feats: 2, deep: 1 }), 9000) : null]);
+    near.forEach(l => put(l, 0)); put(finds?.l, .3);
+    if (far > .15) {                                                                         // plus tu écoutes, plus on part de voisin en voisin, loin de la liste puis de tes artistes
+      const l2 = await hop(near, a => !arts.has(a), 2); l2.forEach(l => put(l, 1.2));
+      if (far > .5) { const l3 = await hop(l2, a => !arts.has(a) && !mine(a), 3); l3.forEach(l => put(l, 2.4)); }
+    }
     if (P.list !== list) return;
-    const variantRe = /\b(remix|live|sped ?up|slowed|nightcore|karaok|instrumental|cover|8d|reverb)\b/i, listHasVariants = list.some(t => variantRe.test(t.title));
-    const cand = new Map(), rel = {};
-    radios.forEach(res => (res || []).forEach((t, pos) => {
-      if (!t?.id || inList.has(t.id) || t.ep || (P.sugg || []).some(x => x.id === t.id)) return;
-      if (!listHasVariants && variantRe.test(t.title)) return;
-      cand.set(t.id, t); rel[t.id] = (rel[t.id] || 0) + .35 + Math.max(0, .3 - pos / 80);   // proche de plusieurs titres de la liste = dans l'esprit
-    }));
-    // et les sons de « Pour toi » qui vont avec cette liste (mêmes artistes ou artistes proches)
-    const arts = new Set(list.map(t => Reco.main(t.artist)));
-    for (const s of RX.home?.l || []) if (!inList.has(s.t.id) && !cand.has(s.t.id) && !s.t.ep) { cand.set(s.t.id, s.t); rel[s.t.id] = (rel[s.t.id] || 0) + (arts.has(Reco.main(s.t.artist)) ? .3 : .12); }
-    const mix = rxRank([...cand.values()], { n: 24, perArtist: 2, fresh: .7, rel }).map(s => ({ ...slim(s.t), sugg: true }));
+    const now = rxNowS();
+    for (const [id, t] of cand) {
+      const a = Reco.main(t.artist), fam = arts.has(a) ? 1 : mine(a) ? .6 : 0;       // artiste de la liste, artiste connu, inconnu
+      rel[id] += .5 - .5 * Math.abs(step[id] - far * 2.4) + (fam - .5) * (1 - 2 * far) - far * 1.8 * Math.max(0, m.artAff(a, now));
+    }
+    const pick = rxRank([...cand.values()].filter((t, i, l) => l.findIndex(x => rxSong(x) === rxSong(t)) === i), { n: 6, perArtist: far > .3 ? 1 : 2, rel });
+    const mix = (pick.length ? pick : rxRank(rest, { n: 6, perArtist: 2 })).map(s => ({ ...slim(s.t), sugg: true }));
     P.sugg = [...(P.sugg || []), ...mix].slice(0, 30);
     refreshRightPanel();
   } finally { smartBusy = false; if (P.list !== list) setTimeout(loadSmart, 0); }   // la liste a changé pendant la recherche : on recommence pour la nouvelle
@@ -567,8 +582,11 @@ function next({ auto = false } = {}) {
   RX.why = auto ? RX.why || 'a' : RX.why === 'c' ? 'c' : 'n';
   if (P.user.length) { pushBack(); P.cur = 'user'; return playTrack(P.user.shift(), { fade }); }
   if (smartOn()) {
-    P.smartN = (P.smartN || 0) + 1;
-    if (P.smartN % smartGap() === 0 && P.sugg?.length && (P.pos + 1 < P.order.length || S.settings.repeat === 'all')) { const sg = P.sugg.shift(); if (P.sugg.length < 3) loadSmart(); pushBack(); P.cur = 'sugg'; return playTrack(sg, { fade }); }
+    const at = E.a.currentTime || 0;
+    if (auto || at > 35) P.smartN = (P.smartN || 0) + 1; else if (P.cur === 'sugg') P.smartN = Math.max(0, (P.smartN || 0) - 10);      // suggestion passée : on se rapproche de la liste
+    const g = smartGaps(), more = P.pos + 1 < P.order.length || S.settings.repeat === 'all';
+    if (g[0] > 0) { if (more) g[0]--; }
+    else if (P.sugg?.length && more) { g.shift(); const sg = P.sugg.shift(); if (P.sugg.length < 3) loadSmart(); pushBack(); P.cur = 'sugg'; return playTrack(sg, { fade }); }
   }
   if (P.pos + 1 < P.order.length) { pushBack(); P.cur = 'list'; P.pos++; return playTrack(P.list[P.order[P.pos]], { fade }); }
   if (S.settings.repeat === 'all' && P.order.length) { pushBack(); P.cur = 'list'; P.pos = 0; return playTrack(P.list[P.order[0]], { fade }); }
@@ -580,9 +598,10 @@ function stepBack() {
   const b = P.back.pop(); if (!b) return null;
   const same = b.list === P.list;
   // le son quitté redevient « le suivant » s'il ne l'est pas déjà dans la liste
-  if (P.cur === 'sugg' && same) P.sugg.unshift(P.track);
+  if (P.cur === 'sugg' && same) { P.sugg.unshift(P.track); smartGaps().unshift(0); }
   else if (P.cur !== 'list' || !same) P.user.unshift(P.track);
   if (same) {
+    if (P.cur === 'list' && smartOn()) smartGaps()[0]++;             // le titre quitté reviendra avant la suggestion prévue
     const at = P.list[P.order[b.pos]]?.id === b.t.id ? b.pos : P.order.findIndex(x => P.list[x]?.id === b.t.id);      // l'ordre a pu changer (aléatoire activé entre-temps)
     P.pos = b.cur === 'list' && at >= 0 ? at : Math.min(b.pos, P.order.length - 1);
   }
@@ -827,7 +846,7 @@ function persistSession() {
   // on garde la suite réelle de lecture (50 avant, 150 après) dans l'ordre : l'ordre reste valable au redémarrage
   const from = Math.max(0, P.pos - 50), seq = P.order.slice(from, P.pos + 151).map(i => P.list[i]).filter(Boolean);
   store.set('session', { track: P.track, list: seq, order: seq.map((_, i) => i), pos: Math.min(P.pos - from, seq.length - 1), ctxName: P.ctxName, ctxRoute: P.ctxRoute || null, t: E.a.currentTime || 0,
-    user: P.user.slice(0, 200).map(slim), sugg: (P.sugg || []).slice(0, 30).map(slim), cur: P.cur, smartN: P.smartN || 0 });
+    user: P.user.slice(0, 200).map(slim), sugg: (P.sugg || []).slice(0, 30).map(slim), cur: P.cur, smartN: P.smartN || 0, gaps: (P.gaps || []).slice(0, 30) });
 }
 setInterval(() => P.track && !P.paused && !JR && !remoteDev() && persistSession(), 5000);
 addEventListener('pagehide', () => P.track && !JR && !remoteDev() && persistSession());   // un titre joué sur un autre appareil n'est pas sauvegardé ici
@@ -838,7 +857,7 @@ function restoreSession() {
   let order = (s.order || []).filter(i => list[i]);                 // anciennes sessions : indices hors de la liste
   if (!order.length) order = list.map((_, i) => i);
   let pos = order.findIndex(i => list[i]?.id === s.track.id); if (pos < 0) pos = 0;
-  Object.assign(P, { list, order, pos, ctxName: s.ctxName || '', ctxRoute: s.ctxRoute || null, track: s.track, user: (s.user || []).filter(t => t?.id && t.title), sugg: (s.sugg || []).filter(t => t?.id), cur: s.cur || 'list', smartN: s.smartN || 0 });
+  Object.assign(P, { list, order, pos, ctxName: s.ctxName || '', ctxRoute: s.ctxRoute || null, track: s.track, user: (s.user || []).filter(t => t?.id && t.title), sugg: (s.sugg || []).filter(t => t?.id), cur: s.cur || 'list', smartN: s.smartN || 0, gaps: (s.gaps || []).filter(x => x >= 0) });
   S._resumeAt = s.t || 0;
   renderNowPlaying(true);
   getColors(s.track).then(applyColors);
@@ -1369,7 +1388,7 @@ function playFromQueue(i) {
   if (viaRemote('queue-play', { i })) return;
   const up = upcoming(), t = up[i]; if (!t) return;
   pushBack();
-  if (t.sugg && i >= P.user.length) { P.sugg = P.sugg.filter(x => x !== t); P.cur = 'sugg'; return playTrack(t, { fade: Math.min(1.2, S.settings.crossfade) }); }
+  if (t.sugg && i >= P.user.length) { const k = P.sugg.indexOf(t); if (k >= 0) { smartDrop(k); P.sugg = P.sugg.filter(x => x !== t); } P.cur = 'sugg'; return playTrack(t, { fade: Math.min(1.2, S.settings.crossfade) }); }
   if (i < P.user.length) { P.user.splice(i, 1); P.cur = 'user'; }
   else {
     const j = i - P.user.length;
@@ -1383,7 +1402,7 @@ function removeFromQueue(i) {
   if (viaRemote('queue-remove', { i })) { if (M?.up) { M.up.splice(i, 1); refreshRightPanel(); } return; }
   reportState();
   if (i < P.user.length) P.user.splice(i, 1);
-  else if (upcoming()[i]?.sugg) P.sugg = P.sugg.filter(x => x !== upcoming()[i]);
+  else if (upcoming()[i]?.sugg) { const t = upcoming()[i], k = P.sugg.indexOf(t); if (k >= 0) { smartDrop(k); P.sugg = P.sugg.filter(x => x !== t); } }
   else { const t = upcoming()[i]; const idx = P.list.indexOf(t); const op = P.order.indexOf(idx); if (op > P.pos) P.order.splice(op, 1); }
   refreshRightPanel();
 }
@@ -1431,7 +1450,8 @@ function render() {
   const v = $('#view');
   $$('.nav-item, .tab-item').forEach(n => n.classList.toggle('active', n.dataset.nav === route.v || (route.v === 'collection' && n.dataset.nav === 'library' && route.kind !== 'mix') || (route.v === 'podcast' && n.dataset.nav === 'podcasts')));
   $$('.side-pl').forEach(e => e.classList.toggle('active', e.dataset.go === JSON.stringify(route)));
-  if (route.v !== 'search') $('#search-input').value = route.v === 'search' ? route.q || '' : $('#search-input').value;
+  if (!['collection', 'ytpl', 'settings'].includes(route.v)) Object.assign(FIND, { key: '', q: '' });
+  if (FIND.bar) { FIND.bar = false; $('#search-input').value = route.v === 'search' ? route.q || '' : ''; } findBar('');      // on quitte une playlist : son filtre ne devient pas une recherche
   const views = { recap: viewRecap, home: viewHome, search: viewSearch, library: viewLibrary, collection: viewCollection, settings: viewSettings, artist: viewArtist, album: viewAlbum, ytpl: viewYtPlaylist, discog: viewDiscog, podcasts: viewPodcasts, podcast: viewPodcast, awards: viewAwards, taste: viewTaste };
   (views[route.v] || viewHome)(v, () => tk === renderToken);
   if (route.v === 'home') homeFilter(v);
@@ -1823,8 +1843,9 @@ function drawRemoteCollection(v, alive, kind) {
         <button class="icon-btn lg" id="col-share" data-tip="Envoyer à…">${icon('users')}</button>${kind === 'album' ? `<button class="icon-btn lg" id="col-link" data-tip="Partager le lien">${icon('share')}</button>` : ''}
       </div>
       ${d.description ? `<p class="col-desc">${esc(d.description)}</p>` : ''}
-      <div class="tracks stagger">${tracksHead()}${trackRows(tracks, { key, name: d.title })}</div>`;
-    heroColor($('#col-hero', v), d.thumb, id);
+      ${kind === 'album' ? '' : colToolsHTML(tracks.length, key)}
+      <div class="tracks stagger">${tracksHead()}<div id="col-rows">${trackRows(tracks, { key, name: d.title })}</div></div>`;
+    heroColor($('#col-hero', v), d.thumb, id); if (kind !== 'album') colTools(v, tracks, { key, name: d.title });
     $('#hero-play', v).onclick = () => { if (P.ctxRoute && JSON.stringify(P.ctxRoute) === rkey && P.track) return togglePlay(); playList(tracks, S.settings.shuffle ? -1 : 0, d.title, route); };
     $('#col-shuffle', v).onclick = e => { toggleShuffle(); e.currentTarget.classList.toggle('on', S.settings.shuffle); };
     $('#al-save', v)?.addEventListener('click', e => toggleSaveAlbum({ ...d, id }, e.currentTarget));
@@ -1911,11 +1932,11 @@ const EQ_PRESETS = { flat: [0, 0, 0], bass: [7, 0, 1], vocal: [-2, 4, 2], electr
 function viewSettings(v) {
   const st = S.settings;
   const sw = (k, lab, sub) => `<div class="set-row"><div class="lab"><b>${lab}</b><small>${sub}</small></div><button class="switch ${st[k] ? 'on' : ''}" data-sw="${k}"></button></div>`;
-  v.innerHTML = `<div class="settings view-anim"><h1>Réglages</h1>
+  v.innerHTML = `<div class="settings view-anim"><h1>Réglages</h1>${setFindHTML()}
     <div class="set-group"><h2>Lecture</h2>
       <div class="set-row"><div class="lab"><b>Fondu enchaîné</b><small>Les titres se superposent en douceur, comme sur Spotify.</small></div><div class="slider" id="set-xf"><div class="fill"></div><div class="knob"></div></div><span class="val" id="xf-val">${st.crossfade ? st.crossfade + ' s' : 'Off'}</span></div>
       <div class="set-row"><div class="lab"><b>Lecture aléatoire</b><small>Le bouton aléatoire passe aussi d'un mode à l'autre. L'aléatoire intelligent glisse entre tes titres des sons qui vont avec, marqués ${icon('sparkle')}.</small></div><div class="seg" id="shuf-seg">${[['off', 'Désactivée'], ['on', 'Aléatoire'], ['smart', 'Intelligent']].map(([k, l]) => `<button data-shuf="${k}" class="${(st.shuffle ? st.smart ? 'smart' : 'on' : 'off') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-      ${st.shuffle && st.smart ? `<div class="set-row"><div class="lab"><b>Suggestions</b><small>À quelle fréquence l'aléatoire intelligent ajoute un son.</small></div><div class="seg" id="smart-seg">${[[2, '1 son sur 3'], [3, '1 sur 4'], [5, '1 sur 6']].map(([k, l]) => `<button data-every="${k}" class="${(st.smartEvery || 3) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
+      ${st.shuffle && st.smart ? `<div class="set-row"><div class="lab"><b>Suggestions</b><small>Elles arrivent à des moments imprévus. Plus tu écoutes, plus elles s'éloignent de tes habitudes ; si tu en passes une, elles se rapprochent.</small></div><div class="seg" id="smart-seg">${[[2, 'Souvent'], [3, 'Parfois'], [5, 'Rarement']].map(([k, l]) => `<button data-every="${k}" class="${(st.smartEvery || 3) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       ${sw('autoplay', 'Radio automatique', 'Quand la file est finie, Nightloop enchaîne sur des titres similaires.')}
       ${!IS_LAN && !STANDALONE ? `<div class="set-row"><div class="lab"><b>Afficher dans Discord</b><small>Tes amis voient « Écoute Nightloop » avec le son, l’artiste, la pochette et la progression (Discord ouvert sur ce PC). Rien n’est affiché en pause.</small></div><button class="switch ${st.discord !== false ? 'on' : ''}" id="dc-sw"></button></div>` : ''}
       ${!IS_LAN && !STANDALONE ? `<div class="set-row"><div class="lab"><b>Raccourcis globaux</b><small>Partout dans Windows, même fenêtre cachée : Ctrl+Alt+P (ou Espace) lecture/pause, Ctrl+Alt+→ / ← son suivant/précédent, Ctrl+Alt+↑ / ↓ volume, Ctrl+Alt+L j’aime.</small></div><button class="switch ${st.hotkeys !== false ? 'on' : ''}" id="hk-sw"></button></div>` : ''}
@@ -1985,7 +2006,7 @@ function viewSettings(v) {
     </div>`}</div>`;
   makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); return st.crossfade / 12; } });
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
-  bindAlarmSettings(v); bindCustom(v);
+  setFind(v); bindAlarmSettings(v); bindCustom(v);
   $('#off-sw', v).onclick = e => { e.currentTarget.classList.toggle('on'); setManualOffline(!st.offline); };
   $$('[data-sw]', v).forEach(b => b.onclick = () => { st[b.dataset.sw] = !st[b.dataset.sw]; b.classList.toggle('on'); save('settings'); applySettings(); if (b.dataset.sw === 'cb') recolor(); if (b.dataset.sw === 'mono') applyMono(); if (b.dataset.sw === 'autoTop' && st.autoTop) syncOffline(true); if (b.dataset.sw === 'norm') E.decks.forEach(d => P.track && applyNorm(d, P.track.id)); if (b.dataset.sw === 'beta' && st.beta) (STANDALONE ? checkNativeUpdate : checkPcUpdate)(true); if (b.dataset.sw === 'dj') { if (!st.dj) djStop(); rerender(); } });
   $('#set-usb', v)?.addEventListener('click', () => usbSend(S.liked, 'Titres likés'));
@@ -1993,7 +2014,7 @@ function viewSettings(v) {
   eqDevBind(v); speedBind(v); extrasBind(v);
   $$('[data-band]', v).forEach(inp => inp.oninput = () => { const i = +inp.dataset.band; st.eq[i] = +inp.value; st.eqPreset = 'custom'; $(`#eqv${i}`).textContent = `${st.eq[i] > 0 ? '+' : ''}${st.eq[i]} dB`; $$('[data-eq]', v).forEach(b => b.classList.remove('on')); save('settings'); applyEq(); });
   $$('[data-shuf]', v).forEach(b => b.onclick = () => { setShuffleMode(b.dataset.shuf); rerender(); });
-  $$('[data-every]', v).forEach(b => b.onclick = () => { st.smartEvery = +b.dataset.every; save('settings'); rerender(); });
+  $$('[data-every]', v).forEach(b => b.onclick = () => { st.smartEvery = +b.dataset.every; P.gaps = []; save('settings'); refreshRightPanel(); rerender(); });
   $$('[data-djevery]', v).forEach(b => b.onclick = () => { st.djEvery = b.dataset.djevery; save('settings'); rerender(); });
   $('#dc-sw', v)?.addEventListener('click', e => { st.discord = st.discord === false; e.currentTarget.classList.toggle('on', st.discord); save('settings'); discordSync(true); });
   $('#hk-sw', v)?.addEventListener('click', e => { st.hotkeys = st.hotkeys === false; e.currentTarget.classList.toggle('on', st.hotkeys); save('settings'); hotkeysSync(true); });
@@ -2220,7 +2241,7 @@ function setShuffleMode(mode) {        // 'off' | 'on' | 'smart'
   const st = S.settings; st.shuffle = mode !== 'off'; st.smart = mode === 'smart'; save('settings');
   const cur = P.order[P.pos];
   if (P.list.length && !(st.shuffle && st.smart)) buildOrder(cur);
-  if (st.smart) { P.smartN = 0; loadSmart(); } else P.sugg = [];
+  if (st.smart) { P.smartN = 0; P.gaps = []; loadSmart(); } else P.sugg = [];
   syncModeButtons(); refreshRightPanel(); setTimeout(reportState, 50);
 }
 function toggleShuffle() {
@@ -2234,7 +2255,7 @@ function toggleShuffle() {
   save('settings');
   const cur = P.order[P.pos];
   if (P.list.length && !(st.shuffle && st.smart)) buildOrder(cur);
-  if (st.smart) { P.smartN = 0; loadSmart(); } else P.sugg = [];
+  if (st.smart) { P.smartN = 0; P.gaps = []; loadSmart(); } else P.sugg = [];
   syncModeButtons(); refreshRightPanel(); nativeMedia();
   toast(st.smart ? 'Aléatoire intelligent ✨ des suggestions hors de la playlist se glissent entre tes titres' : st.shuffle ? 'Lecture aléatoire activée (appuie encore pour l\'aléatoire intelligent)' : 'Lecture aléatoire désactivée', st.smart ? 'sparkle' : 'shuffle');
 }
@@ -2428,9 +2449,9 @@ function bind() {
   // recherche
   const si = $('#search-input');
   const doSearch = debounce(q => { if (route.v === 'search') { route = { v: 'search', q }; render(); } else go({ v: 'search', q }); }, 420);
-  si.addEventListener('input', () => doSearch(si.value));
-  si.addEventListener('keydown', e => { if (e.key === 'Enter') { rememberSearch(si.value); route.v === 'search' ? (route = { v: 'search', q: si.value }, render()) : go({ v: 'search', q: si.value }); } if (e.key === 'Escape') si.blur(); });
-  si.addEventListener('focus', () => { if (route.v !== 'search') go({ v: 'search', q: si.value }); });
+  si.addEventListener('input', () => { if (!findType(si.value)) doSearch(si.value); });
+  si.addEventListener('keydown', e => { if (e.key === 'Enter') { if (findType(si.value)) return si.blur(); rememberSearch(si.value); route.v === 'search' ? (route = { v: 'search', q: si.value }, render()) : go({ v: 'search', q: si.value }); } if (e.key === 'Escape') si.blur(); });
+  si.addEventListener('focus', () => { if (route.v !== 'search' && !findIn()) go({ v: 'search', q: si.value }); });
 
   // clics dans la vue / sidebar / panneau
   document.addEventListener('click', e => {
@@ -3802,11 +3823,11 @@ function bindMobile() {
 function swipeGo(dir) {
   const go = () => dir > 0 ? next() : prev({ force: true });       // un geste « précédent » change toujours de son, même après 3 s
   if (remoteDev() || jamGuest() || !P.track) return go();
-  const was = { t: P.track, at: curTime(), pos: P.pos, user: [...P.user], order: [...P.order], list: P.list, back: [...P.back], sugg: [...(P.sugg || [])], cur: P.cur };
+  const was = { t: P.track, at: curTime(), pos: P.pos, user: [...P.user], order: [...P.order], list: P.list, back: [...P.back], sugg: [...(P.sugg || [])], gaps: [...(P.gaps || [])], cur: P.cur };
   go();
   toast(dir > 0 ? 'Son suivant' : 'Son précédent', dir > 0 ? 'next' : 'prev', null, { label: 'Annuler', fn: () => {
     if (P.list !== was.list || P.track?.id === was.t.id && Math.abs(curTime() - was.at) < 2) return;
-    Object.assign(P, { pos: was.pos, user: was.user, order: was.order, back: was.back, sugg: was.sugg, cur: was.cur });
+    Object.assign(P, { pos: was.pos, user: was.user, order: was.order, back: was.back, sugg: was.sugg, gaps: was.gaps, cur: was.cur });
     playTrack(was.t, { startAt: was.at, fade: .3, back: true });
   } }, 4500);
 }

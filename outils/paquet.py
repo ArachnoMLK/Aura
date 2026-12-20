@@ -15,10 +15,15 @@ target = os.path.join(os.environ.get("CARGO_TARGET_DIR") or os.path.join(ROOT, "
 dll = max(glob.glob(os.path.join(glob.escape(target), "build", "webview2-com-sys", "*", "out", "x64", "WebView2Loader.dll")) + glob.glob(os.path.join(glob.escape(target), "build", "webview2-com-sys-*", "out", "x64", "WebView2Loader.dll")), key=os.path.getmtime)
 for src, dst in ((os.path.join(target, "nightloop.exe"), "Nightloop.exe"), (dll, "WebView2Loader.dll")):
     if os.path.exists(dst):                        # en cours d'utilisation : Windows accepte de le renommer, pas de l'écraser
-        old = os.path.splitext(dst)[0] + ".ancien"
-        if os.path.exists(old):
-            os.remove(old)
-        os.rename(dst, old)
+        for n in range(1, 20):                     # un ancien encore ouvert ne s'efface pas : on prend le nom suivant
+            old = os.path.splitext(dst)[0] + (f".{n}" if n > 1 else "") + ".ancien"
+            try:
+                os.replace(dst, old)
+                break
+            except PermissionError:
+                continue
+        else:
+            sys.exit(f"Impossible de remplacer {dst}.")
     shutil.copyfile(src, dst)
 if os.path.basename(os.path.expanduser("~")).encode() in open("Nightloop.exe", "rb").read():
     sys.exit("Le programme contient encore un chemin de ce PC.")
