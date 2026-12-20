@@ -1720,6 +1720,8 @@ body.cb .cu-col button[data-th^="#"] { width: auto; height: 32px; padding: 0 13p
 /* ============================ PARTAGE, QUALITÉ, SWIPE (1.41) ============================ */
 .np-cover-pane, #player { touch-action: pan-y; } #np .np-cover-pane { touch-action: none; }
 .np-q { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; max-width: 100%; overflow: hidden; margin-top: 8px; padding: 3px 10px 3px 8px; border-radius: 99px; background: rgba(255,255,255,.1); color: rgba(255,255,255,.8); font-size: 12px; font-weight: 700; }
+.np-tag { margin: 8px 0 0 6px; padding: 3px 8px; min-width: 24px; border-radius: 99px; color: rgba(255,255,255,.42); font-size: 12px; font-weight: 600; vertical-align: top; transition: color .2s, background .2s; }
+.np-tag:hover, .np-tag.on { color: rgba(255,255,255,.8); background: rgba(255,255,255,.1); } .np-tag.on { letter-spacing: .4px; user-select: text; } .np-tag[hidden] { display: none; }
 .np-q[hidden] { display: none; } .np-q svg { width: 14px; height: 14px; } .np-q:hover { background: rgba(255,255,255,.18); }
 .qi b { font-size: 20px; } .qi p { margin-top: 6px; } .qi .dim { color: var(--sub); line-height: 1.5; margin-top: 12px; }
 .shl { display: flex; gap: 14px; align-items: center; margin-bottom: 16px; } .shl img { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; flex: none; }

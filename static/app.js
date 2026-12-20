@@ -887,6 +887,7 @@ function renderNowPlaying(changed) {
     $('#pl-artist').innerHTML = `<span class="swap-in" style="display:inline-block">${artLink(t)}</span>`;
     setTimeout(() => title.classList.remove('swap-in'), 700);
     requestAnimationFrame(() => setMarquee(title));
+    npTag(t);
     $('#np-title').innerHTML = sg + esc(t.title); $('#np-artist').innerHTML = artLink(t) + (t.album ? ` <span class="dim">·</span> ${albLink(t)}` : '');
     $('#np-from').innerHTML = P.cur === 'sugg' ? `Ajouté par l'aléatoire intelligent<br><span style="color:#fff">${esc(P.ctxName || '')}</span>` : P.ctxName ? `Lecture depuis<br><span style="color:#fff">${esc(P.ctxName)}</span>` : '';
     setBigCover(t);
@@ -2574,6 +2575,7 @@ function bind() {
   $$('#pl-add, #np-add').forEach(b => b.onclick = e => P.track && playlistMenu(e, P.track));
   $('#np-share').onclick = () => P.track && (/^[\w-]{11}$/.test(P.track.id) ? shareLink('track', P.track) : toast('Ce son ne peut pas être partagé par lien', 'close'));
   $('#np-q').onclick = () => P.track && qualityInfo();
+  $('#np-tag').onclick = () => P.track && npTag(P.track, true);
   $$('#btn-dl, #np-dl').forEach(b => b.onclick = () => P.track && download(P.track));
   $('#btn-mute').onclick = () => { S.settings.muted = !S.settings.muted; save('settings'); applyVolume(); };
   $('#btn-full').onclick = () => openNP('cover');

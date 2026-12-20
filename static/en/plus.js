@@ -23,6 +23,12 @@ function tagId(txt) {
   if (n >> 64n || TAG_ABC[Number(n % 29n)] !== s[13]) return '';
   n <<= 2n; let id = ''; for (let i = 0; i < 11; i++) { id = B64U[Number(n % 64n)] + id; n /= 64n; } return id;
 }
+/** lecteur en grand : un petit « # » à côté de la qualité ; un clic montre le tag du son et le copie */
+function npTag(t, open) {
+  const b = $('#np-tag'), tag = /^[\w-]{11}$/.test(t?.id || '') ? tagOf(t.id) : ''; if (!b) return;
+  b.hidden = !tag; b.classList.toggle('on', !!open); b.textContent = open ? tag : '#'; b.setAttribute('aria-label', open ? tag : "Song tag");
+  if (open && tag) copyText(tag).then(() => toast("Tag copied: paste it in the search to find this song", 'check'));
+}
 /** ce qu'on peut coller dans la recherche pour tomber pile sur un son : un tag, ou un lien YouTube / Nightloop */
 const exactId = q => tagId(q) || (/^https?:\/\//.test(q || '') ? (q.match(/(?:[?&][vs]=|youtu\.be\/|song\.link\/y\/)([\w-]{11})(?![\w-])/) || [])[1] || '' : '');
 /** fiche complète d'un son à partir de son identifiant */
