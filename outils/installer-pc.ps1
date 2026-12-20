@@ -1,4 +1,4 @@
-﻿# Installe Aura sur ce PC : Python, FFmpeg, les modules, et les raccourcis.
+﻿# Installe Nightloop sur ce PC : Python, FFmpeg, les modules, et les raccourcis.
 $ErrorActionPreference = 'Stop'
 $dir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)   # dossier d'Aura (parent de outils)
 Set-Location $dir
@@ -41,14 +41,14 @@ function Find-Python {
 }
 
 try {
-    Write-Host "Installation d'Aura" -ForegroundColor Magenta
+    Write-Host "Installation de Nightloop" -ForegroundColor Magenta
 
     Write-Step "Python"
     $py = Find-Python
     if (-not $py) {
-        Write-Host "Aura a besoin de Python (gratuit), et il n'est pas installé sur ce PC."
+        Write-Host "Nightloop a besoin de Python (gratuit), et il n'est pas installé sur ce PC."
         $r = Read-Host "L'installer maintenant ? (O/N)"
-        if ($r -notmatch '^\s*([oOyY]|$)') { throw "Installation annulée : Aura ne peut pas fonctionner sans Python." }
+        if ($r -notmatch '^\s*([oOyY]|$)') { throw "Installation annulée : Nightloop ne peut pas lire la musique sans Python." }
         Write-Host "Installation de Python (1 à 2 minutes)..."
         Install-Python
         $py = Find-Python
@@ -62,7 +62,7 @@ try {
         winget install --id yt-dlp.FFmpeg -e --silent --accept-package-agreements --accept-source-agreements
         Write-Host "OK"
     }
-    else { Write-Host "Non installé (winget absent). Aura marche sans, mais ne pourra pas enregistrer en MP3." -ForegroundColor Yellow }
+    else { Write-Host "Non installé (winget absent). Nightloop marche sans, mais ne pourra pas enregistrer en MP3." -ForegroundColor Yellow }
 
     Write-Step "Modules Python"
     & $py -m pip install --upgrade --quiet pip
@@ -80,9 +80,9 @@ try {
     $startMenu = [Environment]::GetFolderPath('Programs')
     $desktop = [Environment]::GetFolderPath('Desktop')
     $links = @(
-        @{ Path = "$desktop\Aura.lnk"; Script = 'Aura.vbs'; Desc = 'Aura - musique' },
-        @{ Path = "$startMenu\Aura.lnk"; Script = 'Aura.vbs'; Desc = 'Aura - musique' },
-        @{ Path = "$startMenu\Quitter Aura.lnk"; Script = 'Quitter Aura.vbs'; Desc = 'Arrêter Aura' }
+        @{ Path = "$desktop\Aura.lnk"; Script = 'Aura.vbs'; Desc = 'Nightloop - musique' },
+        @{ Path = "$startMenu\Aura.lnk"; Script = 'Aura.vbs'; Desc = 'Nightloop - musique' },
+        @{ Path = "$startMenu\Quitter Aura.lnk"; Script = 'Quitter Aura.vbs'; Desc = 'Arrêter Nightloop' }
     )
     foreach ($l in $links) {
         $s = $ws.CreateShortcut($l.Path)
@@ -95,14 +95,14 @@ try {
     }
     Write-Host "OK"
 
-    Write-Step "Aura.exe (icône près de l'horloge)"
+    Write-Step "Nightloop.exe (la fenêtre de l'appli)"
     & (Join-Path $dir 'outils\creer-exe.ps1')
 
-    Write-Host "`nAura est installé !" -ForegroundColor Green
+    Write-Host "`nNightloop est installé !" -ForegroundColor Green
     Write-Host "Lance-le avec l'icône Aura du Bureau, ou tape « Aura » dans la recherche Windows."
-    Write-Host "Au premier lancement, Windows peut demander d'autoriser Python sur le réseau :"
+    Write-Host "Au premier lancement, Windows peut demander d'autoriser Nightloop (ou Python) sur le réseau :"
     Write-Host "coche « Réseaux privés » et clique Autoriser (sinon l'iPhone ne pourra pas se connecter)."
-    $r = Read-Host "`nLancer Aura maintenant ? (O/N)"
+    $r = Read-Host "`nLancer Nightloop maintenant ? (O/N)"
     if ($r -match '^[oOyY]') { Start-Process "$startMenu\Aura.lnk" }
 }
 catch {

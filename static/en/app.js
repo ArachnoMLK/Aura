@@ -3467,7 +3467,7 @@ async function checkNativeUpdate(manual = false) {
     toast(r.state === 'installing' ? "Confirm the installation in Android's window" : `Couldn't update: ${r.error || 'erreur'}`, r.state === 'installing' ? 'download' : 'close');
   });
 }
-function updNone(u) { toast(!u || u.error ? "Can't check for updates right now" : `Nightloop is up to date (1.${u.mine}) ✓`, !u || u.error ? 'close' : 'check'); }
+function updNone(u) { toast(!u || u.error ? "Can't check for updates right now" : `Nightloop is up to date (${vName(u.mine)}) ✓`, !u || u.error ? 'close' : 'check'); }
 const updQs = (force = false) => (force ? 'force=1&' : '') + (S.settings.beta ? 'beta=1' : '');
 function updModal(u, how, run) {
   modal(`<div class="upd"><div class="jam-orb">${icon('download')}</div><h2>${u.pre ? "Test version available" : "Update available"}</h2>

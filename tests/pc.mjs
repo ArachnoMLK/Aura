@@ -266,7 +266,7 @@ if (!only || only.includes('l')) {
 if (!only || only.includes('w')) {
   console.log('\n— Nouveautés 1.41 et affichage');
   await js(`closeModal?.(); 1`); await sleep(600); await js(`store.set('newsSeen', NEWS[0].v - 1); newsCheck(); 1`); await until(`!!document.querySelector('.nw-sleeve')`, 6000); await sleep(600);
-  check('la fenêtre des nouveautés montre la dernière version', await js(`document.querySelector('.nw-sleeve')?.textContent.includes('1.' + NEWS[0].v) && document.querySelectorAll('.nw-it').length >= NEWS[0].items.length`), await js(`document.querySelectorAll('.nw-it').length + ' nouveautés'`));
+  check('la fenêtre des nouveautés montre la dernière version', await js(`document.querySelector('.nw-sleeve')?.textContent.includes(vName(NEWS[0].v)) && document.querySelectorAll('.nw-it').length >= NEWS[0].items.length`), await js(`document.querySelectorAll('.nw-it').length + ' nouveautés'`));
   await shot('t_news'); await js(`closeModal(); 1`);
   for (const [n, W, H] of [['t_np_tel', 390, 800], ['t_np_pc', 1280, 800]]) { await size(W, H); await js(`playList(TT.slice(0, 4), 0, 'Essai'); openNP('cover'); 1`); await sleep(3500); await clean(); await shot(n); await js('closeNP(); 1'); }
   await size(390, 800); await js(`go({ v: 'home' }); 1`); await sleep(2000); await js(`document.querySelector('[data-radio]')?.closest('.section').scrollIntoView(); 1`); await sleep(500); await shot('t_radios_tel');

@@ -37,9 +37,9 @@ Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, Jam 
 
 ## Installer sur le PC (Windows)
 
-1. Télécharge le projet : bouton vert **Code > Download ZIP**, puis décompresse-le (par exemple dans Documents). Ne déplace plus le dossier ensuite.
-2. Double-clique sur **`Installer Aura (PC).bat`**. S'il manque Python, il propose de l'installer. Il ajoute aussi FFmpeg et les modules Python, fabrique `Aura.exe` et crée les raccourcis Bureau / menu Démarrer.
-3. Lance **Aura** depuis le Bureau. Au premier lancement, autorise Python sur les **réseaux privés** (nécessaire pour le téléphone et la Jam).
+1. Télécharge **`Nightloop-windows.zip`** dans les [Releases](../../releases/latest), puis décompresse-le (par exemple dans Documents). Ne déplace plus le dossier ensuite.
+2. Double-clique sur **`Installer Aura (PC).bat`**. S'il manque Python, il propose de l'installer. Python sert seulement à faire tourner `yt-dlp`. Il ajoute aussi FFmpeg et crée les raccourcis Bureau / menu Démarrer.
+3. Lance **Aura** depuis le Bureau. Au premier lancement, autorise Nightloop sur les **réseaux privés** (nécessaire pour le téléphone et la Jam).
 
 Une icône près de l'horloge permet de rouvrir la fenêtre, mettre en pause, changer de titre ou masquer la fenêtre sans couper la musique.
 
@@ -97,8 +97,9 @@ L'APK sort dans `android/Aura.apk` (une clé de signature locale est créée au 
 
 | Dossier / fichier | Rôle |
 |---|---|
-| `server.py`, `music.py`, `sources.py`, `usb.py`, `maj.py`, `jamplus.py`, `tv.py` | serveur Flask du PC (port 5173) |
+| `rust/` | Nightloop pour Windows : le serveur (port 5173), la fenêtre et l'icône dans un seul programme |
+| `server.py` et les autres `.py` | ancien serveur en Python, gardé en secours si Windows refuse `Nightloop.exe` |
 | `static/` | interface (partagée par le PC, l'appli Android et l'iPhone) |
 | `android/` | appli Android (Java) et son script de build |
-| `outils/` | scripts d'installation PC et Android, source d'`Aura.exe` |
+| `outils/` | scripts d'installation PC et Android, fabrication de `Nightloop.exe` (`paquet.py`) |
 | `data/` | tes données (bibliothèque, réglages) : créé au lancement, jamais publié |

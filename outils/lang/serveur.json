@@ -16,5 +16,15 @@
 "Haut-parleur du téléphone": "Phone speaker",
 "Écouteurs filaires": "Wired earphones",
 "Appareil Cast": "Cast device",
-"APK introuvable": "APK not found"
+"APK introuvable": "APK not found",
+"cette version n'a pas de fichier pour Windows": "this version has no file for Windows",
+"Nightloop est déjà à jour": "Nightloop is already up to date",
+"archive incomplète": "incomplete download",
+"Un sondage est déjà en cours": "A poll is already running",
+"Un envoi est déjà en cours.": "A transfer is already running.",
+"Outil adb introuvable sur ce PC (dossier platform-tools).": "adb tool not found on this PC (platform-tools folder).",
+"Aucun téléphone branché. Branche-le en USB, déverrouille-le et autorise le débogage USB.": "No phone connected. Plug it in by USB, unlock it and allow USB debugging.",
+"sauvegarde inconnue": "unknown backup",
+"sauvegarde abîmée": "damaged backup",
+"sauvegarde vide": "empty backup"
 }

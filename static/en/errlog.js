@@ -23,7 +23,7 @@ async function errReport() {
   const st = (typeof S !== 'undefined' && S.settings) || {};
   const lines = [
     `Nightloop report — ${d(Date.now())}`,
-    `Version: ${v ? '1.' + v : 'inconnue'} · ${native ? "Android (app)" : typeof IS_LAN !== 'undefined' && IS_LAN ? "browser linked to the PC" : 'PC'}`,
+    `Version: ${v ? vName(+v) : 'inconnue'} · ${native ? "Android (app)" : typeof IS_LAN !== 'undefined' && IS_LAN ? "browser linked to the PC" : 'PC'}`,
     `Device: ${navigator.userAgent}`,
     `Screen: ${screen.width}×${screen.height} · network: ${navigator.onLine ? "online" : "offline"}${navigator.connection?.effectiveType ? ' (' + navigator.connection.effectiveType + ')' : ''}`,
     `Settings: crossfade ${st.crossfade ?? '?'} s, shuffle ${st.shuffle ? (st.smart ? 'intelligent' : 'oui') : 'non'}, auto radio ${st.autoplay ? 'oui' : 'non'}, rendering ${st.perf || 'auto'}`,

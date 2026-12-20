@@ -21,3 +21,9 @@ outils/platform-tools/
 exemple-story-*.png
 # fabriqué sur chaque PC par outils/creer-exe.ps1
 Aura.exe
+# Nightloop pour Windows (fabriqué par outils/paquet.py)
+Nightloop.exe
+Nightloop-windows.zip
+WebView2Loader.dll
+*.ancien
+rust/target/

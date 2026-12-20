@@ -56,7 +56,7 @@ final class CrashLog {
     /** Numéro de version de l'appli installée. */
     static final class BuildConfigCode {
         static String get(Context c) {
-            try { return "1." + c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode(); }
+            try { return GitHub.vName(c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode()); }
             catch (Throwable e) { return "?"; }
         }
     }

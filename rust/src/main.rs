@@ -1,8 +1,23 @@
-//! Nightloop pour Windows : la fenêtre, l'icône près de l'horloge et les boutons de la barre des tâches.
+//! Nightloop pour Windows : le serveur, la fenêtre, l'icône près de l'horloge et les boutons de la barre des tâches.
 #![windows_subsystem = "windows"]
+#[cfg(test)]
+mod essais;
+mod discord;
+mod etat;
+mod http;
+mod jam;
+mod media;
+#[macro_use]
+mod outils;
+mod raccourcis;
+mod routes;
 mod serveur;
+mod services;
+mod sources;
 mod taskbar;
+mod tele;
 mod win;
+mod ytmusic;
 
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -15,6 +30,14 @@ use tao::window::{Icon, Theme, WindowBuilder};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use wry::{NewWindowResponse, WebContext, WebViewBuilder, WebViewBuilderExtWindows};
+
+pub static PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(5173);
+static LOOP: std::sync::OnceLock<tao::event_loop::EventLoopProxy<Msg>> = std::sync::OnceLock::new();
+/// Arrête Nightloop proprement (la fenêtre note d'abord sa position).
+pub fn quit() {
+    if let Some(p) = LOOP.get() && p.send_event(Msg::Quit).is_ok() { std::thread::sleep(std::time::Duration::from_secs(4)); }
+    std::process::exit(0)
+}
 
 enum Msg { Show, Cmd(&'static str), Hide, Quit, Page(String), Title(String) }
 
@@ -51,12 +74,27 @@ fn main() {
     if args.iter().any(|a| a == "--check") { return }                       // « est-ce que Windows accepte de me lancer ? »
     let port: u16 = std::env::var("NIGHTLOOP_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(5173);
     let url = format!("http://127.0.0.1:{port}");
+    win::quiet_errors();
+    std::panic::set_hook(Box::new(|i| log!("erreur : {i}")));
+    let link = args.iter().find_map(|a| services::parse_link(a));
+    let relaunch = args.iter().any(|a| a == "--relance");
+    let pass = |l: &Option<(&str, Value)>| if let Some((p, b)) = l { serveur::call(port, p, Some(b)); };
+    if args.iter().any(|a| a == "--serveur") {                              // sans fenêtre (essais)
+        if serveur::start(port, None) { loop { std::thread::park() } }
+        return
+    }
     let mut events = EventLoopBuilder::<Msg>::with_user_event().build();
     let proxy = events.create_proxy();
+    let _ = LOOP.set(proxy.clone());
     let p = proxy.clone();
-    if !win::first(move || { let _ = p.send_event(Msg::Show); }) { return }
+    if !win::first(port, relaunch, move || { let _ = p.send_event(Msg::Show); }) { pass(&link); return }
     win::app_id();
-    if !serveur::ensure(port) { return }
+    win::close_old_icon();
+    if !serveur::start(port, None) {
+        win::tell(win::t("Nightloop n'a pas pu démarrer : un autre programme utilise déjà son port (5173).", "Nightloop could not start: another program is already using its port (5173)."));
+        return
+    }
+    pass(&link);
     reprise(&url);
 
     let data = dir().join("data");
@@ -153,5 +191,5 @@ fn main() {
     });
     drop(view);
     drop(tray);
-    serveur::quit(port);
+    std::process::exit(0)
 }

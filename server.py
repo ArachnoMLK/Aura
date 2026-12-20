@@ -3,7 +3,24 @@
 Nightloop — lecteur de musique perso (yt-dlp + Flask).
 Lance : python server.py   puis ouvre http://127.0.0.1:5173
 """
-import os, re, json, time, threading, types, urllib.request, urllib.parse, glob, mimetypes, webbrowser
+import os, subprocess, sys
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def native():
+    """Nightloop.exe (serveur et fenêtre en Rust) est là et Windows accepte de le lancer ?"""
+    exe = os.path.join(BASE_DIR, "Nightloop.exe")
+    try:
+        return exe if os.path.isfile(exe) and os.path.isfile(os.path.join(BASE_DIR, "WebView2Loader.dll")) and subprocess.run([exe, "--check"], timeout=20).returncode == 0 else None
+    except Exception:
+        return None
+
+
+# Ce serveur Python n'est plus qu'un secours, pour les PC où Windows refuse Nightloop.exe (AURA_PYTHON=1 pour le forcer).
+if __name__ == "__main__" and os.name == "nt" and os.environ.get("AURA_PYTHON") != "1" and (_exe := native()):
+    subprocess.Popen([_exe], cwd=BASE_DIR, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    sys.exit()
+import re, json, time, threading, types, urllib.request, urllib.parse, glob, mimetypes, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, request, jsonify, Response, send_file, send_from_directory, abort, stream_with_context
 import yt_dlp
@@ -636,7 +653,7 @@ def app_latest():
     apk = os.path.join(APK_DIR, "Aura.apk")
     if not os.path.exists(apk):
         return None
-    return {"code": code, "name": f"1.{code}", "size": os.path.getsize(apk)}
+    return {"code": code, "name": maj.vname(code), "size": os.path.getsize(apk)}
 
 
 @app.route("/api/errlog")
@@ -2155,6 +2172,10 @@ if __name__ == "__main__":
         threading.Thread(target=tv.watch, daemon=True).start()
         ytup.start()
         backup.start()
+        if os.name == "nt" and not os.path.exists(os.path.join(BASE_DIR, ".git")) and not os.path.isfile(os.path.join(BASE_DIR, "Nightloop.exe")):
+            # mise à jour depuis une version 1.x : on récupère Nightloop.exe, utilisé à la prochaine ouverture
+            subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(BASE_DIR, "outils", "creer-exe.ps1")], cwd=BASE_DIR,
+                             creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     hotkeys.start(_hotkey)
     discord_rpc.start(_presence_state)
     port = PORT

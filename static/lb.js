@@ -28,7 +28,7 @@ async function lbApi(path, { token, body } = {}) {
 
 /* ---------- envoi ---------- */
 function lbTrack(t, d, s) {
-  const info = { media_player: 'Nightloop', submission_client: 'Nightloop', submission_client_version: '1.' + NEWS[0].v };
+  const info = { media_player: 'Nightloop', submission_client: 'Nightloop', submission_client_version: vName(NEWS[0].v) };
   if (d > 0) info.duration_ms = Math.round(d * 1000);
   if (s > 0) info.duration_played = Math.round(s);
   if (/^[\w-]{11}$/.test(t.id)) { info.music_service = 'music.youtube.com'; info.origin_url = 'https://music.youtube.com/watch?v=' + t.id; }

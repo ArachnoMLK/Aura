@@ -139,7 +139,7 @@ async function dgReport() {
 const DG_LAB = { app: 'Appli', modele: 'Modèle', os: 'Système', puce: 'Processeur', cpu_coeurs: 'Cœurs', ram_go: 'Mémoire (Go)', ram_libre_go: 'Mémoire libre (Go)', gpu: 'Carte graphique', ecran: 'Écran', hz: 'Écran (Hz)', sorties: 'Sorties audio', ram_juste: 'Mémoire presque pleine', appli_mo: 'Mémoire prise par Nightloop (Mo)', fermetures: 'Dernières fermetures', reseau: 'Réseau', moteur: 'Moteur web', economie: 'Économie d’énergie', chauffe: 'Chauffe', audio_hz: 'Audio (Hz)', audio_latence_ms: 'Latence audio (ms)' };
 function dgText(r) {
   const val = x => Array.isArray(x) ? x.join(', ') : x === true ? 'oui' : x === false ? 'non' : String(x), u = k => /^fps/.test(k) ? 'images/s' : 'ms';
-  return [`Appareil #${r.id} · Nightloop 1.${r.v} · ${r.jours} jour${r.jours > 1 ? 's' : ''} de mesures`, '', '### Appareil', ...Object.entries(r.appareil).filter(([, x]) => x !== '' && x !== 0).map(([k, x]) => `- ${DG_LAB[k] || k} : ${val(x)}`),
+  return [`Appareil #${r.id} · Nightloop ${vName(r.v)} · ${r.jours} jour${r.jours > 1 ? 's' : ''} de mesures`, '', '### Appareil', ...Object.entries(r.appareil).filter(([, x]) => x !== '' && x !== 0).map(([k, x]) => `- ${DG_LAB[k] || k} : ${val(x)}`),
     '', '### Réglages', Object.entries(r.reglages).map(([k, x]) => `${k} : ${val(x)}`).join(', '),
     '', '### Vitesse (normal / pire cas)', ...(Object.keys(r.mesures).length ? Object.entries(r.mesures).map(([k, [n, a, b]]) => `- ${k} : ${a} / ${b} ${u(k)} (${n} fois)`) : ['- pas encore de mesure']),
     '', '### Boutons les plus utilisés', Object.entries(r.boutons).map(([k, n]) => `${k} ×${n}`).join(', ') || 'aucun',
@@ -157,7 +157,7 @@ function dgUrl(title, r) {
   return u;
 }
 async function diagModal() {
-  const r = await dgReport(), txt = dgText(r), on = diagOn(), url = dgUrl(`[Diagnostic] #${r.id} · ${r.appareil.modele || r.appareil.app} · Nightloop 1.${r.v}`, JSON.parse(JSON.stringify(r)));
+  const r = await dgReport(), txt = dgText(r), on = diagOn(), url = dgUrl(`[Diagnostic] #${r.id} · ${r.appareil.modele || r.appareil.app} · Nightloop ${vName(r.v)}`, JSON.parse(JSON.stringify(r)));
   modal(`<h2>Envoyer un diagnostic</h2>
     <p class="muted">Voici exactement ce qui sera envoyé. GitHub s’ouvre avec le texte déjà rempli : il reste à toucher « Create » (il faut un compte GitHub). La page est publique et ton pseudo GitHub y apparaît.${on ? '' : ' Les mesures sont coupées : seules les infos de l’appareil sont là.'}</p>
     <textarea class="err-rep" readonly aria-label="Diagnostic">${esc(txt)}</textarea>
@@ -177,7 +177,7 @@ function suggestModal() {
     <textarea class="dg-in" id="sg-b" maxlength="1500" rows="5" placeholder="Détails (facultatif)" aria-label="Détails"></textarea>
     <div class="row"><a class="btn solid off" id="sg-send" target="_blank" rel="noopener">${icon('share')}Envoyer sur GitHub</a><button class="btn" id="sg-copy">Copier</button><button class="btn ghost" data-close>Fermer</button></div>`, m => {
     const t = $('#sg-t', m), b = $('#sg-b', m), a = $('#sg-send', m);
-    const body = () => `${b.value.trim() || t.value.trim()}\n\n_#${dgTag()} · ${kind} · Nightloop 1.${NEWS[0].v} · ${window.AuraNative ? 'Android' : 'PC'}_`;
+    const body = () => `${b.value.trim() || t.value.trim()}\n\n_#${dgTag()} · ${kind} · Nightloop ${vName(NEWS[0].v)} · ${window.AuraNative ? 'Android' : 'PC'}_`;
     const sync = () => { const ok = t.value.trim().length >= 3; a.classList.toggle('off', !ok); if (ok) a.href = `${DIAG_REPO}?title=${encodeURIComponent(`[Suggestion] #${dgTag()} · ${t.value.trim()}`)}&body=${encodeURIComponent(body())}`; else a.removeAttribute('href'); };
     t.oninput = b.oninput = sync;
     $$('[data-kind]', m).forEach(x => x.onclick = () => { kind = DG_KINDS[+x.dataset.kind]; $$('[data-kind]', m).forEach(y => y.classList.toggle('on', y === x)); sync(); });

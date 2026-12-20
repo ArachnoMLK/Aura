@@ -3467,7 +3467,7 @@ async function checkNativeUpdate(manual = false) {
     toast(r.state === 'installing' ? 'Confirme l\'installation dans la fenêtre d\'Android' : `Mise à jour impossible : ${r.error || 'erreur'}`, r.state === 'installing' ? 'download' : 'close');
   });
 }
-function updNone(u) { toast(!u || u.error ? 'Impossible de vérifier les mises à jour pour le moment' : `Nightloop est à jour (1.${u.mine}) ✓`, !u || u.error ? 'close' : 'check'); }
+function updNone(u) { toast(!u || u.error ? 'Impossible de vérifier les mises à jour pour le moment' : `Nightloop est à jour (${vName(u.mine)}) ✓`, !u || u.error ? 'close' : 'check'); }
 const updQs = (force = false) => (force ? 'force=1&' : '') + (S.settings.beta ? 'beta=1' : '');
 function updModal(u, how, run) {
   modal(`<div class="upd"><div class="jam-orb">${icon('download')}</div><h2>${u.pre ? 'Version d’essai disponible' : 'Mise à jour disponible'}</h2>

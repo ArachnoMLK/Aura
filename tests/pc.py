@@ -55,7 +55,10 @@ def main():
                 fake = subprocess.Popen([sys.executable, os.path.join(HERE, "fakecast.py"), cert, key, "18009", "18010"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 env["AURA_CAST_HOSTS"] = "127.0.0.1:18009:Enceinte test"
         log = open(os.path.join(tmp, "serveur.log"), "w", encoding="utf-8")
-        srv = subprocess.Popen([sys.executable, "-c", f"import server; server.PORT = {PORT}; import tv; tv.C.PORT = {PORT}; server.app.run(host='127.0.0.1', port={PORT}, threaded=True)"],
+        exe = os.environ.get("AURA_EXE")             # serveur en Rust (Nightloop.exe) ; sinon le serveur Python de secours
+        if exe:
+            env.update(AURA_LOCAL_ONLY="1", AURA_NO_DISCORD="1", AURA_NO_HOTKEYS="1", NIGHTLOOP_DIR=copy, NIGHTLOOP_PORT=str(PORT))
+        srv = subprocess.Popen([exe, "--serveur"] if exe else [sys.executable, "-c", f"import server; server.PORT = {PORT}; import tv; tv.C.PORT = {PORT}; server.app.run(host='127.0.0.1', port={PORT}, threaded=True)"],
                                cwd=copy, env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
             if not up():

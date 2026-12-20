@@ -7,7 +7,7 @@ link = sys.argv[1] if len(sys.argv) > 1 else ""
 m = re.match(r"^aura://jam/([\d.]{7,15}:\d{2,5})/([A-Z0-9]{6})/?$", link)
 son = re.match(r"^aura://s/([\w-]{11})/?$", link)
 if m or son:
-    exe = os.path.join(BASE, "Aura.exe")
+    exe = next((e for e in (os.path.join(BASE, n) for n in ("Nightloop.exe", "Aura.exe")) if os.path.isfile(e)), "")
     if os.path.isfile(exe):
         subprocess.Popen([exe], cwd=BASE)                        # démarre Aura, ou remet sa fenêtre devant
     else:

@@ -6,7 +6,14 @@
    (Chargé avant app.js.)
    ===================================================================== */
 'use strict';
+/* Nom d'une version : 1.0 à 1.59, puis 2.0 à partir du numéro 60 (le numéro interne continue de monter de 1 en 1). */
+const vName = n => n < 60 ? `1.${n}` : `2.${n - 60}`;
 const NEWS = [
+  { v: 60, items: [['sparkle', 'Nightloop 2.0', "On Windows, the app has been completely rewritten in Rust: one small program, faster to open and to search, and much lighter on memory."],
+    ['devices', "A real window", "Nightloop has its own window, which keeps its size and position. Music keeps playing when you close it: the icon near the clock opens it again."],
+    ['next', "Taskbar buttons", "Hover over the Nightloop icon: previous, pause and next are right there, without opening the window."],
+    ['share', "The song tag within reach", "In the full player, a small button shows the song’s tag. One tap copies it."]],
+    fix: ["On first launch, Windows may ask to allow Nightloop on the network: accept private networks, otherwise your phone will no longer see the PC.", "The Pioneer frame is now reserved for those who were here before 2.0. Thank you!"] },
   { v: 53, items: [['sparkle', "Aura becomes Nightloop", "New name and new logo: a loop shaped like a crescent moon. Same app, with your music, accounts and settings."]], fix: ["Downloaded music stays in the Music/Aura folder: nothing to move.", "Links already shared still work."] },
   { v: 52, items: [['alarm', "A real alarm", "On Android, it rings even with the app closed and the screen locked, with its own screen. Separate volume, gentle rise, snooze and a backup ringtone: Settings > Wake up to music."],
     ['globe', "Français", "The app also exists in French: Settings > Language."],
@@ -52,9 +59,9 @@ function newsOpen(since = NEWS[0].v - 1, { all = false } = {}) {
   const l = NEWS.filter(n => n.v > since);
   const block = n => (n.items || []).map(([ic, t, d]) => `<div class="nw-it">${icon(ic)}<div><b>${esc(t)}</b><p>${esc(d)}</p></div></div>`).join('')
     + (n.fix?.length ? `<div class="nw-it">${icon('check')}<div><b>Fixed</b>${n.fix.map(f => `<p>${esc(f)}</p>`).join('')}</div></div>` : '');
-  const body = l.length > 1 ? l.map(n => `<h3 class="nw-v">Version 1.${n.v}</h3>${block(n)}`).join('') : l.map(block).join('');
+  const body = l.length > 1 ? l.map(n => `<h3 class="nw-v">Version ${vName(n.v)}</h3>${block(n)}`).join('') : l.map(block).join('');
   const title = all ? "Version history" : l.length > 1 ? `${l.length} updates at once` : "What's new in Nightloop";
-  modal(`<div class="nw"><div class="nw-art" aria-hidden="true"><div class="nw-disc"><i></i></div><div class="nw-sleeve"><span>nightloop</span><b>1.${NEWS[0].v}</b></div></div>
+  modal(`<div class="nw"><div class="nw-art" aria-hidden="true"><div class="nw-disc"><i></i></div><div class="nw-sleeve"><span>nightloop</span><b>${vName(NEWS[0].v)}</b></div></div>
     <div class="nw-txt"><h2>${title}</h2>
       <div class="nw-list" tabindex="0">${body}</div>
       <button class="btn solid" data-close>${all ? "Close" : "Let's go"}</button></div></div>`, m => $('.nw .btn', m).focus({ preventScroll: true }));

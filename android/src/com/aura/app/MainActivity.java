@@ -456,7 +456,7 @@ public class MainActivity extends Activity {
         /** Langue choisie dans l'interface : « fr » ou « en ». */
         @JavascriptInterface public void lang(String l) { if ("fr".equals(l) || "en".equals(l)) Lang.set(MainActivity.this, l); }
 
-        @JavascriptInterface public String version() { return "1." + versionCode(); }
+        @JavascriptInterface public String version() { return GitHub.vName(versionCode()); }
 
         @JavascriptInterface public void notify(String title, String text) {
             android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);

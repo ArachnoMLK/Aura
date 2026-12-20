@@ -12,6 +12,9 @@ public final class GitHub {
     private static boolean lastBeta;
 
     /** {code, name, size, url} ou null (hors ligne, pas d'APK dans la release…). Gardé 10 min en mémoire. */
+    /** 1.0 à 1.59, puis 2.0 à partir du numéro 60 (les étiquettes GitHub restent v1.numéro). */
+    public static String vName(long code) { return code < 60 ? "1." + code : "2." + (code - 60); }
+
     public static JsonObject latest(boolean force) { return latest(force, false); }
 
     /** beta : prend aussi les versions d'essai (« pre-release » sur GitHub). */
@@ -33,7 +36,7 @@ public final class GitHub {
             for (Object o : rel.getArray("assets")) {
                 JsonObject a = (JsonObject) o;
                 if (!"Aura.apk".equals(a.getString("name"))) continue;
-                last = J.o("code", Integer.parseInt(tag.substring(3)), "name", tag.substring(1), "size", a.getLong("size"),
+                last = J.o("code", Integer.parseInt(tag.substring(3)), "name", vName(Integer.parseInt(tag.substring(3))), "size", a.getLong("size"),
                         "url", "https://github.com/" + REPO + "/releases/download/" + tag + "/Aura.apk",
                         "pre", rel.getBoolean("prerelease", false));
                 lastAt = System.currentTimeMillis();

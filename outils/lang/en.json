@@ -1810,5 +1810,18 @@
 "La musique téléchargée reste dans le dossier Musique/Aura : rien à déplacer.": "Downloaded music stays in the Music/Aura folder: nothing to move.",
 "Les liens déjà partagés marchent toujours.": "Links already shared still work.",
 "Tag du son": "Song tag",
-"Tag copié : colle-le dans la recherche pour retrouver ce son": "Tag copied: paste it in the search to find this song"
+"Tag copié : colle-le dans la recherche pour retrouver ce son": "Tag copied: paste it in the search to find this song",
+"Appareil #{0} · Nightloop {1} · {2} jour{3} de mesures": "Device #{0} · Nightloop {1} · {2} day{3} of measurements",
+"Nightloop 2.0": "Nightloop 2.0",
+"Sur Windows, l’appli a été entièrement réécrite en Rust : un seul petit programme, plus rapide à ouvrir et à chercher, et bien plus léger en mémoire.": "On Windows, the app has been completely rewritten in Rust: one small program, faster to open and to search, and much lighter on memory.",
+"Une vraie fenêtre": "A real window",
+"Nightloop a sa propre fenêtre, qui garde sa taille et sa place. La musique continue quand tu la fermes : l’icône près de l’horloge la rouvre.": "Nightloop has its own window, which keeps its size and position. Music keeps playing when you close it: the icon near the clock opens it again.",
+"Boutons dans la barre des tâches": "Taskbar buttons",
+"Passe la souris sur l’icône de Nightloop : précédent, pause et suivant sont là, sans ouvrir la fenêtre.": "Hover over the Nightloop icon: previous, pause and next are right there, without opening the window.",
+"Le tag du son à portée de main": "The song tag within reach",
+"Dans le lecteur en grand, un petit bouton montre le tag du son. Un toucher le copie.": "In the full player, a small button shows the song’s tag. One tap copies it.",
+"Au premier lancement, Windows peut demander d’autoriser Nightloop sur le réseau : accepte les réseaux privés, sinon ton téléphone ne verra plus le PC.": "On first launch, Windows may ask to allow Nightloop on the network: accept private networks, otherwise your phone will no longer see the PC.",
+"Le cadre Pionnier est maintenant réservé à ceux qui étaient là avant la 2.0. Merci à eux !": "The Pioneer frame is now reserved for those who were here before 2.0. Thank you!",
+"Version {0}": "Version {0}",
+"Nightloop est à jour ({0}) ✓": "Nightloop is up to date ({0}) ✓"
 }

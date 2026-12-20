@@ -25,6 +25,11 @@ def mine():
         return 0
 
 
+def vname(code):
+    """1.0 à 1.59, puis 2.0 à partir du numéro 60 (les étiquettes GitHub restent v1.<numéro>)."""
+    return f"1.{code}" if code < 60 else f"2.{code - 60}"
+
+
 def _newest(rels):
     """La release la plus récente (numéro le plus haut) parmi une liste, brouillons exclus."""
     best = None
@@ -48,7 +53,7 @@ def check(force=False, beta=False):
         _last.update(at=time.time(), tag=tag, beta=beta, pre=bool(rel.get("prerelease")))
     code = int(_last["tag"][3:])
     # un dossier Git est une copie de travail : on ne l'écrase jamais
-    return {"mine": mine(), "code": code, "name": f"1.{code}", "available": code > mine(), "pre": _last["pre"],
+    return {"mine": mine(), "code": code, "name": vname(code), "available": code > mine(), "pre": _last["pre"],
             "dev": os.path.exists(os.path.join(ROOT, ".git"))}
 
 

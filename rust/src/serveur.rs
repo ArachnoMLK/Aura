@@ -1,37 +1,39 @@
-//! Démarre et arrête le serveur de Nightloop.
-use crate::{dir, win};
+//! Démarre le serveur dans le même programme, en prenant la place de l'ancien serveur Python s'il tourne encore.
+use crate::outils::*;
+use crate::{PORT, discord, http, jam, media, raccourcis, routes, services, tele, win};
+use serde_json::Value;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
 
-/// Petite requête vers notre propre serveur ; renvoie le code HTTP.
-fn call(port: u16, method: &str, path: &str) -> Option<u16> {
+/// Petite requête vers un serveur de ce PC ; renvoie le code HTTP.
+pub fn call(port: u16, path: &str, body: Option<&Value>) -> Option<u16> {
     let mut s = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(800)).ok()?;
     s.set_read_timeout(Some(Duration::from_millis(2500))).ok()?;
-    write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").ok()?;
+    let b = body.map(|b| b.to_string()).unwrap_or_default();
+    write!(s, "{} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", if body.is_some() { "POST" } else { "GET" }, b.len()).ok()?;
     let mut b = [0u8; 64];
     let n = s.read(&mut b).ok()?;
     std::str::from_utf8(&b[..n]).ok()?.split(' ').nth(1)?.parse().ok()
 }
-pub fn alive(port: u16) -> bool { call(port, "GET", "/api/app/latest").is_some() }
-pub fn quit(port: u16) { call(port, "POST", "/api/quit"); }
 
-fn works(py: &str) -> bool { win::hidden(py).args(["-c", "import sys; sys.exit(sys.version_info < (3, 9))"]).status().is_ok_and(|s| s.success()) }
-
-pub fn ensure(port: u16) -> bool {
-    if alive(port) { return true }
-    let install = |why: &str| {
-        if win::ask(why) { let _ = std::process::Command::new("powershell").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(dir().join("outils").join("installer-pc.ps1")).spawn(); }
-        false
-    };
-    let saved = std::fs::read_to_string(dir().join("python.txt")).unwrap_or_default();
-    let Some(py) = [saved.trim(), "python"].into_iter().find(|p| !p.is_empty() && works(p)).map(String::from) else {
-        return install("Nightloop a besoin de Python (gratuit), et il n'est pas installé sur ce PC.\n\nL'installer maintenant ?");
-    };
-    let _ = std::fs::create_dir_all(dir().join("data"));
-    let Ok(log) = std::fs::File::create(dir().join("data").join("server.log")) else { return false };
-    let Ok(log2) = log.try_clone() else { return false };
-    let _ = win::hidden(&py).arg("server.py").current_dir(dir()).env("PYTHONIOENCODING", "utf-8").env("AURA_NO_BROWSER", "1").stdout(log).stderr(log2).spawn();
-    for _ in 0..90 { std::thread::sleep(Duration::from_millis(500)); if alive(port) { return true } }
-    install("Nightloop n'a pas réussi à démarrer (détails dans data\\server.log).\n\nRelancer l'installation pour réparer ?")
+/// Vrai quand le serveur répond sur son port.
+pub fn start(port: u16, link: Option<Value>) -> bool {
+    PORT.store(port, SeqCst);
+    let local = env("AURA_LOCAL_ONLY") == "1";
+    if call(port, "/api/app/latest", None).is_some() { call(port, "/api/quit", Some(&Value::Null)); sleep(0.9); }        // ancien serveur Python
+    for d in ["data", "cache"] { let _ = std::fs::create_dir_all(crate::dir().join(d)); }
+    log!("Nightloop {} démarre", services::vname(services::mine()));
+    if let Some(l) = link { jam::hand_link(l) }
+    let (tx, rx) = std::sync::mpsc::channel();
+    spawn(move || http::serve(port, local, routes::route, tx));
+    if !rx.recv().unwrap_or(false) { log!("le port {port} est pris"); return false }
+    if !local { services::register_links(); services::discovery(); tele::watch(); media::keep_fresh(); services::daily_backup(); }
+    raccourcis::start();
+    discord::start();
+    spawn(|| if !media::ready() && win::ask(win::t("Nightloop a besoin de Python et de yt-dlp (gratuits) pour lire la musique, et ils manquent sur ce PC.\n\nLes installer maintenant ?", "Nightloop needs Python and yt-dlp (free) to play music, and they are missing on this PC.\n\nInstall them now?")) {
+        let _ = std::process::Command::new("powershell").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(crate::dir().join("outils").join("installer-pc.ps1")).spawn();
+    });
+    true
 }
