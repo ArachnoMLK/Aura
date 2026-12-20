@@ -536,7 +536,7 @@ if (!only || only.includes('1')) {
       const tok = (p.headers?.Authorization || '').slice(6), b = p.body ? JSON.parse(p.body) : null; LBF.log.push({ u, tok, b });
       if (LBF.mode === 'panne') throw new TypeError('Failed to fetch');
       if (u.includes('validate-token')) return J(tok === GOOD ? { code: 200, valid: true, user_name: 'essai_lb' } : { code: 200, valid: false });
-      if (u.includes('submit-listens')) { if (tok !== GOOD || LBF.mode === '401') return J({ code: 401 }, 401); if (b.payload.some(x => x.track_metadata.track_name === 'CASSE')) return J({ code: 400 }, 400); return J({ status: 'ok' }); }
+      if (u.includes('submit-listens')) { if (tok !== GOOD || LBF.mode === '401') return J({ code: 401 }, 401); if (LBF.mode === 'mail') return J({ code: 401, error: 'The listens were rejected because your MetaBrainz account does not have a verified email address.' }, 401); if (b.payload.some(x => x.track_metadata.track_name === 'CASSE')) return J({ code: 400 }, 400); return J({ status: 'ok' }); }
       if (u.includes('/stats/')) return J({ payload: { artists: [{ artist_name: 'Stromae', listen_count: 40 }, { artist_name: 'Angèle', listen_count: 12 }, { artist_name: 'Rare', listen_count: 1 }] } });
       if (u.includes('/cf/')) return LBF.recs === 204 ? J(null, 204) : J({ payload: { mbids: window.LBT.map((t, i) => ({ recording_mbid: '00000000-0000-4000-8000-00000000000' + i, score: 1 })) } });
       if (u.includes('/metadata/')) return J(Object.fromEntries(window.LBT.map((t, i) => ['00000000-0000-4000-8000-00000000000' + i, { recording: { name: t.title }, artist: { name: t.artist } }])));
@@ -564,7 +564,7 @@ if (!only || only.includes('1')) {
   check('quelques secondes : ça ne compte pas comme une écoute', await js(`sent().length === 0`));
   await js(`RX.cur.s = 239; 1`); await sleep(9000);
   const e1 = await js(`({ n: sent().length, l: sent()[0], t: RX.cur.t })`);
-  check('assez entendu : envoyé une fois, avec titre, artiste et heure de début', e1?.n === 1 && e1.l.listened_at === e1.t && !!e1.l.track_metadata.artist_name && e1.l.track_metadata.additional_info.submission_client === 'Aura', JSON.stringify(e1?.l));
+  check('assez entendu : envoyé une fois, avec titre, artiste et heure de début', e1?.n === 1 && e1.l.listened_at === e1.t && !!e1.l.track_metadata.artist_name && e1.l.track_metadata.additional_info.submission_client === 'Nightloop', JSON.stringify(e1?.l));
   await js(`next(); 1`); await sleep(6000); check('passer au suivant ne le renvoie pas', await js(`sent().length === 1`));
   const faux = (n, t = 'Son') => `({ x: 'abcdefghij${n}', t: ${1790000000 + n}, s: 200, dur: 220, tr: { id: 'abcdefghij${n}', title: '${t} ${n}'.replace('CASSE ${n}', 'CASSE'), artist: 'Artiste' } })`;
   await js(`setPaused(true); E.pause(); LBF.mode = 'panne'; LBF.log.length = 0; lbListen(${faux(1)}); 1`); await sleep(700); await js(`lbListen(${faux(2)}); 1`); await sleep(500);
@@ -580,6 +580,12 @@ if (!only || only.includes('1')) {
   await js(`S.hist.unshift(['vieuxson001', Math.round((lbState().at - 90000) / 60), 210, 'Vieil artiste', 'Vieux son', ''], ['vieuxson002', Math.round((lbState().at - 80000) / 60), 12, 'Vieil artiste', 'Passé vite', '']); go({ v: 'settings' }); 1`); await sleep(1200);
   await js(`LBF.log.length = 0; document.querySelector('#lb-past').click(); 1`); await sleep(400);
   check('écoutes d’avant : confirmation demandée, rien envoyé avant', await js(`/publiées/.test(document.querySelector('.modal').textContent) && sent().length === 0`));
+  await js(`LBF.mode = 'mail'; document.querySelector('#lb-go').click(); 1`); await sleep(900); await shot('lb-email');
+  check('e-mail pas confirmé : la vraie raison est dite, rien n’est marqué envoyé', await js(`/e-mail/.test(document.querySelector('.modal .lb-err')?.textContent) && !lbState().past && !lbState().bad && !document.querySelector('#lb-go').disabled`));
+  await js(`lbListen(${faux(8)}); 1`); await sleep(900);
+  check('e-mail pas confirmé : le code reste bon et l’écoute attend, expliqué dans les Réglages', await js(`lbOn() && lbState().mail === 1 && lbState().q.length === 1 && /Confirme ton adresse/.test(lbSettingsHTML())`));
+  await js(`LBF.mode = 'ok'; LB.wait = LB.fail = 0; lbFlush(); 1`); await sleep(900);
+  check('e-mail confirmé : l’écoute en attente part, l’avertissement disparaît', await js(`lbState().q.length === 0 && !lbState().mail && sent().some(x => x.track_metadata.track_name === 'Son 8')`));
   await js(`document.querySelector('#lb-go').click(); 1`); await until(`lbState().past === 1`, 10000); await sleep(800);
   check('elles partent avec leur date, sans les sons passés vite, une seule fois', await js(`sent().some(x => x.track_metadata.track_name === 'Vieux son' && x.listened_at < lbState().at) && !sent().some(x => x.track_metadata.track_name === 'Passé vite') && !document.querySelector('#lb-past')`));
   await js(`document.querySelector('#lb-sw').click(); LBF.log.length = 0; lbListen(${faux(6)}); 1`); await sleep(900);

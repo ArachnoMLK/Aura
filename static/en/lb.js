@@ -27,6 +27,17 @@ async function lbApi(path, { token, body } = {}) {
 }
 
 /* ---------- envoi ---------- */
+/** ListenBrainz accepte le code d'un compte dont l'adresse e-mail n'est pas confirmée, mais refuse ses écoutes (401 aussi) */
+const lbMail = r => r?.st === 401 && /e-?mail/i.test(r.j?.error || ''), lbPaused = r => r?.st === 401 && /paused/i.test(r.j?.error || '');
+/** raison d'un refus, en clair */
+function lbWhy(r) {
+  if (lbMail(r)) return "ListenBrainz is waiting for you to confirm your email address. Open the message you got when you signed up, then try again.";
+  if (lbPaused(r)) return "ListenBrainz has paused your account: contact them through their site.";
+  if (r?.st === 401) return "ListenBrainz rejected your code. Disconnect, then enter it again.";
+  if (r?.st === 429) return "ListenBrainz asks you to wait a little. Try again in a minute.";
+  if (r?.st) return `ListenBrainz refused the listens (error ${r.st}). Try again later.`;
+  return "ListenBrainz isn't answering. Check your connection, then try again.";
+}
 function lbTrack(t, d, s) {
   const info = { media_player: 'Nightloop', submission_client: 'Nightloop', submission_client_version: vName(NEWS[0].v) };
   if (d > 0) info.duration_ms = Math.round(d * 1000);
@@ -54,7 +65,8 @@ async function lbFlush() {
   try {
     const r = await lbApi('/1/submit-listens', { token: s.token, body: { listen_type: l.length > 1 ? 'import' : 'single', payload: l } });
     if (!here()) return;
-    if (r.st === 200) { drop(l.length); s.sent = (s.sent || 0) + l.length; LB.fail = 0; LB.one = false; }
+    if (r.st === 200) { drop(l.length); s.sent = (s.sent || 0) + l.length; LB.fail = 0; LB.one = false; delete s.mail; }
+    else if (lbMail(r) || lbPaused(r)) { if (!s.mail) toast(lbWhy(r), 'close'); s.mail = lbMail(r) ? 1 : 2; lbSave(); throw r; }   // le code est bon : les écoutes attendent ici
     else if (r.st === 401) { s.bad = 1; toast("ListenBrainz refuses your code: enter it again in Settings", 'close'); }
     else if (r.st === 400) {                                                          // une écoute mal formée ne doit pas bloquer les autres : on les envoie une par une
       if (l.length === 1) drop(1);
@@ -89,7 +101,7 @@ async function lbConnect(token) {
   if (r.st !== 200) throw "ListenBrainz isn't answering properly. Try again later.";
   if (!r.j?.valid || !r.j.user_name) throw "Code refused by ListenBrainz. Check that it's complete and up to date.";
   const old = lbState(), same = old.user === r.j.user_name;
-  LB.s = { ...(same ? old : {}), token, user: r.j.user_name, on: true, at: same && old.at || rxNowS(), q: same ? old.q || [] : [] }; delete LB.s.bad; LB.wait = LB.fail = 0;
+  LB.s = { ...(same ? old : {}), token, user: r.j.user_name, on: true, mail: 0, at: same && old.at || rxNowS(), q: same ? old.q || [] : [] }; delete LB.s.bad; LB.wait = LB.fail = 0;
   lbSave(); lbFlush(); lbRefresh(true);
   return LB.s.user;
 }
@@ -115,7 +127,7 @@ async function lbSendPast(tell) {
     if (LB.s !== s) return 0; if (r.st !== 200) throw r;
     tell?.(Math.min(l.length, i + 200), l.length); await sleep(1200);
   }
-  s.past = 1; s.sent = (s.sent || 0) + l.length; lbSave(); return l.length;
+  s.past = 1; delete s.mail; s.sent = (s.sent || 0) + l.length; lbSave(); return l.length;
 }
 
 /* ---------- retour : tes artistes et des sons conseillés ---------- */
@@ -174,7 +186,8 @@ function lbSettingsHTML() {
   const row = (t, d, b) => `<div class="set-row"><div class="lab"><b>${t}</b><small>${d}</small></div>${b}</div>`;
   return `<div class="set-group" id="lb-set"><h2>ListenBrainz</h2>${!s.token || s.bad
     ? row(s.bad ? "Code refused" : "Keep a log of what you play", `${s.bad ? "Your code is no longer valid: enter a new one." : "Statistics and recommended songs, with a ListenBrainz account. Your plays will be publicly visible under your ListenBrainz username."}`, "<button class=\"btn\" id=\"lb-link\">Connect</button>")
-    : row(`Connected: ${esc(s.user)}`, `${s.sent || 0} play${s.sent > 1 ? 's' : ''} sent from this device${n ? `, ${n} waiting` : ''}. A song counts once you've heard half of it, or 4 minutes.`, "<button class=\"btn\" id=\"lb-out\">Disconnect</button>")
+    : (s.mail ? row("Listens waiting", s.mail === 1 ? "Confirm your email address: ListenBrainz sent you a message when you signed up. Your listens will then be sent automatically." : "ListenBrainz has paused your account: contact them through their site.", "<a class=\"btn\" href=\"https://listenbrainz.org/settings/\" target=\"_blank\" rel=\"noopener\">Open</a>") : '')
+      + row(`Connected: ${esc(s.user)}`, `${s.sent || 0} play${s.sent > 1 ? 's' : ''} sent from this device${n ? `, ${n} waiting` : ''}. A song counts once you've heard half of it, or 4 minutes.`, "<button class=\"btn\" id=\"lb-out\">Disconnect</button>")
       + row("Send my plays", "Turn off to listen without it showing on your profile.", `<button class="switch ${s.on !== false ? 'on' : ''}" id="lb-sw"></button>`)
       + (past && s.on !== false ? row("Earlier plays", `${past} play${past > 1 ? 's' : ''} from your Nightloop history can be added, once only.`, "<button class=\"btn\" id=\"lb-past\">Add</button>") : '')}</div>`;
 }
@@ -188,7 +201,11 @@ function lbSettingsBind(v) {
     $('#lb-go', m).onclick = async e => {
       const b = e.currentTarget; b.disabled = true;
       try { const n = await lbSendPast((a, z) => { b.textContent = `${a} / ${z}`; }); closeModal(); toast(`${n} plays added`, 'check'); again(); }
-      catch { b.disabled = false; b.textContent = "Try again"; toast("Sending interrupted. Nothing will be counted twice if you try again.", 'close'); }
+      catch (x) {
+        b.disabled = false; b.textContent = "Try again";
+        let w = $('.lb-err', m); if (!w) { w = document.createElement('p'); w.className = 'lb-err'; w.setAttribute('role', 'alert'); b.parentElement.before(w); }
+        w.textContent = lbWhy(x);
+      }
     };
   }));
 }

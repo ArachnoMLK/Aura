@@ -9,6 +9,8 @@
 /* Nom d'une version : 1.0 à 1.59, puis 2.0 à partir du numéro 60 (le numéro interne continue de monter de 1 en 1). */
 const vName = n => n < 60 ? `1.${n}` : `2.${n - 60}`;
 const NEWS = [
+  { v: 61, items: [['sparkle', "Clearer ListenBrainz", "If your listens are rejected, Nightloop tells you why and what to do, such as confirming your email address."]],
+    fix: ["On phones, the number of downloaded songs now correctly says “on your phone”."] },
   { v: 60, items: [['sparkle', 'Nightloop 2.0', "On Windows, the app has been completely rewritten in Rust: one small program, faster to open and to search."],
     ['devices', "A real window", "Nightloop has its own window, which keeps its size and position. Music keeps playing when you close it: the icon near the clock opens it again."],
     ['next', "Taskbar buttons", "Hover over the Nightloop icon: previous, pause and next are right there, without opening the window."],

@@ -1823,5 +1823,16 @@
 "Au premier lancement, Windows peut demander d’autoriser Nightloop sur le réseau : accepte les réseaux privés, sinon ton téléphone ne verra plus le PC.": "On first launch, Windows may ask to allow Nightloop on the network: accept private networks, otherwise your phone will no longer see the PC.",
 "Le cadre Pionnier est maintenant réservé à ceux qui étaient là avant la 2.0. Merci à eux !": "The Pioneer frame is now reserved for those who were here before 2.0. Thank you!",
 "Version {0}": "Version {0}",
-"Nightloop est à jour ({0}) ✓": "Nightloop is up to date ({0}) ✓"
+"Nightloop est à jour ({0}) ✓": "Nightloop is up to date ({0}) ✓",
+"ListenBrainz plus clair": "Clearer ListenBrainz",
+"Si tes écoutes sont refusées, Nightloop dit pourquoi et quoi faire, par exemple confirmer ton adresse e-mail.": "If your listens are rejected, Nightloop tells you why and what to do, such as confirming your email address.",
+"Sur téléphone, le nombre de titres téléchargés indique bien « sur ton téléphone ».": "On phones, the number of downloaded songs now correctly says “on your phone”.",
+"ListenBrainz attend que tu confirmes ton adresse e-mail. Ouvre le message reçu à l’inscription, puis réessaie.": "ListenBrainz is waiting for you to confirm your email address. Open the message you got when you signed up, then try again.",
+"ListenBrainz a mis ton compte en pause : contacte-les depuis leur site.": "ListenBrainz has paused your account: contact them through their site.",
+"ListenBrainz refuse ton code. Déconnecte-toi, puis remets-le.": "ListenBrainz rejected your code. Disconnect, then enter it again.",
+"ListenBrainz demande d’attendre un peu. Réessaie dans une minute.": "ListenBrainz asks you to wait a little. Try again in a minute.",
+"ListenBrainz a refusé l’envoi (erreur {0}). Réessaie plus tard.": "ListenBrainz refused the listens (error {0}). Try again later.",
+"Écoutes en attente": "Listens waiting",
+"Confirme ton adresse e-mail : ListenBrainz t’a envoyé un message à l’inscription. Tes écoutes partiront ensuite toutes seules.": "Confirm your email address: ListenBrainz sent you a message when you signed up. Your listens will then be sent automatically.",
+"{0} MP3 sur ton téléphone": "{0} MP3s on your phone"
 }

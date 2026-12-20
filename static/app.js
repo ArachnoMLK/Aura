@@ -1597,7 +1597,7 @@ function viewLibrary(v) {
   const of = (k, l) => !libKind || libKind === k ? l : [], pls = plSorted();
   const cards = [...of('pl', [
     linkCard(specialCover('liked'), 'Titres likés', `${S.liked.length} titre${S.liked.length > 1 ? 's' : ''}`, { v: 'collection', kind: 'liked' }, 0),
-    linkCard(specialCover('downloads'), 'Téléchargés', `${dls.length} MP3 sur ton PC`, { v: 'collection', kind: 'downloads' }, 1),
+    linkCard(specialCover('downloads'), 'Téléchargés', STANDALONE ? `${dls.length} MP3 sur ton téléphone` : `${dls.length} MP3 sur ton PC`, { v: 'collection', kind: 'downloads' }, 1),
     linkCard(specialCover('history'), 'Historique', `${S.recents.length} écoutes récentes`, { v: 'collection', kind: 'history' }, 2),
     ...pls.map((p, i) => linkCard(plCover(p), p.name, `${p.pin ? '📌 ' : ''}Playlist · ${p.tracks.length} titre${p.tracks.length > 1 ? 's' : ''}`, { v: 'collection', kind: 'playlist', id: p.id }, i + 3)),
     ]),
