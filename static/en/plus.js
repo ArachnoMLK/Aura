@@ -158,8 +158,63 @@ function tapFx(b) {
   s.style.animation = 'none'; void s.getBoundingClientRect(); s.style.animation = `fx-${TAP_FX[k]} .42s cubic-bezier(.3,1.5,.5,1)`;
   s.addEventListener('animationend', () => { s.style.animation = ''; }, { once: true });
 }
+/* ---------- déplacer un son dans la file d'attente ----------
+   Souris : on attrape la ligne. Doigt : la poignée à droite (le reste de la ligne fait défiler). Clavier : flèches sur la poignée. */
+let qDrag = null;
+function queueDrag() {
+  const box = () => $('#rp-body');
+  const start = e => {
+    const d = qDrag, q = $('#rp-q'); d.on = true; d.rows = $$('.mini-row', q).map(el => ({ el, y: el.offsetTop, h: el.offsetHeight }));
+    d.k = d.rows.findIndex(x => x.el === d.el); d.to = d.k; d.s0 = box().scrollTop; d.t = lists.rpq.tracks[+d.el.dataset.q];
+    d.el.classList.add('q-drag'); q.classList.add('q-live'); document.body.classList.add('q-moving'); if (e.pointerType !== 'mouse') navigator.vibrate?.(10);
+    d.raf = requestAnimationFrame(tick);
+  };
+  const place = () => {
+    const d = qDrag, me = d.rows[d.k], dy = d.cy - d.y + box().scrollTop - d.s0, lo = d.rows[0].y - me.y - 8, last = d.rows[d.rows.length - 1], hi = last.y + last.h - me.y - me.h + 8, m = Math.max(lo, Math.min(hi, dy));
+    d.el.style.transform = `translateY(${m}px)`;
+    const top = me.y + m, bot = top + me.h; let to = d.k;
+    while (to > 0 && top < d.rows[to - 1].y + d.rows[to - 1].h / 2) to--;
+    while (to < d.rows.length - 1 && bot > d.rows[to + 1].y + d.rows[to + 1].h / 2) to++;
+    if (to === d.to) return; d.to = to;
+    d.rows.forEach((x, i) => { if (i !== d.k) x.el.style.transform = i > d.k && i <= to ? `translateY(${-me.h}px)` : i < d.k && i >= to ? `translateY(${me.h}px)` : ''; });
+  };
+  const tick = () => {                                           // près d'un bord, la file défile toute seule
+    if (!qDrag?.on) return; const b = box(), r = b.getBoundingClientRect(), a = qDrag.cy - r.top, z = r.bottom - qDrag.cy, v = a < 60 ? -(60 - a) / 5 : z < 60 ? (60 - z) / 5 : 0;
+    if (v) { const s = b.scrollTop; b.scrollTop = s + Math.max(-14, Math.min(14, v)); if (b.scrollTop !== s) place(); }
+    qDrag.raf = requestAnimationFrame(tick);
+  };
+  const stop = ok => {
+    const d = qDrag; if (!d) return; qDrag = null; if (!d.on) return;
+    cancelAnimationFrame(d.raf); swipeEat = performance.now() + 300; document.body.classList.remove('q-moving');
+    const l = lists.rpq.tracks, at = i => l[+d.rows[i]?.el.dataset.q], nx = at(d.to > d.k ? d.to + 1 : d.to), pv = at(d.to > d.k ? d.to : d.to - 1), s = box().scrollTop;
+    const up = remoteDev() ? M?.up || [] : upcoming(), find = t => { const i = up.indexOf(t); return i >= 0 || !t ? i : up.findIndex(x => x.id === t.id); }, from = find(d.t);      // la file a pu avancer pendant le geste
+    let to = -1;
+    if (ok && d.to !== d.k && from >= 0) { const b = find(pv), n = find(nx); to = b >= 0 ? b + (b < from ? 1 : 0) : n >= 0 ? n - (n > from ? 1 : 0) : -1; }
+    if (to >= 0 && to !== from) moveInQueue(from, to); else refreshRightPanel();
+    box().scrollTop = s;
+  };
+  document.addEventListener('pointerdown', e => {
+    const el = e.target.closest?.('#rp-q .mini-row'); if (!el || qDrag || e.button || jamGuest()) return;
+    const grip = e.target.closest('.q-grip'); if (!grip && (e.pointerType !== 'mouse' || e.target.closest('button'))) return;
+    qDrag = { el, id: e.pointerId, x: e.clientX, y: e.clientY, cy: e.clientY, on: false };
+  });
+  document.addEventListener('pointermove', e => {
+    const d = qDrag; if (!d || e.pointerId !== d.id) return; d.cy = e.clientY;
+    if (!d.on) { if (Math.abs(e.clientY - d.y) < 6) return; if (!d.el.isConnected) { qDrag = null; return; } start(e); }
+    place();
+  });
+  document.addEventListener('pointerup', e => { if (qDrag?.id === e.pointerId) { const late = qDrag.late && !qDrag.on; stop(true); if (late) refreshRightPanel(); } });
+  document.addEventListener('pointercancel', e => { if (qDrag?.id === e.pointerId) stop(false); });
+  document.addEventListener('dragstart', e => { if (e.target.closest?.('#rp-q')) e.preventDefault(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && qDrag?.on) { e.stopPropagation(); return stop(false); }
+    const g = e.target.closest?.('.q-grip'), v = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!g || !v) return;
+    e.preventDefault(); e.stopPropagation(); const i = +g.closest('.mini-row').dataset.q, n = i + v, s = box().scrollTop; if (n < 0 || n >= lists.rpq.tracks.length) return;
+    moveInQueue(i, n); box().scrollTop = s; $(`#rp-q .mini-row[data-q="${n}"] .q-grip`)?.focus();
+  }, true);
+}
 function plusInit() {
-  rowSwipe();
+  rowSwipe(); queueDrag();
   document.addEventListener('click', e => { const b = e.target.closest?.('button'); if (b && !calmUI()) tapFx(b); }, true);
 }
 

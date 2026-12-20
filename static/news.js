@@ -9,6 +9,9 @@
 /* Nom d'une version : 1.0 à 1.59, puis 2.0 à partir du numéro 60 (le numéro interne continue de monter de 1 en 1). */
 const vName = n => n < 60 ? `1.${n}` : `2.${n - 60}`;
 const NEWS = [
+  { v: 63, items: [['clock', 'ListenBrainz au complet', 'Dans les Réglages, « Vérifier mes écoutes » compare tous tes appareils avec ton profil, ajoute ce qui manque et retire les doublons.'],
+    ['queue', 'Range ta file d’attente', 'Glisse un son plus haut ou plus bas : avec la poignée à droite sur téléphone, n’importe où sur la ligne à la souris.']],
+    fix: ['Deux appareils réunissent maintenant leurs historiques. Avant, le dernier pouvait effacer des écoutes de l’autre : elles sont remises en place.', 'ListenBrainz affiche le même total sur tous tes appareils.'] },
   { v: 62, items: [['sparkle', '« Pour toi » ose enfin', 'Plus de la moitié de sons jamais écoutés : la suite d’un album que tu aimes, un artiste croisé en feat, des artistes proches des tiens.'],
     ['shuffle', 'Aléatoire intelligent imprévisible', 'Les suggestions arrivent au hasard, plus à rythme fixe. Plus tu écoutes, plus elles s’éloignent de tes habitudes. Si tu en passes une, elles se rapprochent.']],
     fix: ['Dans une playlist, la barre de recherche du haut cherche dans cette playlist. Un bouton permet de chercher partout.', 'Dans les Réglages, la même barre trouve un réglage : tape « réveil », « langue » ou « basses ».', 'Revenir en arrière pendant une suggestion ne la perd plus.'] },

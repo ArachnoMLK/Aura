@@ -109,25 +109,61 @@ function lbForget() {
   const u = lbState().user; LB.s = {}; try { localStorage.removeItem('aura.lb.' + LB.pid); } catch { }
   if ((RX.ext || []).some(x => x.src === 'ListenBrainz' && x.label === u)) { rxSet({ ext: RX.ext.filter(x => !(x.src === 'ListenBrainz' && x.label === u)) }); RX.model = null; }
 }
-/** écoutes d'avant la connexion, retrouvées dans l'historique de Nightloop */
+/** écoutes d'avant la connexion, sur tous tes appareils : journal de « Mes goûts », plus l'historique */
 function lbPast() {
-  const s = lbState(); if (!s.at || s.past) return [];
-  const m = store.get('histMeta', {}), l = [];
-  for (const [id, min, sec, artist, title] of S.hist || []) {
-    const t = min * 60, tr = m[id] || {}, d = tr.duration || 0;
-    if (t >= s.at || t < 1033430400 || !title || !artist || tr.ep || /^(rs_|ep_)/.test(id) || !lbEnough(sec, d || 400)) continue;
-    l.push({ listened_at: t, track_metadata: lbTrack({ ...tr, id, title, artist }, d) });
-  }
-  return l;
+  const s = lbState(), l = [], at = new Map(), m = rxMetas(), h = store.get('histMeta', {}); if (!s.at) return l;
+  const add = (id, t, sec, d, tr) => {
+    if (!(t < s.at) || t < 1033430400 || !tr.title || !tr.artist || tr.ep || /^(rs_|ep_)/.test(id) || !lbEnough(sec, d) || (at.get(id) || []).some(x => Math.abs(x - t) < 200)) return;
+    at.set(id, [...(at.get(id) || []), t]); l.push({ id, listened_at: t, track_metadata: lbTrack({ id, ...tr }, d) });
+  };
+  for (const e of RX.ev.values()) if (e.k === 'p') { const x = m.get(e.x) || {}; add(e.x, e.t, +e.s || 0, e.d || x.d || 0, { title: x.n, artist: x.a, album: x.al }); }
+  for (const [id, min, sec, artist, title] of S.hist || []) { const x = h[id] || {}; add(id, min * 60, sec, x.duration || m.get(id)?.d || 400, { title, artist, album: x.album, ep: x.ep }); }
+  return l.sort((x, y) => x.listened_at - y.listened_at);
 }
-async function lbSendPast(tell) {
-  const s = lbState(), l = lbPast(); if (!l.length) return 0;
-  for (let i = 0; i < l.length; i += 200) {
-    const r = await lbApi('/1/submit-listens', { token: s.token, body: { listen_type: 'import', payload: l.slice(i, i + 200) } });
-    if (LB.s !== s) return 0; if (r.st !== 200) throw r;
-    tell?.(Math.min(l.length, i + 200), l.length); await sleep(1200);
+const lbVid = w => /[?&]v=([\w-]{11})/.exec(w.track_metadata?.additional_info?.origin_url || '')?.[1] || '', lbKey = w => w.listened_at + '|' + w.recording_msid;
+/** ce que ListenBrainz a déjà, page par page, en remontant jusqu'à `from` */
+async function lbOnline(s, from) {
+  const all = new Map(); let max = 0;
+  for (let i = 0; i < 60; i++) {
+    const r = await lbApi(`/1/user/${encodeURIComponent(s.user)}/listens?count=1000${max ? '&max_ts=' + max : ''}`, { token: s.token });
+    if (LB.s !== s) throw 0; if (r.st !== 200) throw r;
+    const l = r.j?.payload?.listens || [], n = all.size; for (const w of l) all.set(lbKey(w), w);
+    if (l.length < 1000 || all.size === n) break;
+    const old = Math.min(...l.map(w => w.listened_at)); if (old < from) break;
+    max = old + 1; await sleep(1100);
   }
-  s.past = 1; delete s.mail; s.sent = (s.sent || 0) + l.length; lbSave(); return l.length;
+  return [...all.values()];
+}
+/** compare : { miss : écoutes absentes en ligne, dup : copies en trop d'une même écoute envoyée par deux appareils } */
+async function lbCheck() {
+  const s = lbState(), want = lbPast(), on = await lbOnline(s, (want[0]?.listened_at || 0) - 300), ids = new Map(), names = new Map(), gone = new Set(s.gone || []), g = new Map(), dup = [];
+  const put = (m, k, v) => m.has(k) ? m.get(k).push(v) : m.set(k, [v]), nm = x => Reco.main(x.artist_name) + '|' + Reco.fold(x.track_name);
+  for (const w of on) {
+    const v = lbVid(w); if (v) put(ids, v, w.listened_at); put(names, nm(w.track_metadata), w.listened_at);
+    if (v && w.recording_msid && w.track_metadata.additional_info.submission_client === 'Nightloop' && !gone.has(lbKey(w))) put(g, v + '|' + w.listened_at, w);
+  }
+  for (const l of g.values()) if (l.length > 1) dup.push(...l.sort((a, b) => !!b.track_metadata.additional_info.duration_ms - !!a.track_metadata.additional_info.duration_ms).slice(1));
+  const has = x => [...(ids.get(x.id) || []), ...(names.get(nm(x.track_metadata)) || [])].some(t => Math.abs(t - x.listened_at) < 200);
+  return { miss: want.filter(x => !has(x)), dup };
+}
+async function lbFix({ miss, dup }, tell) {
+  const s = lbState(), all = miss.length + dup.length; let n = 0;
+  const post = async (path, body) => {
+    for (let k = 0; ; k++) {
+      const r = await lbApi(path, { token: s.token, body }); if (LB.s !== s) throw 0;
+      if (r.st === 200) return; if (r.st !== 429 || k > 4) throw r;
+      await sleep(Math.max(r.retry, 5) * 1000);
+    }
+  };
+  for (let i = 0; i < miss.length; i += 200) {
+    const l = miss.slice(i, i + 200); await post('/1/submit-listens', { listen_type: 'import', payload: l.map(({ id, ...x }) => x) });
+    s.sent = (s.sent || 0) + l.length; lbSave(); tell?.(n += l.length, all); await sleep(1200);
+  }
+  for (const w of dup) {
+    await post('/1/delete-listen', { listened_at: w.listened_at, recording_msid: w.recording_msid });
+    s.gone = [...(s.gone || []), lbKey(w)].slice(-2000); lbSave(); tell?.(++n, all); await sleep(450);      // effacées par ListenBrainz un peu plus tard : on ne les redemande pas
+  }
+  delete s.mail; s.past = 1; lbSave();
 }
 
 /* ---------- retour : tes artistes et des sons conseillés ---------- */
@@ -180,34 +216,49 @@ function lbHomeFill() {
 }
 
 /* ---------- réglages ---------- */
+const lbCount = s => s.count ? `${s.count} listens on your profile, all devices combined. ` : '';
 function lbSettingsHTML() {
   if (GUEST) return '';
-  const s = lbState(), past = s.token ? lbPast().length : 0, n = s.q?.length || 0;
+  const s = lbState(), n = s.q?.length || 0;
   const row = (t, d, b) => `<div class="set-row"><div class="lab"><b>${t}</b><small>${d}</small></div>${b}</div>`;
   return `<div class="set-group" id="lb-set"><h2>ListenBrainz</h2>${!s.token || s.bad
     ? row(s.bad ? "Code refused" : "Keep a log of what you play", `${s.bad ? "Your code is no longer valid: enter a new one." : "Statistics and recommended songs, with a ListenBrainz account. Your plays will be publicly visible under your ListenBrainz username."}`, "<button class=\"btn\" id=\"lb-link\">Connect</button>")
     : (s.mail ? row("Listens waiting", s.mail === 1 ? "Confirm your email address: ListenBrainz sent you a message when you signed up. Your listens will then be sent automatically." : "ListenBrainz has paused your account: contact them through their site.", "<a class=\"btn\" href=\"https://listenbrainz.org/settings/\" target=\"_blank\" rel=\"noopener\">Open</a>") : '')
-      + row(`Connected: ${esc(s.user)}`, `${s.sent || 0} play${s.sent > 1 ? 's' : ''} sent from this device${n ? `, ${n} waiting` : ''}. A song counts once you've heard half of it, or 4 minutes.`, "<button class=\"btn\" id=\"lb-out\">Disconnect</button>")
+      + row(`Connected: ${esc(s.user)}`, `<span id="lb-n">${lbCount(s)}</span>${n ? `${n} waiting on this device. ` : ''}A track counts after half of it, or 4 minutes.`, "<button class=\"btn\" id=\"lb-out\">Disconnect</button>")
       + row("Send my plays", "Turn off to listen without it showing on your profile.", `<button class="switch ${s.on !== false ? 'on' : ''}" id="lb-sw"></button>`)
-      + (past && s.on !== false ? row("Earlier plays", `${past} play${past > 1 ? 's' : ''} from your Nightloop history can be added, once only.`, "<button class=\"btn\" id=\"lb-past\">Add</button>") : '')}</div>`;
+      + (s.on !== false ? row("Check my listens", "Compares all your devices with ListenBrainz: adds earlier listens that are missing, removes duplicates.", "<button class=\"btn\" id=\"lb-past\">Check</button>") : '')}</div>`;
 }
 function lbSettingsBind(v) {
   const again = () => { if (route.v === 'settings') rerender(); };
   $('#lb-link', v)?.addEventListener('click', () => lbModal(again));
   $('#lb-out', v)?.addEventListener('click', () => { lbForget(); toast("ListenBrainz disconnected, code erased", 'check'); again(); });
   $('#lb-sw', v)?.addEventListener('click', () => { const s = lbState(); s.on = s.on === false; if (!s.on) s.q = []; lbSave(); toast(s.on ? "Plays sent to ListenBrainz" : "Plays no longer sent", 'check'); again(); });
-  $('#lb-past', v)?.addEventListener('click', () => modal(`<h2>Add your earlier plays?</h2><p class="muted">${lbPast().length} plays from your Nightloop history will be published on your ListenBrainz profile, with their date. To remove them afterwards, you'll have to use their website.</p>
-    <div class="row"><button class="btn solid" id="lb-go">Add</button><button class="btn ghost" data-close>Cancel</button></div>`, m => {
-    $('#lb-go', m).onclick = async e => {
-      const b = e.currentTarget; b.disabled = true;
-      try { const n = await lbSendPast((a, z) => { b.textContent = `${a} / ${z}`; }); closeModal(); toast(`${n} plays added`, 'check'); again(); }
-      catch (x) {
-        b.disabled = false; b.textContent = "Try again";
-        let w = $('.lb-err', m); if (!w) { w = document.createElement('p'); w.className = 'lb-err'; w.setAttribute('role', 'alert'); b.parentElement.before(w); }
-        w.textContent = lbWhy(x);
-      }
+  $('#lb-past', v)?.addEventListener('click', () => lbFixModal(again));
+  const s = lbState(), el = $('#lb-n', v);
+  if (el && s.user && !OFFLINE) lbApi(`/1/user/${encodeURIComponent(s.user)}/listen-count`).then(r => { const n = r.j?.payload?.count; if (r.st !== 200 || !(n >= 0) || LB.s !== s) return; s.count = n; lbSave(); el.textContent = lbCount(s); }).catch(() => { });
+}
+function lbFixModal(done) {
+  modal(`<h2>Check your listens</h2><p class="muted" id="lb-res" role="status">Comparing with ListenBrainz…</p>
+    <div class="row"><button class="btn solid" id="lb-go" hidden>Fix</button><button class="btn ghost" data-close>Close</button></div>`, m => {
+    const b = $('#lb-go', m), p = $('#lb-res', m); let todo = null;
+    const err = x => { let w = $('.lb-err', m); if (!w) { w = document.createElement('p'); w.className = 'lb-err'; w.setAttribute('role', 'alert'); b.parentElement.before(w); } w.textContent = x ? lbWhy(x) : ''; w.hidden = !x; };
+    const look = async () => {
+      todo = null; b.disabled = true; err();
+      try {
+        todo = await lbCheck(); const a = todo.miss.length, d = todo.dup.length;
+        p.innerHTML = a || d ? `${a ? `<b>Missing: ${a}</b><br>They will be published on your profile, with their date.<br>` : ''}${d ? `<b>Duplicates: ${d}</b><br>Only one will be kept. ListenBrainz deletes the others within the hour.` : ''}` : "All there: nothing missing, no duplicates.";
+        b.hidden = !(a || d); b.textContent = "Fix";
+      } catch (x) { err(x || {}); b.hidden = false; b.textContent = "Try again"; }
+      b.disabled = false;
     };
-  }));
+    b.onclick = async () => {
+      if (!todo) return look();
+      b.disabled = true; err();
+      try { await lbFix(todo, (x, z) => { b.textContent = `${x} / ${z}`; }); closeModal(); toast("Your listens are up to date on ListenBrainz", 'check'); done?.(); }
+      catch (x) { todo = null; err(x || {}); b.disabled = false; b.textContent = "Try again"; }
+    };
+    look();
+  });
 }
 function lbModal(done) {
   modal(`<h2>Connect ListenBrainz</h2><p class="muted">ListenBrainz keeps a log of what you play and recommends songs. Three steps :</p>

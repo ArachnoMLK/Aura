@@ -459,6 +459,7 @@ function pushBack() {
   if (P.back.length > 100) P.back.shift();
 }
 function buildOrder(keepIdx) {
+  P.hand = false;
   P.order = P.list.map((_, i) => i);
   if (S.settings.shuffle) {
     for (let i = P.order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [P.order[i], P.order[j]] = [P.order[j], P.order[i]]; }
@@ -650,7 +651,7 @@ function startRadio(t) {
   if (viaRemote('radio', { track: slim(t) })) return toast(`Radio started on ${remoteName()}`, 'radio');
   toast(`Radio started from "${t.title}"`, 'radio');
   RX.why = 'c'; P.radioFrom = null;
-  P.list = [slim(t)]; P.order = [0]; P.pos = 0; P.user = []; P.ctxName = `Radio · ${t.artist}`;
+  P.hand = false; P.list = [slim(t)]; P.order = [0]; P.pos = 0; P.user = []; P.ctxName = `Radio · ${t.artist}`;
   playTrack(t, { fade: 1 }).then(() => extendWithRadio());
 }
 function addToQueue(t, front = false) {
@@ -846,7 +847,7 @@ function persistSession() {
   // on garde la suite réelle de lecture (50 avant, 150 après) dans l'ordre : l'ordre reste valable au redémarrage
   const from = Math.max(0, P.pos - 50), seq = P.order.slice(from, P.pos + 151).map(i => P.list[i]).filter(Boolean);
   store.set('session', { track: P.track, list: seq, order: seq.map((_, i) => i), pos: Math.min(P.pos - from, seq.length - 1), ctxName: P.ctxName, ctxRoute: P.ctxRoute || null, t: E.a.currentTime || 0,
-    user: P.user.slice(0, 200).map(slim), sugg: (P.sugg || []).slice(0, 30).map(slim), cur: P.cur, smartN: P.smartN || 0, gaps: (P.gaps || []).slice(0, 30) });
+    user: P.user.slice(0, 200).map(slim), sugg: (P.sugg || []).slice(0, 30).map(slim), cur: P.cur, smartN: P.smartN || 0, gaps: (P.gaps || []).slice(0, 30), hand: !!P.hand });
 }
 setInterval(() => P.track && !P.paused && !JR && !remoteDev() && persistSession(), 5000);
 addEventListener('pagehide', () => P.track && !JR && !remoteDev() && persistSession());   // un titre joué sur un autre appareil n'est pas sauvegardé ici
@@ -857,7 +858,7 @@ function restoreSession() {
   let order = (s.order || []).filter(i => list[i]);                 // anciennes sessions : indices hors de la liste
   if (!order.length) order = list.map((_, i) => i);
   let pos = order.findIndex(i => list[i]?.id === s.track.id); if (pos < 0) pos = 0;
-  Object.assign(P, { list, order, pos, ctxName: s.ctxName || '', ctxRoute: s.ctxRoute || null, track: s.track, user: (s.user || []).filter(t => t?.id && t.title), sugg: (s.sugg || []).filter(t => t?.id), cur: s.cur || 'list', smartN: s.smartN || 0, gaps: (s.gaps || []).filter(x => x >= 0) });
+  Object.assign(P, { list, order, pos, ctxName: s.ctxName || '', ctxRoute: s.ctxRoute || null, track: s.track, user: (s.user || []).filter(t => t?.id && t.title), sugg: (s.sugg || []).filter(t => t?.id), cur: s.cur || 'list', smartN: s.smartN || 0, gaps: (s.gaps || []).filter(x => x >= 0), hand: !!s.hand });
   S._resumeAt = s.t || 0;
   renderNowPlaying(true);
   getColors(s.track).then(applyColors);
@@ -1325,6 +1326,7 @@ function clearQueue() {
   toast("Queue cleared", 'trash', null, { label: "Cancel", fn: () => { Object.assign(P, snap); persistSession(); refreshRightPanel(); reportState(); } });
 }
 function refreshRightPanel(anim) {
+  if (qDrag) { qDrag.late = true; return; }                  // un son est en train d'être déplacé : on redessinera après
   if (!document.body.classList.contains('rp-open')) return;
   const b = $('#rp-body'), t = P.track;
   if (b.scrollTop < 1500) rpN = 60;
@@ -1360,7 +1362,7 @@ function refreshRightPanel(anim) {
 function miniRow(t, i, current = false) {
   const bad = !current && qBad(t.id);
   return `<div class="mini-row ${current ? 'current' : ''}${bad ? ' bad' : ''}" data-q="${i}" data-id="${t.id}">${coverHTML(t)}<div><div class="tt">${esc(t.title)}</div><div class="ta">${esc(t.artist)}</div></div>
-    ${bad ? qBadMark(t.id) : ''}${t.by ? `<span class="by-chip">${esc(t.by)}</span>` : ''}${i >= 0 ? `<button class="icon-btn sm x" data-qrm="${i}" data-tip="Remove">${icon('close')}</button>` : `<div class="eq" style="display:flex;margin-left:auto"><i></i><i></i><i></i><i></i></div>`}</div>`;
+    ${bad ? qBadMark(t.id) : ''}${t.by ? `<span class="by-chip">${esc(t.by)}</span>` : ''}${i >= 0 ? `<button class="icon-btn sm x" data-qrm="${i}" data-tip="Remove">${icon('close')}</button>${jamGuest() ? '' : `<button class="icon-btn sm q-grip" data-tip="Drag to move" aria-label="Move with the arrow keys">${icon('grip')}</button>`}` : `<div class="eq" style="display:flex;margin-left:auto"><i></i><i></i><i></i><i></i></div>`}</div>`;
 }
 /* ---------- Sons à venir vérifiés en avance : ceux qui ne pourront pas être lus sont grisés avec une croix ----------
    (introuvable sur YouTube, ou filtré par le réseau mobile). La vérification prépare aussi le son : il démarre plus vite. */
@@ -1380,7 +1382,7 @@ async function queueCheck() {
       if (!r || !['ok', 'gone', 'filtered'].includes(r.state)) continue;   // réseau, YouTube qui limite, erreur passagère : on ne juge pas
       const st = r.state === 'ok' ? 'ok' : r.state, was = qBad(t.id);
       QCHK.set(t.id, { st, at: Date.now() });
-      if (qBad(t.id) !== was) $$(`#rp-q .mini-row[data-id="${t.id}"]`).forEach(row => { const i = +row.dataset.q; row.outerHTML = miniRow(t, i); });
+      if (qDrag) qDrag.late = true; else if (qBad(t.id) !== was) $$(`#rp-q .mini-row[data-id="${t.id}"]`).forEach(row => { const i = +row.dataset.q; row.outerHTML = miniRow(t, i); });
     }
   } finally { qChkBusy = false; }
 }
@@ -1397,6 +1399,32 @@ function playFromQueue(i) {
     P.cur = 'list';
   }
   playTrack(t, { fade: Math.min(1.2, S.settings.crossfade) });
+}
+/** Déplace un son à venir. La file affichée (sons ajoutés, reste de la liste, suggestions) est recomposée telle quelle : ce qu'on voit est ce qui sera joué. */
+function moveInQueue(from, to) {
+  if (from === to) return;
+  if (viaRemote('queue-move', { from, to })) { if (M?.up) { M.up.splice(to, 0, ...M.up.splice(from, 1)); refreshRightPanel(); } return; }
+  const all = upcoming(); if (!all[from] || !(to >= 0 && to < all.length)) return;
+  const rep = S.settings.repeat === 'all', smart = smartOn() && P.sugg?.length, g = smart ? [...smartGaps(P.sugg.length)] : [], R = [];
+  let k = 0, n = g[0];
+  for (const i of [...P.order.slice(P.pos + 1), ...(rep ? P.order.slice(0, P.pos) : [])].filter(i => P.list[i])) {
+    if (smart) { while (n <= 0 && P.sugg[k]) { R.push({ s: P.sugg[k++] }); n = g[k] ?? 1e9; } n--; }
+    R.push({ i });
+  }
+  const user = [...P.user], mine = from < user.length, x = mine ? { u: user.splice(from, 1)[0] } : R.splice(from - user.length, 1)[0], u = user.length;
+  const add = t => ({ i: P.list.push({ ...t, sugg: undefined }) - 1 });
+  if (mine ? to <= u : to < u) user.splice(to, 0, x.u || { ...(x.s || P.list[x.i]), sugg: undefined });
+  else R.splice(to - u, 0, x.u ? add(x.u) : x);
+  for (let z = R.length - 1; z >= 0 && R[z].s; z--) R[z] = add(R[z].s);                        // tout à la fin : une suggestion n'y serait pas jouée, elle devient un son de la file
+  const l = R.filter(e => e.i != null).map(e => e.i);
+  if (rep) { P.order = [P.order[P.pos], ...l]; P.pos = 0; } else P.order = [...P.order.slice(0, P.pos + 1), ...l];
+  if (smart) {
+    const sg = [], gaps = [], left = P.sugg.slice(k); let c = 0;
+    for (const e of R) if (e.s) { sg.push(e.s); gaps.push(c); c = 0; } else c++;
+    P.sugg = [...sg, ...left]; P.gaps = [...gaps, ...(left.length ? [c + Math.max(0, n), ...g.slice(k + 1)] : g.slice(k))];
+  }
+  P.user = user; P.hand = true;                                                                // ordre choisi à la main : l'appli ne le réarrange plus
+  persistSession(); refreshRightPanel(); reportState(); if (window.AuraNative) nativePlan();
 }
 function removeFromQueue(i) {
   if (viaRemote('queue-remove', { i })) { if (M?.up) { M.up.splice(i, 1); refreshRightPanel(); } return; }
@@ -2508,6 +2536,7 @@ function bind() {
   document.addEventListener('contextmenu', e => {
     const row = e.target.closest('[data-ctx]');
     if (row) { const tr = lists[row.dataset.ctx]?.tracks[+row.dataset.i]; if (tr) { $$('.trow.sel').forEach(r => r.classList.remove('sel')); row.classList.add('sel'); trackMenu(e, tr, { pl: row.dataset.pl }); } return; }
+    if (qDrag || e.target.closest('.q-grip')) return e.preventDefault();
     const mini = e.target.closest('.mini-row'); if (mini) { const tr = mini.dataset.h ? lastPlayed().find(x => x.id === mini.dataset.id) : mini.dataset.q >= 0 ? upcoming()[+mini.dataset.q] : P.track; if (tr) trackMenu(e, tr); return; }
     if (e.target.closest('#player .pl-left') && P.track) { trackMenu(e, P.track); return; }
     e.preventDefault();
@@ -2720,6 +2749,7 @@ async function syncInit() {
     const localHas = k => Array.isArray(S[k]) ? S[k].length : Object.keys(S[k] || {}).length;
     for (const k of syncKeys()) {
       if (k === 'stats' && r.data?.[k] && (same || lp === 'local' || lp === null)) statMerge(r.data[k]);
+      else if (k === 'hist' && r.data?.[k] && (same || lp === 'local' || lp === null)) histTake(r.data[k]);
       else if (r.data?.[k] != null) { S[k] = r.data[k]; store.set(k, S[k]); }
       else if (!same && lp !== null) { S[k] = structuredClone(EMPTY[k]); store.set(k, S[k]); }   // autre profil : on part de zéro
       else if (!has && localHas(k)) pushKey(k);                                                   // 1re synchro : on envoie l'existant
@@ -2926,6 +2956,7 @@ function onEvent(m) {
   if (m.type === 'lib' && m.from !== DEV.id && syncKeys().includes(m.key)) {
     if (m.key === 'stats') return statMerge(m.value);
     syIn(m);
+    if (m.key === 'hist') return histTake(m.value);
     S[m.key] = m.value; store.set(m.key, m.value);
     // écoutes, compteurs, positions… changent à chaque titre : on les garde sans redessiner la page
     if (['hist', 'recents', 'plays', 'epPos', 'searches', 'downloads'].includes(m.key)) return;
@@ -3020,6 +3051,7 @@ async function handleCmd(m) {
       case 'jam-front': jamFront(d.track); break;
       case 'queue-play': playFromQueue(d.i); break;
       case 'queue-remove': removeFromQueue(d.i); break;
+      case 'queue-move': moveInQueue(d.from, d.to); break;
       case 'radio': startRadio(d.track); break;
       case 'transfer-to': transferTo(d.to); break;
       case 'play-session': applySession(d); toast(`Playback picked up from ${m.fromName}`, 'devices', d.track); break;
@@ -3409,7 +3441,7 @@ function nativePlan() {
   if (!AuraNative.queue || !P.track || rescueBusy) return;
   const one = S.settings.repeat === 'one', all = S.settings.repeat === 'all', left = P.order.slice(P.pos + 1, P.pos + 60).map(i => P.list[i]);
   const up = jamGuest() ? [] : [...P.user, ...left, ...(all ? P.order.slice(0, P.pos + 1).map(i => P.list[i]) : [])].filter(Boolean).slice(0, 60);
-  const sig = [P.track.id, P.pos, up.length, P.user.map(t => t.id).join(), up[0]?.id, one, all, sleepAt, sleepEndOfTrack, S.settings.speed, S.settings.speedEp].join('|');
+  const sig = [P.track.id, P.pos, up.length, up.map(t => t.id).join(), one, all, sleepAt, sleepEndOfTrack, S.settings.speed, S.settings.speedEp].join('|');
   if (sig === planSig) return; planSig = sig;
   const f = t => ({ id: t.id, title: t.title, artist: t.artist, album: t.album || P.ctxName || 'Nightloop', thumb: t.sq ? hiRes(t.thumb, 512) : t.thumb, duration: t.duration || 0, rate: speedOf(t), liked: isLiked(t.id), ep: !!t.ep });
   AuraNative.queue(JSON.stringify({ id: P.track.id, first: f(P.track), items: up.map(f), one, stopAt: sleepAt || 0, end: !!sleepEndOfTrack }));
@@ -3552,6 +3584,28 @@ async function addRareRow(v, q, alive, param, key, name, sub) {
 /* ============================ HISTORIQUE D'ÉCOUTE (pour le récap) ============================ */
 // entrée = [id, minute, secondes écoutées, artiste, titre]
 let histDirty = false;
+/** deux appareils ont chacun leurs écoutes : on garde tout, une seule fois. `mine` = ce que l'autre n'a pas */
+function histMerge(a, b) {
+  const key = e => e[0] + '|' + e[1], m = new Map(), o = new Map();
+  for (const e of b || []) o.set(key(e), Math.max(o.get(key(e)) || 0, +e[2] || 0));
+  for (const e of a) { const x = m.get(key(e)); if (x) x[2] = Math.max(x[2], e[2]); else m.set(key(e), e); }
+  for (const e of b || []) { const x = m.get(key(e)); if (x) x[2] = Math.max(x[2], +e[2] || 0); else m.set(key(e), [...e]); }
+  const l = [...m.values()].sort((x, y) => x[1] - y[1]).slice(-5000);
+  return { l, mine: l.filter(e => !((o.get(key(e)) ?? -1) >= e[2])).length };
+}
+function histTake(v) { const r = histMerge(S.hist || [], v); S.hist = r.l; store.set('hist', S.hist); if (r.mine) histDirty = true; }
+/** remet dans l'historique les écoutes que le journal de « Mes goûts » connaît et qu'une ancienne synchro avait écrasées */
+function histHeal() {
+  const at = new Map(), l = [], m = rxMetas();
+  for (const e of S.hist) at.has(e[0]) ? at.get(e[0]).push(e[1]) : at.set(e[0], [e[1]]);
+  for (const e of RX.ev.values()) {
+    if (e.k !== 'p' || !(e.s >= 30) || /^(rs_|ep_)/.test(e.x)) continue;
+    const t = m.get(e.x), min = Math.round(e.t / 60); if (!t?.n || !t.a || (at.get(e.x) || []).some(x => Math.abs(x - min) <= 3)) continue;
+    l.push([e.x, min, Math.round(e.s), t.a.slice(0, 60), t.n.slice(0, 80), t.ai || '']); at.set(e.x, [...(at.get(e.x) || []), min]);
+  }
+  if (!l.length) return 0;
+  S.hist = histMerge(S.hist, l).l; store.set('hist', S.hist); histDirty = true; return l.length;
+}
 function histAdd(t) {
   if (!t?.id) return;
   statBump('plays');
@@ -3562,8 +3616,8 @@ function histAdd(t) {
 }
 setInterval(() => {
   if (P.paused || !P.track || !S.hist.length) return;
-  const e = S.hist[S.hist.length - 1];
-  if (e[0] === P.track.id) { e[2] += 5; histDirty = true; }
+  const e = S.hist.slice(-30).reverse().find(x => x[0] === P.track.id);      // un autre appareil a pu ajouter une écoute après la nôtre
+  if (e) { e[2] += 5; histDirty = true; }
 }, 5000);
 setInterval(() => { if (histDirty && !GUEST) { histDirty = false; save('hist'); } }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.hidden && histDirty && !GUEST) { histDirty = false; save('hist'); } });

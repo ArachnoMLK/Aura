@@ -1940,6 +1940,11 @@ body.calm #wrapped .wr-slide, body.calm #wrapped .wr-slide.past { transform: non
 .pl-ghost { display: flex; align-items: center; gap: 10px; overflow: hidden; }
 .pl-ghost .cover { width: 46px; height: 46px; border-radius: 8px; flex: none; }
 .trow, .ep-row, .mini-row[data-h] { touch-action: pan-y; }
+.q-grip { opacity: 0; cursor: grab; touch-action: none; color: var(--sub); margin-left: -6px; } .mini-row:hover .q-grip, .q-grip:focus-visible { opacity: 1; }
+@media (hover: none) { .q-grip { opacity: .7; } }
+#rp-q .mini-row { user-select: none; -webkit-user-select: none; } #rp-q.q-live .mini-row { transition: transform .18s ease; }
+#rp-q .mini-row.q-drag { position: relative; z-index: 5; transition: none; scale: 1; background: color-mix(in srgb, var(--accent) 22%, #17171d); box-shadow: 0 10px 28px rgba(0,0,0,.5); } .q-drag .q-grip { opacity: 1; }
+body.q-moving, body.q-moving * { cursor: grabbing !important; }
 .swq { position: relative; z-index: 1; }
 .sw-box { position: fixed; z-index: 4; pointer-events: none; overflow: hidden; border-radius: 10px; }
 body > .sw-box { z-index: 46; }

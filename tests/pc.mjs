@@ -550,14 +550,17 @@ if (!only || only.includes('t')) {
 }
 if (!only || only.includes('1')) {
   console.log('\n— ListenBrainz (faux service : rien ne sort du PC)');
-  await js(`(() => { if (window.LBF) return; const o = fetch; window.LBF = { log: [], mode: 'ok', recs: 204 }; window.LBT = [...TT.slice(0, 3), ...['Angèle', 'Ninho', 'Orelsan'].map((a, i) => ({ ...TT[3], id: 'lbessai000' + i, title: 'Essai ' + a, artist: a }))];
+  await js(`(() => { if (window.LBF) return; const o = fetch; window.LBF = { log: [], on: [], del: [], mode: 'ok', recs: 204 }; window.LBT = [...TT.slice(0, 3), ...['Angèle', 'Ninho', 'Orelsan'].map((a, i) => ({ ...TT[3], id: 'lbessai000' + i, title: 'Essai ' + a, artist: a }))];
     const J = (x, st = 200) => new Response(x == null ? null : JSON.stringify(x), { status: st, headers: { 'Content-Type': 'application/json' } });
     window.fetch = async (u, p = {}) => { u = String(u?.url || u); if (LBF.recs === 200 && u.includes('/api/search?q=')) return J(window.LBT);      // recherche simulée : le test ne dépend pas de YouTube
       if (!u.startsWith('https://api.listenbrainz.org')) return o(u, p);
       const tok = (p.headers?.Authorization || '').slice(6), b = p.body ? JSON.parse(p.body) : null; LBF.log.push({ u, tok, b });
       if (LBF.mode === 'panne') throw new TypeError('Failed to fetch');
       if (u.includes('validate-token')) return J(tok === GOOD ? { code: 200, valid: true, user_name: 'essai_lb' } : { code: 200, valid: false });
-      if (u.includes('submit-listens')) { if (tok !== GOOD || LBF.mode === '401') return J({ code: 401 }, 401); if (LBF.mode === 'mail') return J({ code: 401, error: 'The listens were rejected because your MetaBrainz account does not have a verified email address.' }, 401); if (b.payload.some(x => x.track_metadata.track_name === 'CASSE')) return J({ code: 400 }, 400); return J({ status: 'ok' }); }
+      if (u.includes('submit-listens')) { if (tok !== GOOD || LBF.mode === '401') return J({ code: 401 }, 401); if (LBF.mode === 'mail') return J({ code: 401, error: 'The listens were rejected because your MetaBrainz account does not have a verified email address.' }, 401); if (b.payload.some(x => x.track_metadata.track_name === 'CASSE')) return J({ code: 400 }, 400); if (b.listen_type !== 'playing_now') for (const x of b.payload) LBF.on.push({ ...x, recording_msid: x.track_metadata.track_name + '/' + (x.track_metadata.additional_info.duration_ms || '') }); return J({ status: 'ok' }); }
+      if (u.includes('/listens?')) { const mx = +(/max_ts=(\\d+)/.exec(u)?.[1] || 1e12), l = LBF.on.filter(x => x.listened_at < mx).sort((a, b) => b.listened_at - a.listened_at).slice(0, 1000); return J({ payload: { count: l.length, listens: l } }); }
+      if (u.includes('listen-count')) return J({ payload: { count: 1234 } });
+      if (u.includes('delete-listen')) { if (tok !== GOOD) return J({ code: 401 }, 401); LBF.del.push(b); return J({ status: 'ok' }); }
       if (u.includes('/stats/')) return J({ payload: { artists: [{ artist_name: 'Stromae', listen_count: 40 }, { artist_name: 'Angèle', listen_count: 12 }, { artist_name: 'Rare', listen_count: 1 }] } });
       if (u.includes('/cf/')) return LBF.recs === 204 ? J(null, 204) : J({ payload: { mbids: window.LBT.map((t, i) => ({ recording_mbid: '00000000-0000-4000-8000-00000000000' + i, score: 1 })) } });
       if (u.includes('/metadata/')) return J(Object.fromEntries(window.LBT.map((t, i) => ['00000000-0000-4000-8000-00000000000' + i, { recording: { name: t.title }, artist: { name: t.artist } }])));
@@ -599,23 +602,35 @@ if (!only || only.includes('1')) {
   await until(`!LB.filling`, 10000); await js(`LBF.recs = 200; lbRefresh(true); 1`); await until(`!LB.filling && lbState().recs?.length`, 60000); await js(`LBF.recs = 204; go({ v: 'library' }); 1`); await sleep(700); await js(`go({ v: 'home' }); 1`); await sleep(1200);
   check('les sons conseillés ont leur rangée à l’accueil', await js(`!document.querySelector('#lb-home').hidden && document.querySelectorAll('#lb-home .card').length >= 4`), await js(`(lbState().recs || []).map(t => t.title).join(' | ')`)); await js(`document.querySelector('#lb-home').scrollIntoView({ block: 'center' }); 1`); await sleep(600); await shot('lb-accueil');
   await js(`S.hist.unshift(['vieuxson001', Math.round((lbState().at - 90000) / 60), 210, 'Vieil artiste', 'Vieux son', ''], ['vieuxson002', Math.round((lbState().at - 80000) / 60), 12, 'Vieil artiste', 'Passé vite', '']); go({ v: 'settings' }); 1`); await sleep(1200);
-  await js(`LBF.log.length = 0; document.querySelector('#lb-past').click(); 1`); await sleep(400);
-  check('écoutes d’avant : confirmation demandée, rien envoyé avant', await js(`/publiées/.test(document.querySelector('.modal').textContent) && sent().length === 0`));
+  check('même total affiché partout', await js(`/1234 écoutes sur ton profil/.test(document.querySelector('#lb-n').textContent)`));
+  await js(`(() => { const t = lbState().at, w = (id, n, at, d) => LBF.on.push({ listened_at: at, recording_msid: n + '/' + (d || ''), track_metadata: { artist_name: 'Vieil artiste', track_name: n, additional_info: { submission_client: 'Nightloop', origin_url: 'https://music.youtube.com/watch?v=' + id, ...(d ? { duration_ms: d } : {}) } } });
+    w('doublon0001', 'En double', t - 70000); w('doublon0001', 'En double', t - 70000, 200000); w('dejalaaaa01', 'Déjà là', t - 60000, 200000);
+    for (let i = 0; i < 1500; i++) w('masse' + String(i).padStart(6, '0'), 'Masse ' + i, t - 50000 + i * 20, 200000);
+    const ev = (id, n, at, dv) => { rxTake({ i: 'm.' + id, k: 'm', t: at, x: id, n, a: 'Vieil artiste', d: 200 }); rxTake({ i: 'essai.' + id, k: 'p', t: at, x: id, s: 180, d: 200, dv }); };
+    ev('dejalaaaa01', 'Déjà là', t - 59950, 'tel'); ev('journalpc01', 'Écouté sur le PC', t - 65000, 'pc'); ev('journaltel1', 'Écouté après', t + 900000, 'tel'); })(); LBF.log.length = 0; document.querySelector('#lb-past').click(); 1`);
+  await until(`!document.querySelector('#lb-go').hidden`, 15000); await shot('lb-verif');
+  check('vérifier : 2 manquantes et 1 doublon trouvés sur plus de 1000 écoutes, rien envoyé avant accord', await js(`/Manquantes : 2/.test(document.querySelector('#lb-res').textContent) && /En double : 1/.test(document.querySelector('#lb-res').textContent) && sent().length === 0 && !LBF.del.length`), await js(`document.querySelector('#lb-res').textContent`));
   await js(`LBF.mode = 'mail'; document.querySelector('#lb-go').click(); 1`); await sleep(900); await shot('lb-email');
   check('e-mail pas confirmé : la vraie raison est dite, rien n’est marqué envoyé', await js(`/e-mail/.test(document.querySelector('.modal .lb-err')?.textContent) && !lbState().past && !lbState().bad && !document.querySelector('#lb-go').disabled`));
   await js(`lbListen(${faux(8)}); 1`); await sleep(900);
   check('e-mail pas confirmé : le code reste bon et l’écoute attend, expliqué dans les Réglages', await js(`lbOn() && lbState().mail === 1 && lbState().q.length === 1 && /Confirme ton adresse/.test(lbSettingsHTML())`));
   await js(`LBF.mode = 'ok'; LB.wait = LB.fail = 0; lbFlush(); 1`); await sleep(900);
   check('e-mail confirmé : l’écoute en attente part, l’avertissement disparaît', await js(`lbState().q.length === 0 && !lbState().mail && sent().some(x => x.track_metadata.track_name === 'Son 8')`));
-  await js(`document.querySelector('#lb-go').click(); 1`); await until(`lbState().past === 1`, 10000); await sleep(800);
-  check('elles partent avec leur date, sans les sons passés vite, une seule fois', await js(`sent().some(x => x.track_metadata.track_name === 'Vieux son' && x.listened_at < lbState().at) && !sent().some(x => x.track_metadata.track_name === 'Passé vite') && !document.querySelector('#lb-past')`));
+  await js(`document.querySelector('#lb-go').click(); 1`); await until(`document.querySelector('#lb-go')?.textContent === 'Corriger' && !document.querySelector('#lb-go').disabled`, 15000); await js(`LBF.log.length = 0; document.querySelector('#lb-go').click(); 1`); await until(`lbState().past === 1`, 15000); await sleep(800);
+  check('corriger : les manquantes partent avec leur date, sans les sons passés vite ni ceux d’après la connexion', await js(`sent().map(x => x.track_metadata.track_name).sort().join() === 'Vieux son,Écouté sur le PC' && sent().every(x => x.listened_at < lbState().at && !('id' in x))`), await js(`sent().map(x => x.track_metadata.track_name).join(' | ')`));
+  check('corriger : le doublon sans durée est retiré, l’autre gardé', await js(`LBF.del.length === 1 && LBF.del[0].recording_msid === 'En double/'`), await js(`JSON.stringify(LBF.del)`));
+  await js(`document.querySelector('#lb-past').click(); 1`); await until(`/Tout y est/.test(document.querySelector('#lb-res')?.textContent)`, 15000); check('deuxième vérification : rien à refaire', await js(`/Tout y est/.test(document.querySelector('#lb-res').textContent) && document.querySelector('#lb-go').hidden`)); await js(`closeModal(); 1`); await sleep(400);
+  const hm = await js(`(() => { const old = S.hist, E = (i, m, s) => ['histo' + i, m, s, 'A', 'T' + i, '']; histDirty = false; S.hist = [E(1, 100, 40), E(2, 110, 60), E(2, 110, 90)]; const cur = S.hist[1];
+    histTake([E(1, 100, 200), E(3, 105, 50)]); const a = S.hist.map(x => x[0] + x[2]).join(), same = S.hist.includes(cur), d1 = histDirty; histDirty = false; histTake(structuredClone(S.hist)); const d2 = histDirty, n = S.hist.length; S.hist = old; store.set('hist', old); histDirty = false; return { a, same, d1, d2, n }; })()`);
+  check('historiques de deux appareils : réunis, sans doublon, puis calme', hm?.a === 'histo1200,histo350,histo290' && hm.same && hm.d1 && !hm.d2 && hm.n === 3, JSON.stringify(hm));
+  check('écoutes écrasées : remises depuis le journal, une seule fois', await js(`(() => { const n = histHeal(), ok = S.hist.some(h => h[0] === 'journalpc01' && h[2] === 180); return n >= 1 && ok && histHeal() === 0; })()`));
   await js(`document.querySelector('#lb-sw').click(); LBF.log.length = 0; lbListen(${faux(6)}); 1`); await sleep(900);
   check('interrupteur coupé : plus rien ne part', await js(`!LBF.log.length && !lbState().q.length`));
   await js(`document.querySelector('#lb-sw').click(); LBF.mode = '401'; lbListen(${faux(7)}); 1`); await sleep(900);
   check('code devenu invalide : signalé, l’écoute est gardée', await js(`lbState().bad === 1 && lbState().q.length === 1 && !lbOn()`));
   await js(`LBF.mode = 'ok'; lbForget(); 1`); await sleep(300);
   check('déconnecter efface le code et les artistes appris', await js(`localStorage.getItem('aura.lb.' + RX.pid) === null && !(RX.ext || []).some(x => x.src === 'ListenBrainz')`));
-  await js(`S.hist = S.hist.filter(h => !/^vieuxson/.test(h[0])); go({ v: 'home' }); 1`);
+  await js(`S.hist = S.hist.filter(h => !/^(vieuxson|journal|dejalaaaa)/.test(h[0])); for (const i of ['dejalaaaa01', 'journalpc01', 'journaltel1']) { RX.ev.delete('m.' + i); RX.ev.delete('essai.' + i); RX.known.delete('m.' + i); } RX.dirty = true; go({ v: 'home' }); 1`);
 }
 if (!only || only.includes('2')) {
   console.log('\n— 1.51 : retour en arrière, gestes, tags, liens, égaliseur par appareil');
@@ -677,11 +692,51 @@ if (!only || only.includes('2')) {
   await js(`localStorage.setItem('auraDiagOk', '0'); S.settings.glass = 'full'; applyCustom(); openMenu({ preventDefault() {}, stopPropagation() {}, clientX: 500, clientY: 200 }, [{ ic: 'play', t: 'Lire', fn() {} }, { ic: 'queue', t: 'File', fn() {} }]); 1`); await sleep(600); await shot('p51-verre');
   await js(`closeMenu(); S.settings.glass = ''; applyCustom(); go({ v: 'home' }); 1`);
 }
+if (!only || only.includes('8')) {
+  console.log('\n— Déplacer un son dans la file');
+  await size(1280, 950); await js(`closeModal?.(); closeNP?.(); S.settings.repeat = 'off'; S.settings.shuffle = false; S.settings.smart = false; P.user = []; playList(TT.slice(0, 8), 0, 'Essai'); addToQueue(TT[8]); addToQueue(TT[9]); if (!document.body.classList.contains('rp-open')) toggleRP('queue'); setRPTab('queue'); 1`); await sleep(1200);
+  const file = () => js(`upcoming().map(t => TT.findIndex(x => x.id === t.id)).join()`), vue = () => js(`[...document.querySelectorAll('#rp-q .mini-row')].map(t => TT.findIndex(x => x.id === t.dataset.id)).join()`);
+  const pos = (q, sel = '.tt') => js(`(() => { const e = document.querySelector('#rp-q .mini-row[data-q="${q}"] ${sel}'); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const tire = async (a, b, { haut, sel, mid } = {}) => { await pos(a, sel); await pos(b, sel); const p = await pos(a, sel), q = await pos(b, sel), y = q[1] + (haut ? -12 : 12);
+    await cmd('Input.dispatchMouseEvent', { type: 'mousePressed', x: p[0], y: p[1], button: 'left', clickCount: 1 });
+    for (let i = 1; i <= 10; i++) { await cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p[0], y: p[1] + (y - p[1]) * i / 10, button: 'left', buttons: 1 }); await sleep(20); }
+    if (mid) await mid(); await cmd('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p[0], y, button: 'left', clickCount: 1 }); await sleep(450); };
+  const cur = await js(`P.track.id`); let f = await file(); check('départ', f === '8,9,1,2,3,4,5,6,7', f);
+  await tire(5, 3, { haut: true, mid: () => shot('p63-file') }); f = await file(); check('souris : un son de la liste monte', f === '8,9,1,4,2,3,5,6,7' && f === await vue(), f);
+  check('le geste ne lance pas le son', await js(`P.track.id === '${cur}'`));
+  await tire(3, 5); f = await file(); check('souris : il redescend', f === '8,9,1,2,3,4,5,6,7' && f === await vue(), f);
+  await tire(4, 0, { haut: true }); f = await file(); check('un son de la liste passe en tête de file', f === '3,8,9,1,2,4,5,6,7' && f === await vue(), f);
+  await tire(0, 4); f = await file(); check('un son ajouté descend dans la liste', f === '8,9,1,2,3,4,5,6,7' && f === await vue(), f);
+  await js(`document.querySelector('#rp-q .mini-row[data-q="1"] .q-grip').focus(); 1`); await cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 }); await sleep(300); f = await file(); check('clavier : flèche haut sur la poignée', f.startsWith('9,8,1'), f);
+  await tire(0, 2, { mid: () => js(`next(); 1`).then(() => sleep(400)) }); f = await file(); check('le son déplacé démarre pendant le geste : rien de perdu ni cassé', f === '8,1,2,3,4,5,6,7' && f === await vue(), f);
+  await js(`next(); next(); 1`); await sleep(700); f = await file(); check('la suite se joue dans l’ordre affiché', f === '2,3,4,5,6,7', f);
+  const sim = await js(`(() => { const was = { ...P, user: [...P.user] }, st = { ...S.settings }, bad = []; let nb = 0;
+    const T = n => ({ id: 'deplace' + String(n).padStart(4, '0'), title: 'T' + n, artist: 'A' + n, duration: 100 }), real = [next, 0];
+    for (let z = 0; z < 600; z++) { Object.assign(S.settings, { repeat: z % 3 ? 'off' : 'all', shuffle: !!(z % 2), smart: !!(z % 2) });
+      P.list = Array.from({ length: 10 }, (_, i) => T(i)); P.order = P.list.map((_, i) => i).sort(() => Math.random() - .5); P.pos = z % 5; P.user = Array.from({ length: z % 4 }, (_, i) => T(100 + i)); P.gaps = []; P.sugg = z % 2 ? Array.from({ length: 5 }, (_, i) => ({ ...T(200 + i), sugg: true })) : [];
+      for (let m = 0; m < 3; m++) { const a = upcoming().map(t => t.id), i = Math.floor(Math.random() * a.length), j = Math.floor(Math.random() * a.length); a.splice(j, 0, ...a.splice(i, 1)); moveInQueue(i, j); const b = upcoming().map(t => t.id); nb++; if (a.join() !== b.slice(0, a.length).join()) bad.push([z, i, j, a.join().replaceAll('deplace', ''), b.join().replaceAll('deplace', '')]); } }
+    Object.assign(P, was); Object.assign(S.settings, st); persistSession(); refreshRightPanel(); reportState(); return { nb, n: bad.length, ex: bad[0] }; })()`);
+  check('1800 déplacements au hasard (répéter, aléatoire, suggestions) : la file est exactement celle voulue', sim?.nb === 1800 && sim.n === 0, JSON.stringify(sim));
+  await size(390, 800); await cmd('Emulation.setTouchEmulationEnabled', { enabled: true }); await js(`if (!document.body.classList.contains('rp-open')) toggleRP('queue'); setRPTab('queue'); 1`); await sleep(900);
+  const doigt = async (p, y) => { await cmd('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p[0], y: p[1] }] }); for (let i = 1; i <= 12; i++) { await cmd('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: p[0], y: p[1] + (y - p[1]) * i / 12 }] }); await sleep(20); } await shot('p63-file-tel'); await cmd('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(500); };
+  const a0 = await file(), c1 = await js(`P.track.id`); let g2 = await pos(2, '.q-grip'), g0 = await pos(0, '.q-grip'); g2 = await pos(2, '.q-grip'); await doigt(g2, g0[1] - 14); f = await file();
+  check('doigt : la poignée déplace le son', f === '4,2,3,5,6,7' && a0 === '2,3,4,5,6,7', `${a0} → ${f}`);
+  const p3 = await pos(2); await doigt(p3, p3[1] - 120); check('doigt ailleurs sur la ligne : la file ne bouge pas, rien ne se lance', await file() === f && await js(`P.track.id === '${c1}'`), await file());
+  await cmd('Emulation.setTouchEmulationEnabled', { enabled: false }); await cmd('Emulation.clearDeviceMetricsOverride'); await js(`P.user = []; 1`); await sleep(400);
+}
 if (!only || only.includes('7')) {
   console.log('\n— Chercher un réglage');
   await js(`closeModal?.(); closeNP?.(); go({ v: 'home' }); 1`); await sleep(500); await js(`go({ v: 'settings' }); 1`); await sleep(1500);
   const vus = () => js(`[...document.querySelectorAll('.settings .set-row')].filter(x => x.offsetParent).map(x => x.querySelector('.lab b')?.textContent || '?')`), tous = (await vus()).length;
   const tape = async (id, t) => { await js(`(() => { const s = document.querySelector('${id}'); s.focus(); s.value = ${JSON.stringify(t)}; s.dispatchEvent(new Event('input')); })(); 1`); await sleep(500); };
+  for (const p of ['home', 'library', 'settings']) {                     // vrai clic de souris puis vraies touches, en arrivant de plusieurs pages
+    await js(`document.activeElement?.blur?.(); go({ v: '${p}' }); 1`); await sleep(500); await js(`go({ v: 'settings' }); 1`); await sleep(900);
+    const c = await js(`(() => { const r = document.querySelector('#search-input').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await cmd('Input.dispatchMouseEvent', { type, x: c[0], y: c[1], button: 'left', clickCount: 1 });
+    await sleep(700); const r1 = await js(`route.v + ' ' + document.activeElement?.id`); await cmd('Input.insertText', { text: 'listenbrainz' }); await sleep(600);
+    const r2 = await js(`route.v`), n2 = (await vus()).length; check(`vrai clic dans la barre (venant de ${p}) : on reste dans les Réglages`, r1 === 'settings search-input' && r2 === 'settings' && n2 > 0 && n2 < 5, `${r1} / ${r2} / ${n2}`);
+    await tape('#search-input', '');
+  }
   let l = null; for (const [t, n] of [['langue', 'Langue'], ['MONO', 'Son mono'], ['egaliseur', 'Préréglage'], ['discord', 'Afficher dans Discord'], ['lecture aleatoire', 'Lecture aléatoire'], ['listenbrainz', 'Garder un journal de tes écoutes']]) { await tape('#search-input', t); l = await vus(); check(`« ${t} » depuis la barre du haut`, l.includes(n) && l.length < tous / 2 && await js(`route.v === 'settings'`), l.join(' | ')); }
   await tape('#search-input', 'basses'); check('« basses » montre aussi les curseurs', await js(`!!document.querySelector('.eq-box').offsetParent`)); await shot('p62-reglages');
   await tape('#set-q', 'mono'); await js(`document.querySelector('[data-sw="mono"]').click(); rerender(); 1`); await sleep(900); l = await vus(); check('régler pendant la recherche : le filtre reste', l.length < 4 && await js(`S.settings.mono === true`), l.join(' | ')); await js(`document.querySelector('[data-sw="mono"]').click(); 1`);

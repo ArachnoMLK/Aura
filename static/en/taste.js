@@ -70,6 +70,8 @@ function rxWipe() {
   RX.graph = {}; RX.home = null; RX.model = null; RX.tk = RX.late = null; RX.dirty = true; if (RX.db) rxStore('kv').put({}, 'graph');
   if (re.length) rxLog(re);
 }
+/** fiches des titres du journal : identifiant → { n titre, a artiste, al album, d durée } */
+const rxMetas = () => new Map([...RX.ev.values()].filter(e => e.k === 'm').map(e => [e.x, e]));
 function rxLog(l) {
   l = (Array.isArray(l) ? l : [l]).filter(e => rxTake(e)); if (!l.length) return;
   rxFeed(l);
@@ -98,7 +100,7 @@ async function rxSync() {
       const t0 = RX.model?.lastT || 0;                                   // récent : on complète le modèle ; ancien (appareil resté hors ligne) : on relit tout dans l'ordre
       if (fresh.length) { if (fresh.length < 200 && fresh.every(e => e.k === 'm' || e.t > t0 - 900) && !fresh.some(e => e.k === 's')) rxFeed(fresh); else RX.dirty = true; }
       rxWipe();
-      if (!j.more && out.length < 500) { if (!RX.synced) { RX.synced = true; rxImport(); } break; }
+      if (!j.more && out.length < 500) { if (!RX.synced) { RX.synced = true; rxImport(); histHeal(); } break; }
     }
   } catch { } finally { RX.busy = false; if (RX.again) { RX.again = false; rxSyncSoon(1500); } }
   if (got) rxRedraw();
@@ -311,7 +313,7 @@ function rxSet(o) { rxLog({ i: rxId(), k: 's', t: Math.max(rxNowS(), (RX.setT ||
 
 /* ---------- la suite de la file s'adapte à ce que tu gardes et à ce que tu passes ---------- */
 function rxArrange() {
-  if (GUEST || JAMS || JR || S.settings.repeat === 'one' || P.list[0]?.ep) return;
+  if (P.hand || GUEST || JAMS || JR || S.settings.repeat === 'one' || P.list[0]?.ep) return;
   const a = P.pos + 1, rest = P.order.slice(a), sk = RX.skips > 0, smart = smartOn() && S.settings.shuffle;
   if (smart && (sk || (P.arr = (P.arr || 0) + 1) % 10 === 1)) {          // aléatoire intelligent : l'ordre reste varié, mais colle au moment
     const k = Math.min(40, rest.length), w = rest.slice(0, k), by = new Map(w.map(i => [P.list[i].id, i]));
