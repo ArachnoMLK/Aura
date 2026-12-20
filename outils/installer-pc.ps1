@@ -80,10 +80,11 @@ try {
     $startMenu = [Environment]::GetFolderPath('Programs')
     $desktop = [Environment]::GetFolderPath('Desktop')
     $links = @(
-        @{ Path = "$desktop\Aura.lnk"; Script = 'Aura.vbs'; Desc = 'Nightloop - musique' },
-        @{ Path = "$startMenu\Aura.lnk"; Script = 'Aura.vbs'; Desc = 'Nightloop - musique' },
-        @{ Path = "$startMenu\Quitter Aura.lnk"; Script = 'Quitter Aura.vbs'; Desc = 'Arrêter Nightloop' }
+        @{ Path = "$desktop\Nightloop.lnk"; Script = 'Aura.vbs'; Desc = 'Nightloop - musique' },
+        @{ Path = "$startMenu\Nightloop.lnk"; Script = 'Aura.vbs'; Desc = 'Nightloop - musique' },
+        @{ Path = "$startMenu\Quitter Nightloop.lnk"; Script = 'Quitter Aura.vbs'; Desc = 'Arrêter Nightloop' }
     )
+    Remove-Item "$desktop\Aura.lnk", "$startMenu\Aura.lnk", "$startMenu\Quitter Aura.lnk" -ErrorAction SilentlyContinue     # raccourcis à l'ancien nom
     foreach ($l in $links) {
         $s = $ws.CreateShortcut($l.Path)
         $s.TargetPath = $wscript
@@ -99,11 +100,11 @@ try {
     & (Join-Path $dir 'outils\creer-exe.ps1')
 
     Write-Host "`nNightloop est installé !" -ForegroundColor Green
-    Write-Host "Lance-le avec l'icône Aura du Bureau, ou tape « Aura » dans la recherche Windows."
+    Write-Host "Lance-le avec l'icône Nightloop du Bureau, ou tape « Nightloop » dans la recherche Windows."
     Write-Host "Au premier lancement, Windows peut demander d'autoriser Nightloop (ou Python) sur le réseau :"
     Write-Host "coche « Réseaux privés » et clique Autoriser (sinon l'iPhone ne pourra pas se connecter)."
     $r = Read-Host "`nLancer Nightloop maintenant ? (O/N)"
-    if ($r -match '^[oOyY]') { Start-Process "$startMenu\Aura.lnk" }
+    if ($r -match '^[oOyY]') { Start-Process "$startMenu\Nightloop.lnk" }
 }
 catch {
     Write-Host "`nErreur : $($_.Exception.Message)" -ForegroundColor Red

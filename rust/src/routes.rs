@@ -265,7 +265,7 @@ fn answer(q: &Req) -> R {
 
         // ---- versions, sauvegardes, ce PC
         ("GET", ["api", "app", "latest"]) => Ok(js(apk())),
-        ("GET", ["api", "app", "apk"]) => { let f = crate::dir().join("android").join("Aura.apk"); Ok(file(q, &f, "application/vnd.android.package-archive")?.with("content-disposition", "attachment; filename=Aura.apk")) }
+        ("GET", ["api", "app", "apk"]) => { let f = crate::dir().join("android").join("Aura.apk"); Ok(file(q, &f, "application/vnd.android.package-archive")?.with("content-disposition", "attachment; filename=Nightloop.apk")) }
         ("GET", ["api", "app", "status"]) => Ok(js(phones(q))),
         ("GET", ["api", "update"]) => { local()?; Ok(js(services::update_check(q.arg("force") == "1", q.arg("beta") == "1").unwrap_or_else(|e| json!({ "available": false, "mine": services::mine(), "error": e })))) }
         ("POST", ["api", "update", "install"]) => {

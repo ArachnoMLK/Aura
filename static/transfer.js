@@ -172,7 +172,7 @@ function transferModal(only = null) {
       b.disabled = false;
     };
     $('#tr-go', m).onclick = () => run(inp.value);
-    $('#tr-file', m)?.addEventListener('click', () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.txt,.csv,.json,.m3u,.m3u8,.aura'; i.onchange = async () => run(await i.files[0].text(), i.files[0].name); i.click(); });
+    $('#tr-file', m)?.addEventListener('click', () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.txt,.csv,.json,.m3u,.m3u8,.aura,.nightloop'; i.onchange = async () => run(await i.files[0].text(), i.files[0].name); i.click(); });
     const picked = () => { const ids = $$('.tr-list input:checked', m).map(i => i.value), l = all.filter(p => ids.includes(p.id)); if (!l.length) toast('Coche au moins une playlist', 'close'); return l.map(p => p.id === '*' ? { ...p, name: `Titres likés de ${USER}` } : p); };
     $('#tr-copy', m)?.addEventListener('click', async () => {
       const l = picked(); if (!l.length) return;
@@ -198,7 +198,7 @@ function transferModal(only = null) {
     $('#tr-save', m)?.addEventListener('click', async () => {
       const l = picked(); if (!l.length) return;
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await trEncode(l)], { type: 'text/plain' }));
-      a.download = `${l.length === 1 ? l[0].name.replace(/[\\/:*?"<>|]+/g, '') : 'Playlists Nightloop'}.aura.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      a.download = `${l.length === 1 ? l[0].name.replace(/[\\/:*?"<>|]+/g, '') : 'Playlists Nightloop'}.nightloop.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     });
     if (TR && !id) { trShow(); if (TR.end) TR = null; }
   });

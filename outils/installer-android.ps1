@@ -36,7 +36,7 @@ function Find-Apk {
     if ($Apk) { if (Test-Path $Apk) { return (Resolve-Path $Apk).Path } else { throw "APK introuvable : $Apk" } }
     $local = Join-Path $root 'android\Aura.apk'
     if (Test-Path $local) { return $local }
-    Write-Host "Téléchargement de la dernière version d'Aura depuis GitHub..."
+    Write-Host "Téléchargement de la dernière version de Nightloop depuis GitHub..."
     $dest = Join-Path $env:TEMP 'Aura.apk'
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Invoke-WebRequest "https://github.com/$repo/releases/latest/download/Aura.apk" -OutFile $dest -UseBasicParsing
@@ -52,7 +52,7 @@ function Invoke-Adb {
 }
 
 try {
-    Write-Host "Installation d'Aura sur un téléphone Android" -ForegroundColor Magenta
+    Write-Host "Installation de Nightloop sur un téléphone Android" -ForegroundColor Magenta
 
     Write-Step "Outils"
     $script:adb = Find-Adb
@@ -87,7 +87,7 @@ Sur le téléphone (une seule fois) :
     $sdk = [int]((Invoke-Adb -s $serial shell getprop ro.build.version.sdk).Trim())
     $release = (Invoke-Adb -s $serial shell getprop ro.build.version.release).Trim()
     Write-Host "Trouvé : $model (Android $release)" -ForegroundColor Green
-    if ($sdk -lt 34) { throw "Aura demande Android 14 ou plus récent (ce téléphone a Android $release)." }
+    if ($sdk -lt 34) { throw "Nightloop demande Android 14 ou plus récent (ce téléphone a Android $release)." }
 
     Write-Step "Installation"
     $before = Invoke-Adb -s $serial shell dumpsys package $pkg
@@ -96,7 +96,7 @@ Sur le téléphone (une seule fois) :
     Write-Host "Envoi de l'appli... (si le téléphone affiche un avertissement Play Protect, choisis « Installer quand même »)"
     $res = Invoke-Adb -s $serial install -r -g $apkPath
     if ($res -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE|signatures do not match') {
-        Write-Host "`nUne autre copie d'Aura (signée différemment) est déjà sur ce téléphone." -ForegroundColor Yellow
+        Write-Host "`nUne autre copie de Nightloop (signée différemment) est déjà sur ce téléphone." -ForegroundColor Yellow
         Write-Host "Pour installer celle-ci, il faut d'abord la désinstaller : ses données (bibliothèque du téléphone, réglages) seront effacées."
         if ((Read-Host "Désinstaller l'ancienne et installer celle-ci ? (O/N)") -notmatch '^[oOyY]') { throw "Installation annulée." }
         Invoke-Adb -s $serial uninstall $pkg | Out-Null
@@ -104,12 +104,12 @@ Sur le téléphone (une seule fois) :
     }
     if ($res -notmatch 'Success') { throw "L'installation a échoué :`n$res" }
     $ver = if ((Invoke-Adb -s $serial shell dumpsys package $pkg) -match 'versionName=([\d.]+)') { $Matches[1] } else { '?' }
-    Write-Host "Aura $ver installé." -ForegroundColor Green
+    Write-Host "Nightloop $ver installé." -ForegroundColor Green
 
     Write-Step "Lancement"
     Invoke-Adb -s $serial shell am start -n "$pkg/.MainActivity" | Out-Null
-    Write-Host "`nC'est prêt ! Aura s'ouvre sur le téléphone." -ForegroundColor Green
-    Write-Host "Pour relier le téléphone à Aura sur ce PC : dans l'appli, Réglages > « Relier à mon PC » (même Wi-Fi)."
+    Write-Host "`nC'est prêt ! Nightloop s'ouvre sur le téléphone." -ForegroundColor Green
+    Write-Host "Pour relier le téléphone à Nightloop sur ce PC : dans l'appli, Réglages > « Relier à mon PC » (même Wi-Fi)."
     Write-Host "Pour mettre à jour plus tard : relance simplement ce script."
     if (-not $env:AURA_NO_PAUSE) { Read-Host "`nAppuie sur Entrée pour fermer" }
 }

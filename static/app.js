@@ -1052,7 +1052,7 @@ async function download(t) {
       dlActive[t.id] = st.progress || 0; updateDlButtons(t.id);
       if (st.state === 'done') {
         delete dlActive[t.id]; S.downloads[t.id] = { ...t, at: Date.now() }; if (STANDALONE) store.set('phoneDl', S.downloads); else save('downloads'); updateDlButtons(t.id); renderSidebar();
-        if (STANDALONE) { toast(`« ${t.title} » est sur ton téléphone ✓ (Musique/Aura)`, 'downloaded', t); return; }
+        if (STANDALONE) { toast(`« ${t.title} » est sur ton téléphone ✓`, 'downloaded', t); return; }
         if (IS_LAN) { toPhone(); toast(`« ${t.title} » enregistré sur ce téléphone ✓`, 'downloaded', t); return; }
         toast(`« ${t.title} » est prêt en MP3 ✓`, 'downloaded', t, { label: 'Ouvrir le dossier', fn: () => fetch('/api/open-downloads', { method: 'POST' }) });
         return;
@@ -1671,7 +1671,7 @@ function viewLibrary(v) {
 /* ---------- COLLECTIONS (playlist, likés, mix, téléchargés, historique) ---------- */
 function collectionData(r) {
   if (r.kind === 'liked') return { title: 'Titres likés', eyebrow: 'Playlist', cover: specialCover('liked', 'xl'), tracks: S.liked, color: { accent: '#8b5cf6', deep: '#2e1065' } };
-  if (r.kind === 'downloads') return { title: 'Téléchargés', eyebrow: STANDALONE ? 'Sur ton téléphone · Musique/Aura · écoute hors connexion' : 'Sur ton PC · Musique\\Aura', cover: specialCover('downloads', 'xl'), tracks: Object.values(S.downloads).sort((a, b) => b.at - a.at), color: { accent: '#10b981', deep: '#052e16' } };
+  if (r.kind === 'downloads') return { title: 'Téléchargés', eyebrow: STANDALONE ? 'Sur ton téléphone · écoute hors connexion' : 'Sur ton PC · dossier Musique', cover: specialCover('downloads', 'xl'), tracks: Object.values(S.downloads).sort((a, b) => b.at - a.at), color: { accent: '#10b981', deep: '#052e16' } };
   if (r.kind === 'history') return { title: 'Historique', eyebrow: 'Tes écoutes récentes', cover: specialCover('history', 'xl'), tracks: S.recents, color: { accent: '#f97316', deep: '#431407' } };
   if (r.kind === 'playlist') { const p = S.playlists.find(x => x.id === r.id); if (!p) return null; return { title: p.name, eyebrow: 'Playlist', cover: plCover(p, 'xl'), tracks: p.tracks, pl: p }; }
   if (r.kind === 'daily') { const m = dailyMixes().find(x => x.id === r.id); if (!m) return null; return { title: m.name, eyebrow: 'Mix du jour · ' + m.artists.join(', '), cover: dailyCover(m, 'xl'), load: () => dailyTracks(m), color: { accent: m.c, deep: `color-mix(in srgb, ${m.c} 30%, #000)` } }; }
@@ -2015,7 +2015,7 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Jam entre amis</b><small>Écoutez ensemble, chacun ajoute ses sons.</small></div><button class="btn" id="set-jam">${icon('users')}Jam</button></div>
     </div>
     <div class="set-group"><h2>Téléchargements</h2>
-      <div class="set-row"><div class="lab"><b>Dossier</b><small>${STANDALONE ? 'En qualité max, dans Musique/Aura du téléphone : écoute hors connexion.' : 'MP3 qualité max, pochette et tags inclus, dans Musique\\Aura.'}</small></div>${STANDALONE ? '' : `<button class="btn" id="open-dl">${icon('folder')}Ouvrir</button>`}</div>
+      <div class="set-row"><div class="lab"><b>Dossier</b><small>${STANDALONE ? 'En qualité max, dans le dossier Musique du téléphone : écoute hors connexion.' : 'MP3 qualité max, pochette et tags inclus, dans le dossier Musique du PC.'}</small></div>${STANDALONE ? '' : `<button class="btn" id="open-dl">${icon('folder')}Ouvrir</button>`}</div>
       ${!STANDALONE && !IS_LAN ? `<div class="set-row"><div class="lab"><b>Envoyer sur le téléphone par câble</b><small>Branche ton téléphone en USB : le PC télécharge vite et copie les titres dans Nightloop du téléphone (beaucoup plus rapide que le Wi-Fi). Depuis une playlist : ⋯ → « Envoyer sur le téléphone ».</small></div><button class="btn" id="set-usb">${icon('phone')}Titres likés</button></div>` : ''}
       <div class="set-row" id="set-data-row"><div class="lab"><b>Données locales</b><small>${S.liked.length} likés · ${S.playlists.length} playlists · ${Object.keys(S.downloads).length} téléchargés</small></div><button class="btn" id="export">Exporter</button><button class="btn" id="import">Importer</button></div>
     </div>
@@ -2030,7 +2030,7 @@ function viewSettings(v) {
       ${IS_LAN && !STANDALONE ? '' : sw('beta', 'Versions d’essai', 'Reçois les nouvelles versions avant tout le monde, pour les tester. Elles peuvent avoir des bugs.')}
       <div class="set-row"><div class="lab"><b>Signaler un problème</b><small>Un rapport avec les erreurs récentes et la version, à copier ou envoyer.</small></div><button class="btn" id="set-bug">Rapport</button></div>
       ${IS_LAN && !STANDALONE ? '' : `
-      <div class="set-row"><div class="lab"><b>Version de Nightloop</b><small>Nightloop vérifie tout seul sur GitHub s'il existe une version plus récente.${STANDALONE ? '' : ' Pour mettre à jour le téléphone par câble : « Installer sur Android.bat », dans le dossier Aura.'}</small></div><button class="btn" id="set-upd">${icon('download')}Vérifier</button></div>`}
+      <div class="set-row"><div class="lab"><b>Version de Nightloop</b><small>Nightloop vérifie tout seul sur GitHub s'il existe une version plus récente.${STANDALONE ? '' : ' Pour mettre à jour le téléphone par câble : « Installer sur Android.bat », dans le dossier de Nightloop.'}</small></div><button class="btn" id="set-upd">${icon('download')}Vérifier</button></div>`}
     </div>`}</div>`;
   makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); return st.crossfade / 12; } });
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
@@ -2082,7 +2082,7 @@ function viewSettings(v) {
   $('#open-dl', v)?.addEventListener('click', () => fetch('/api/open-downloads', { method: 'POST' }));
   $('#export', v).onclick = () => {
     const blob = new Blob([JSON.stringify({ liked: S.liked, playlists: S.playlists, downloads: S.downloads, settings: S.settings }, null, 1)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'aura-sauvegarde.json'; a.click();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'nightloop-sauvegarde.json'; a.click();
   };
   $('#import', v).onclick = () => {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json';
@@ -3687,7 +3687,7 @@ function viewRecap(v, alive) {
     const sh = document.createElement('button'); sh.className = 'btn solid recap-share'; sh.innerHTML = `${icon('share')}Partager en story`;
     $('.recap-seg', v).after(sh);
     if (p === 'year') { const wb = document.createElement('button'); wb.className = 'btn recap-share'; wb.dataset.wrapped = ''; wb.innerHTML = `${icon('sparkle')}Mon Wrapped`; sh.after(wb); }
-    sh.onclick = () => shareStory(recapStory(st), `aura-recap-${st.label.replace(/\s+/g, '-')}`, `Mon récap ${st.label} sur Nightloop`);
+    sh.onclick = () => shareStory(recapStory(st), `nightloop-recap-${st.label.replace(/\s+/g, '-')}`, `Mon récap ${st.label} sur Nightloop`);
     if (a1?.top) getColors(a1.top).then(c => { if (c && alive()) v.querySelector('.rc-2')?.style.setProperty('--c', c.accent); });
     if (st.topT[0]) getColors(st.topT[0].t).then(c => { if (c && alive()) v.querySelector('.rc-3')?.style.setProperty('--c', c.accent); });
   }
@@ -4094,7 +4094,7 @@ async function shareStory(cvP, name, text) {
       if (navigator.canShare?.({ files: [f] })) return navigator.share({ files: [f], text }).catch(() => { });
       download();
     };
-    $('#st-save', bd).onclick = () => { if (window.AuraNative?.saveImage) { AuraNative.saveImage(b64, name); toast('Image enregistrée dans ta galerie (Images › Aura) ✓', 'check'); } else download(); };
+    $('#st-save', bd).onclick = () => { if (window.AuraNative?.saveImage) { AuraNative.saveImage(b64, name); toast('Image enregistrée dans ta galerie (Images › Nightloop) ✓', 'check'); } else download(); };
     const cp = $('#st-copy', bd); if (cp) cp.onclick = async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': await blob() })]); toast('Image copiée ✓ colle-la où tu veux', 'check'); } catch { download(); } };
   });
 }
@@ -4114,7 +4114,7 @@ function lyricsPick(on) {
     $('[data-pick-go]', bar).onclick = () => {
       const ls = $$('#np-lyrics .ln.picked').map(e => L.lines[+e.dataset.li]?.x).filter(Boolean);
       const t = P.track; lyricsPick(false);
-      shareStory(lyricsStory(ls, t), `aura-${(t.title || 'paroles').replace(/[^\w-]+/g, '-').slice(0, 30)}`, `${t.title} — ${t.artist}`);
+      shareStory(lyricsStory(ls, t), `nightloop-${(t.title || 'paroles').replace(/[^\w-]+/g, '-').slice(0, 30)}`, `${t.title} — ${t.artist}`);
     };
   };
   bar._upd = upd; upd();

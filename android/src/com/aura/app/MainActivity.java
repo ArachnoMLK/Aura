@@ -345,13 +345,13 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public String deviceName() { return api != null ? new AndroidPlatform(MainActivity.this).deviceName() : "Téléphone"; }
 
-        /** Story : enregistre l'image dans la galerie (Images/Aura) et renvoie son adresse. */
+        /** Story : enregistre l'image dans la galerie (Images/Nightloop) et renvoie son adresse. */
         private Uri storeImage(String b64, String name) throws Exception {
             byte[] png = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
             android.content.ContentValues cv = new android.content.ContentValues();
             cv.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name + "-" + System.currentTimeMillis() + ".png");
             cv.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
-            cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Aura");
+            cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Nightloop");
             Uri u = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
             try (java.io.OutputStream o = getContentResolver().openOutputStream(u)) { o.write(png); }
             return u;

@@ -1,6 +1,6 @@
 # Nightloop
 
-*(anciennement Aura : les fichiers et l'adresse du projet gardent ce nom)*
+*(anciennement Aura : l'adresse du projet et quelques fichiers gardent ce nom pour que les mises à jour continuent de marcher)*
 
 Un lecteur de musique personnel façon Spotify, pour **PC Windows**, **Android** et **iPhone**.
 Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, Jam entre amis, jeux et succès.
@@ -38,12 +38,12 @@ Recherche, bibliothèque, playlists, téléchargements hors ligne, paroles, Jam 
 ## Installer sur le PC (Windows)
 
 1. Télécharge **`Nightloop-windows.zip`** dans les [Releases](../../releases/latest), puis décompresse-le (par exemple dans Documents). Ne déplace plus le dossier ensuite.
-2. Double-clique sur **`Installer Aura (PC).bat`**. S'il manque Python, il propose de l'installer. Python sert seulement à faire tourner `yt-dlp`. Il ajoute aussi FFmpeg et crée les raccourcis Bureau / menu Démarrer.
-3. Lance **Aura** depuis le Bureau. Au premier lancement, autorise Nightloop sur les **réseaux privés** (nécessaire pour le téléphone et la Jam).
+2. Double-clique sur **`Installer Nightloop (PC).bat`**. S'il manque Python, il propose de l'installer. Python sert seulement à faire tourner `yt-dlp`. Il ajoute aussi FFmpeg et crée les raccourcis Bureau / menu Démarrer.
+3. Lance **Nightloop** depuis le Bureau. Au premier lancement, autorise Nightloop sur les **réseaux privés** (nécessaire pour le téléphone et la Jam).
 
 Une icône près de l'horloge permet de rouvrir la fenêtre, mettre en pause, changer de titre ou masquer la fenêtre sans couper la musique.
 
-Pour arrêter Nightloop : clic droit sur cette icône > *Quitter Nightloop*, ou tape « Quitter Aura » dans la recherche Windows.
+Pour arrêter Nightloop : clic droit sur cette icône > *Quitter Nightloop*, ou tape « Quitter Nightloop » dans la recherche Windows.
 
 ## Installer sur Android (depuis le PC)
 

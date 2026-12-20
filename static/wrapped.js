@@ -93,7 +93,7 @@ function wrSlides(st) {
     <p class="wr-lead">Ton grand mois : <b>${MOIS[st.month]}</b>.${st.best > 1 ? `<br>Record : <b>${st.best} jours d’affilée</b> avec Nightloop.` : ''}</p>` });
   if (st.discovered > 0) s.push({ k: 'disc', c: '#14b8a6', html: `<small class="wr-kick">Tes découvertes</small><div class="wr-num" data-count="${st.discovered}">0</div><b class="wr-unit">artiste${st.discovered > 1 ? 's' : ''} découvert${st.discovered > 1 ? 's' : ''} cette année</b>
     <p class="wr-lead">Sur ${fr(st.nArtists)} artistes écoutés en tout.</p>` });
-  s.push({ k: 'aura', c: st.aura.c, html: `<small class="wr-kick">Ton aura musicale</small><div class="wr-emo">${st.aura.emo}</div><h2 class="wr-title big">${esc(st.aura.name)}</h2><p class="wr-lead">${esc(st.aura.txt)}</p>` });
+  s.push({ k: 'aura', c: st.aura.c, html: `<small class="wr-kick">Ton ambiance musicale</small><div class="wr-emo">${st.aura.emo}</div><h2 class="wr-title big">${esc(st.aura.name)}</h2><p class="wr-lead">${esc(st.aura.txt)}</p>` });
   s.push({ k: 'end', c: '#8b5cf6', img: (a1?.top || t1?.t)?.thumb, html: `<small class="wr-kick">Ton ${st.year} en résumé</small>
     <div class="wr-sum"><div><small>Minutes</small><b>${fr(st.minutes)}</b></div><div><small>Nightloop</small><b>${st.aura.emo} ${esc(st.aura.name)}</b></div>
     <div><small>Artiste n°1</small><b>${esc(a1?.name || '—')}</b></div><div><small>Son n°1</small><b>${esc(t1?.t.title || '—')}</b></div></div>
@@ -192,7 +192,7 @@ function openWrapped(year = wrYear()) {
   // photo de l'artiste n°1 (meilleure que la pochette d'un de ses sons)
   const art = slides.find(x => x.k === 'artist');
   if (art?.aid) mapi(`/api/music/artist/${art.aid}`).then(a => { const u = a?.thumb || a?.thumbnails?.slice(-1)[0]?.url; if (u) { const im = root.querySelector('[data-art] img'); if (im) im.src = u; else root.querySelector('[data-art]').innerHTML = `<img src="${esc(u)}" alt="">`; art.img = u; } }).catch(() => { });
-  root.querySelector('[data-wr-share]').onclick = () => shareStory(wrStory(st), `aura-wrapped-${st.year}`, `Mon Wrapped ${st.year} sur Nightloop`);
+  root.querySelector('[data-wr-share]').onclick = () => shareStory(wrStory(st), `nightloop-wrapped-${st.year}`, `Mon Wrapped ${st.year} sur Nightloop`);
   root.querySelector('[data-wr-play]').onclick = () => { const l = st.topT.map(t => t.t).filter(t => t.id); if (l.length) { playList(l, 0, `Wrapped ${st.year}`); close(); } };
   root.querySelector('[data-wr-again]').onclick = () => show(0);
   show(0);
@@ -232,7 +232,7 @@ async function wrStory(st) {
   col('Mes artistes', st.topA.map(a => a.name), 90, 880);
   col('Mes sons', st.topT.map(t => t.t.title || ''), 560, 880);
   x.fillStyle = 'rgba(255,255,255,.10)'; rrect(x, 80, 1340, SW - 160, 300, 44); x.fill();
-  x.fillStyle = 'rgba(255,255,255,.65)'; x.font = '600 34px "Plus Jakarta Sans", sans-serif'; x.fillText('Mon aura musicale', 130, 1410);
+  x.fillStyle = 'rgba(255,255,255,.65)'; x.font = '600 34px "Plus Jakarta Sans", sans-serif'; x.fillText('Mon ambiance musicale', 130, 1410);
   x.fillStyle = '#fff'; x.font = '800 84px "Plus Jakarta Sans", sans-serif'; x.fillText(`${st.aura.emo} ${st.aura.name}`, 126, 1510);
   x.fillStyle = 'rgba(255,255,255,.75)'; x.font = '500 32px "Plus Jakarta Sans", sans-serif';
   let line = '', ly = 1575;

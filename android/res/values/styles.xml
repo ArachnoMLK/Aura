@@ -8,5 +8,5 @@
         <item name="android:colorAccent">#FF8B5CF6</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
-    <string name="widget_desc">Ta musique Aura sur l’écran d’accueil</string>
+    <string name="widget_desc">Ta musique Nightloop sur l’écran d’accueil</string>
 </resources>

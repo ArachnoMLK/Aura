@@ -39,7 +39,15 @@ if (-not $ok) {
 
 if ($ok) {
     $ws = New-Object -ComObject WScript.Shell
-    foreach ($l in "$([Environment]::GetFolderPath('Desktop'))\Aura.lnk", "$([Environment]::GetFolderPath('Programs'))\Aura.lnk") {
+    # anciens raccourcis « Aura » : ils prennent le nouveau nom
+    foreach ($d in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) {
+        foreach ($n in @('Aura', 'Nightloop'), @('Quitter Aura', 'Quitter Nightloop')) {
+            $old = "$d\$($n[0]).lnk"; $new = "$d\$($n[1]).lnk"
+            if (-not (Test-Path $old)) { continue }
+            if (Test-Path $new) { Remove-Item $old -ErrorAction SilentlyContinue } else { Move-Item $old $new -ErrorAction SilentlyContinue }
+        }
+    }
+    foreach ($l in "$([Environment]::GetFolderPath('Desktop'))\Nightloop.lnk", "$([Environment]::GetFolderPath('Programs'))\Nightloop.lnk") {
         if (-not (Test-Path $l)) { continue }
         $s = $ws.CreateShortcut($l)
         $s.TargetPath = $exe; $s.Arguments = ''; $s.WorkingDirectory = $dir; $s.IconLocation = "$exe,0"

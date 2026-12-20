@@ -103,7 +103,7 @@ public class MediaService extends android.service.media.MediaBrowserService {
         ch.setShowBadge(false);
         nm.createNotificationChannel(ch);
         am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        session = new MediaSession(this, "Aura");
+        session = new MediaSession(this, "Nightloop");
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { send(MediaService.this, "play"); }
             // Des écouteurs Bluetooth envoient « Pause » au lieu de « Lecture » tant que le canal audio
