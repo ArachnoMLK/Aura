@@ -1813,7 +1813,7 @@
 "Tag copié : colle-le dans la recherche pour retrouver ce son": "Tag copied: paste it in the search to find this song",
 "Appareil #{0} · Nightloop {1} · {2} jour{3} de mesures": "Device #{0} · Nightloop {1} · {2} day{3} of measurements",
 "Nightloop 2.0": "Nightloop 2.0",
-"Sur Windows, l’appli a été entièrement réécrite en Rust : un seul petit programme, plus rapide à ouvrir et à chercher, et bien plus léger en mémoire.": "On Windows, the app has been completely rewritten in Rust: one small program, faster to open and to search, and much lighter on memory.",
+"Sur Windows, l’appli a été entièrement réécrite en Rust : un seul petit programme, plus rapide à ouvrir et à chercher.": "On Windows, the app has been completely rewritten in Rust: one small program, faster to open and to search.",
 "Une vraie fenêtre": "A real window",
 "Nightloop a sa propre fenêtre, qui garde sa taille et sa place. La musique continue quand tu la fermes : l’icône près de l’horloge la rouvre.": "Nightloop has its own window, which keeps its size and position. Music keeps playing when you close it: the icon near the clock opens it again.",
 "Boutons dans la barre des tâches": "Taskbar buttons",

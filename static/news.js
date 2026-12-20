@@ -9,7 +9,7 @@
 /* Nom d'une version : 1.0 à 1.59, puis 2.0 à partir du numéro 60 (le numéro interne continue de monter de 1 en 1). */
 const vName = n => n < 60 ? `1.${n}` : `2.${n - 60}`;
 const NEWS = [
-  { v: 60, items: [['sparkle', 'Nightloop 2.0', 'Sur Windows, l’appli a été entièrement réécrite en Rust : un seul petit programme, plus rapide à ouvrir et à chercher, et bien plus léger en mémoire.'],
+  { v: 60, items: [['sparkle', 'Nightloop 2.0', 'Sur Windows, l’appli a été entièrement réécrite en Rust : un seul petit programme, plus rapide à ouvrir et à chercher.'],
     ['devices', 'Une vraie fenêtre', 'Nightloop a sa propre fenêtre, qui garde sa taille et sa place. La musique continue quand tu la fermes : l’icône près de l’horloge la rouvre.'],
     ['next', 'Boutons dans la barre des tâches', 'Passe la souris sur l’icône de Nightloop : précédent, pause et suivant sont là, sans ouvrir la fenêtre.'],
     ['share', 'Le tag du son à portée de main', 'Dans le lecteur en grand, un petit bouton montre le tag du son. Un toucher le copie.']],
