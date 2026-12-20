@@ -216,3 +216,6 @@ nightloop
 .settings
 h1, .set-find, #set-none
 scope
+taille inconnue
+trop gros
+découpe

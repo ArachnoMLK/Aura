@@ -298,7 +298,7 @@ if (!only || only.includes('e')) {
   console.log('\n— Stabilité (1.42)');
   await js(`logErr('test', new Error('erreur de test 42')); 1`);
   const rep = await js(`errReport()`);
-  check('le rapport contient la version et les erreurs', /Version : 1\.\d+/.test(rep || '') && (rep || '').includes('erreur de test 42'), (rep || '').split('\n')[1]);
+  check('le rapport contient la version et les erreurs', /Version : \d+\.\d+/.test(rep || '') && (rep || '').includes('erreur de test 42'), (rep || '').split('\n')[1]);
   check('le rapport ne contient pas de jeton', !/token=[^…\s]/i.test(rep || ''));
   await js(`go({ v: 'settings' }); 1`); await sleep(1200);
   check('Réglages : « Signaler un problème », « Versions d’essai » et « Sauvegardes »', await until(`!!document.querySelector('#set-bug') && !!document.querySelector('[data-sw="beta"]') && !!document.querySelector('#set-bk')`, 8000));
@@ -523,20 +523,89 @@ if (!only || only.includes('o')) {
   check('le désactiver : Aura revient en ligne', await until(`!OFFLINE && !S.settings.offline && !document.body.classList.contains('offline')`, 10000));
   await js(`setPaused(true); E.pause(); 1`);
 }
-if (!only || only.includes('c')) {
-  console.log('\n— Fondu enchaîné');
-  await js(`S.settings.crossfade = 6; S.settings.autoplay = false; save('settings'); playList(TT.slice(0, 3), 0, 'Essai'); 1`);
-  await until('!E.a.paused && E.a.currentTime > 0.5 && isFinite(E.a.duration)', 25000);
-  await js(`E.a.currentTime = E.a.duration - 9; 1`); await sleep(400);
-  const r = await js(`(async () => { const rows = [], first = P.track.id;
-    for (let i = 0; i < 110; i++) { rows.push([E.decks[0].gain.gain.value, E.decks[1].gain.gain.value, P.track.id !== first]); await new Promise(r => setTimeout(r, 100)); }
-    return rows; })()`);
-  const both = r.filter(x => x[0] > .02 && x[1] > .02).length / 10, max = Math.max(...r.map(x => x[0] + x[1])), sw = r.some(x => x[2]);
-  check('le son suivant arrive par un fondu', sw && both >= 3, `${both} s de superposition`);
-  check('à deux, jamais plus fort qu\'un seul son', max <= 1.02, `cumul max ${max.toFixed(2)}`);
-  let jump = 0; for (let i = 1; i < r.length; i++) jump = Math.max(jump, Math.abs(r[i][0] - r[i - 1][0]), Math.abs(r[i][1] - r[i - 1][1]));
-  check('pas d\'à-coup de volume', jump < .25, `plus grand saut ${jump.toFixed(2)} en 0,1 s`);
-  await js(`S.settings.crossfade = 0; save('settings'); 1`);
+if (!only || only.includes('c') || only.includes('9')) {
+  console.log('\n— Fondu enchaîné (sons fabriqués, sortie du lecteur enregistrée)');
+  await js(`(async () => {
+    const mk = (id, title, duration, x = {}) => ({ id, title, artist: 'Essai', duration, thumb: '', ...x });
+    window.FX = { r1: mk('essaiRyth01', 'Rythme 124', 64), r8: mk('essaiRyth08', 'Rythme 124 bis', 64), r2: mk('essaiRyth02', 'Rythme 126', 62), e3: mk('essaiEtein3', 'Eteint', 60), s4: mk('essaiSilen4', 'Silence', 60), d5: mk('essaiDoux05', 'Doux', 60),
+      a6: mk('essaiAlbu06', 'Album 1', 40, { albumId: 'ALB' }), a7: mk('essaiAlbu07', 'Album 2', 40, { albumId: 'ALB' }) };
+    E.ensure(); await E.ctx.resume();
+    const code = "registerProcessor('enr', class extends AudioWorkletProcessor { constructor() { super(); this.b = []; this.n = 0; } process(i) { const x = i[0]; if (x.length) { this.b.push(x.map(c => c.slice())); if (this.b.length >= 64) { this.port.postMessage({ t: currentTime, b: this.b }); this.b = []; } } return true; } })";
+    await E.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+    const m = E.ctx.createChannelMerger(7), w = new AudioWorkletNode(E.ctx, 'enr', { channelCount: 7, channelCountMode: 'explicit', channelInterpretation: 'discrete' });
+    const mono = (n, k) => { const g = E.ctx.createGain(); g.channelCount = 1; g.channelCountMode = 'explicit'; n.connect(g); g.connect(m, 0, k); };
+    E.decks.forEach((d, i) => { mono(d.norm, i); mono(d.gain, 3 + i); }); mono(E.analyser, 6); m.connect(w); w.connect(E.ctx.destination);
+    window.REC = null; w.port.onmessage = e => { if (REC) { if (!REC.length) window.REC0 = e.data.t - 63 * 128 / E.ctx.sampleRate; REC.push(...e.data.b); } };
+    window.essai = async (a, b, { av = 4, ap = 5, opt = {}, dans = null } = {}) => {
+      Object.assign(S.settings, { crossfade: 6, xfStyle: '', autoplay: false, shuffle: false, repeat: 'off', norm: true }, opt); save('settings');
+      xfDrop(); playList([a, b], 0, 'Essai ' + uid());
+      const t0 = Date.now(); while (!(E.a.currentTime > .3 && isFinite(E.a.duration)) && Date.now() - t0 < 15000) await sleep(50);
+      seekAbs(E.a.duration - 28);
+      while (!(S.settings.crossfade === 0 || xaGet(a.id) && xaGet(b.id)?.h) && Date.now() - t0 < 25000) await sleep(50);
+      while (!E.decks.some(d => d.pre === b.id && d.audio.readyState >= 3) && Date.now() - t0 < 30000) await sleep(50);
+      const pl = { ...xfPlan(b) }; seekAbs(Math.min(pl.t0, pl.tin) - av); await sleep(700); window.REC = [];
+      const g = []; const iv = setInterval(() => g.push(E.decks.map(d => d.gain.gain.value)), 50);
+      if (dans) { while (P.track.id === a.id) await sleep(20); await dans(pl); }
+      else { while (P.track.id === a.id && Date.now() - t0 < 60000) await sleep(20); await sleep((Math.max(0, pl.t1 - pl.tin) + ap) * 1000); }
+      clearInterval(iv); const R = REC; REC = null; const N = R.length * 128, ch = [...Array(7)].map((_, k) => { const o = new Float32Array(N); R.forEach((q, i) => q[k] && o.set(q[k], i * 128)); return o; });
+      const sr = E.ctx.sampleRate, rms = (c, w) => { const n = Math.round(w * sr), o = []; for (let i = 0; i + n <= N; i += n) { let s = 0; for (let j = i; j < i + n; j++) s += c[j] * c[j]; o.push(Math.sqrt(s / n)); } return o; };
+      const A = E.decks.findIndex((d, i) => rms(ch[i], 1)[0] > .01 && i !== E.active), B = E.active;
+      return { pl, g, sr, N, ch, rms, A, B, jeu: E.decks.map(d => !d.audio.paused) };
+    };
+    /* attaques de la grosse caisse d'une platine (s) */
+    window.coups = (c, sr) => { const k = 1 - Math.exp(-2 * Math.PI * 90 / sr), h = Math.round(sr / 1000), e = []; let l = 0, l2 = 0, s = 0; for (let i = 0; i < c.length; i++) { l += (c[i] - l) * k; l2 += (l - l2) * k; s += l2 * l2; if (i % h === h - 1) { e.push(Math.sqrt(s / h)); s = 0; } }
+      const mx = [...e].sort((a, b) => a - b)[Math.floor(e.length * .97)], o = []; let last = -999; for (let i = 8; i < e.length; i++) if (i - last > 220 && e[i] > mx * .5 && e[i - 8] < mx * .5) { o.push(i / 1000); last = i; } return o; };
+    return 1; })()`);
+  if (process.env.AURA_LAB) { console.log(JSON.stringify(await js(readFileSync(process.env.AURA_LAB, 'utf8')), null, 1)); process.env.AURA_LAB = ''; }      // mesure à la demande (partie 9)
+  if (only.includes('c') || !only) {
+  for (const [w, h, n] of [[1280, 800, 'fondu-pc'], [390, 800, 'fondu-tel']]) { await size(w, h); await js(`S.settings.crossfade = 6; save('settings'); go({ v: 'home' }); go({ v: 'settings' }); 1`); await sleep(1200); await shot(n); check(`réglage du fondu (${w} px) : rien ne dépasse`, await js(`!!document.querySelector('#xf-seg') && document.querySelector('#xf-seg').getBoundingClientRect().right <= innerWidth && document.querySelector('#xf-demo').getBoundingClientRect().right <= innerWidth`)); }
+  await size(1280, 800);
+  const go = (a, b, o = '{}', calc = '({})') => js(`(async () => { const x = await essai(FX.${a}, FX.${b}, ${o}); const { pl, g, sr, N, ch, rms, A, B } = x;
+    const mix = rms(ch[6], 1).slice(1, -1), med = l => [...l].sort((p, q) => p - q)[l.length >> 1], av = med(mix.slice(0, 3)), ap = med(mix.slice(-3)), lo = Math.min(av, ap), hi = Math.max(av, ap);
+    let jump = 0; for (let i = 1; i < g.length; i++) for (let k = 0; k < 3; k++) jump = Math.max(jump, Math.abs(g[i][k] - g[i - 1][k]));
+    const pui = g.map(v => Math.sqrt(v.reduce((s, q) => s + q * q, 0)));
+    return { k: pl.k, pl, lat: X.lat, creux: 20 * Math.log10(Math.min(...mix) / lo), bosse: 20 * Math.log10(Math.max(...mix) / hi), pmin: Math.min(...pui), pmax: Math.max(...pui), jump, jeu: x.jeu, ...${calc} }; })()`);
+  const dB = x => (x > 0 ? '+' : '') + x?.toFixed(1) + ' dB', mesures = [];
+  const voir = (n, r) => { mesures.push([n, r]); console.log(`      ${n} : ${r?.k}, creux ${dB(r?.creux)}, bosse ${dB(r?.bosse)}, mélange ${(r?.pl.t1 - r?.pl.tin).toFixed(1)} s`); };
+
+  const r1 = await go('r1', 'r2', '{}', `(() => { const a = coups(ch[A], sr), b = coups(ch[B], sr), t = b[0], l = b.filter(q => q <= a.at(-1) + .1).map(q => a.reduce((m, z) => Math.abs(z - q) < Math.abs(m) ? z - q : m, 9)); return { l, nb: l.length }; })()`);
+  voir('124 → 126 BPM', r1);
+  const l1 = (r1?.l || []).slice(2).map(Math.abs).sort((a, b) => a - b);
+  check('tempos proches : mélange en rythme', r1?.k === 'rythme');
+  check('les deux rythmes tombent ensemble', l1.length >= 4 && l1[Math.floor(l1.length * .5)] < .025, `${l1.length} coups, écart ${(l1[l1.length >> 1] * 1000).toFixed(0)} ms, au pire ${(l1.at(-1) * 1000).toFixed(0)} ms`);
+  const r1b = await go('r1', 'r8', '{}', `(() => { const a = coups(ch[A], sr), b = coups(ch[B], sr); return { l: b.filter(q => q <= a.at(-1) + .1).map(q => a.reduce((m, z) => Math.abs(z - q) < Math.abs(m) ? z - q : m, 9)) }; })()`), l1b = (r1b?.l || []).map(Math.abs).sort((a, b) => a - b);
+  check('même tempo : les rythmes tombent ensemble', r1b?.k === 'rythme' && l1b.length >= 4 && l1b[l1b.length >> 1] < .025, `écart ${(l1b[l1b.length >> 1] * 1000).toFixed(0)} ms`);
+  check('pas de creux ni de bosse', r1?.creux > -2.5 && r1?.bosse < 2.5, `${dB(r1?.creux)} / ${dB(r1?.bosse)}`);
+  await sleep(6000);
+  check('le nouveau son retrouve sa vraie vitesse', await until(`E.a.playbackRate === 1`, 12000));
+
+  const r2 = await go('r2', 's4'); voir('126 → 140 BPM, 2,5 s de silence', r2);
+  check('début direct : il entre franchement, son silence retiré', r2?.k === 'direct' && Math.abs(r2.pl.pos - 2.47) < .08, `entre à ${r2?.pl.pos.toFixed(2)} s`);
+  check('pas de trou', r2?.creux > -4.5 && r2?.bosse < 3, `${dB(r2?.creux)} / ${dB(r2?.bosse)}`);
+
+  const r3 = await go('e3', 'd5'); voir('fin qui s’éteint → début doux', r3);
+  check('fin naturelle : reconnue, pas baissée deux fois', r3?.k === 'naturel' && r3.pl.tin < 60 - 4);
+
+  const r4 = await go('s4', 'r1', `{ opt: { xfStyle: 'simple' } }`); voir('style simple', r4);
+  check('style simple : volume constant pendant tout le croisement', r4?.k === 'simple' && r4.pmin > .97 && r4.pmax < 1.06, `${r4?.pmin.toFixed(2)} à ${r4?.pmax.toFixed(2)}`);
+  check('pas d’à-coup', r4?.jump < .15, `plus grand saut ${r4?.jump.toFixed(2)}`);
+
+  const r5 = await go('a6', 'a7', '{ ap: 2 }', `(() => { const f = rms(ch[6], .005).slice(60, -10), m = [...f].sort((a, b) => a - b)[f.length >> 1]; return { trou: f.filter(v => v < m * .5).length * 5, pire: Math.min(...f) / m }; })()`);
+  check('album : joué à la suite, sans fondu', r5?.k === 'suite');
+  check('album : presque aucune coupure entre deux pistes', r5?.trou <= 60, `${r5?.trou} ms`);
+  const r6 = await go('a6', 'r2', `{ ap: 2, opt: { crossfade: 0 } }`, `(() => { const f = rms(ch[3 + A], .005), z = f.findLastIndex(v => v > .02), q = rms(ch[3 + B], .005).findIndex(v => v > .02); return { blanc: (q - z) * 5 }; })()`);
+  check('fondu coupé : le suivant part tout de suite', r6?.k === 'suite' && r6.blanc < 900, `${r6?.blanc} ms, dont 800 de silence au début du son`);
+
+  const r7 = await go('r1', 'r2', `{ dans: async () => { await sleep(1500); togglePlay(); await sleep(700); } }`);
+  check('pause en plein fondu : tout s’arrête', r7?.jeu.every(x => !x), JSON.stringify(r7?.jeu));
+  await js(`togglePlay(); 1`); await sleep(900);
+  check('reprise : un seul son, à plein volume', await js(`E.decks.filter(d => !d.audio.paused).length === 1 && E.decks[E.active].gain.gain.value > .95 && P.track.id === 'essaiRyth02'`));
+  const r8 = await go('r1', 'r2', `{ dans: async () => { await sleep(1500); playTrack(FX.s4, { fade: 1 }); await sleep(2500); } }`);
+  check('autre titre en plein fondu : il prend la suite sans coupure', await js(`P.track.id === 'essaiSilen4' && E.decks.filter(d => !d.audio.paused).length === 1`) && r8?.creux > -9, dB(r8?.creux));
+  await js(`(async () => { playList([FX.r1, FX.r2], 0, 'Retour'); await sleep(1500); seekAbs(E.a.duration - 20); await sleep(2500); const pl = xfPlan(FX.r2); seekAbs(pl.t0 - 1); await sleep(800); seekAbs(5); await sleep(600); })()`);
+  check('retour en arrière juste avant le fondu : rien ne change', await js(`P.track.id === 'essaiRyth01' && E.decks[E.active].gain.gain.value > .98 && E.decks.filter(d => !d.audio.paused).length === 1`));
+  }
+  await js(`setPaused(true); E.pause(); S.settings.crossfade = 0; S.settings.xfStyle = ''; save('settings'); 1`);
 }
 if (!only || only.includes('t')) {
   console.log('\n— Source du son : jamais changée en cours de lecture');

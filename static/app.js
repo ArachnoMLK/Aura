@@ -273,11 +273,11 @@ function linkCard(cover, title, sub, route, i, extra = '') {
     <div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div>`;
 }
 
-/* ============================ MOTEUR AUDIO (2 platines + crossfade) ============================ */
+/* ============================ MOTEUR AUDIO (3 platines + fondu enchaîné, voir fondu.js) ============================ */
 const E = {
   ctx: null, decks: [], active: 0, master: null, analyser: null, eq: [], freq: null, wave: null,
   init() {
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       const a = new Audio(); a.preload = 'auto';
       this.decks.push({ audio: a, gain: null, i });
       a.addEventListener('ended', () => i === this.active && onEnded());
@@ -311,46 +311,64 @@ const E = {
       d.src = ctx.createMediaElementSource(d.audio);
       d.gain = ctx.createGain(); d.gain.gain.value = 0;
       d.norm = ctx.createGain(); d.an = ctx.createAnalyser(); d.an.fftSize = 2048;
-      d.src.connect(d.norm); d.src.connect(d.an); d.norm.connect(d.gain); d.gain.connect(low);
+      d.lo = ctx.createBiquadFilter(); d.lo.type = 'lowshelf'; d.lo.frequency.value = 180; d.lo.gain.value = 0;      // basses de cette platine (neutre hors fondu)
+      d.src.connect(d.norm); d.src.connect(d.an); d.norm.connect(d.lo); d.lo.connect(d.gain); d.gain.connect(low);
     }
     this.freq = new Uint8Array(this.analyser.frequencyBinCount);
     this.wave = new Uint8Array(this.analyser.fftSize);
     applyEq(); applyVolume(); applyMono();
   },
   get a() { return this.decks[this.active].audio; },
-  /** xf : courbes du fondu enchaîné, qui démarrent et finissent en douceur. Le titre qui part et celui qui arrive se
-   *  croisent : à deux, ils font toujours le volume d'un seul titre (pas de bosse, pas d'écrasement par le limiteur). */
-  fade(d, to, dur, xf = false) {
+  /** va au volume `to` en `dur` secondes, à puissance constante (deux sons qui se croisent gardent le volume d'un seul) */
+  fade(d, to, dur) {
+    if (!this.ctx) return;
     const g = d.gain.gain, now = this.ctx.currentTime, from = g.value;
     g.cancelScheduledValues(now);
     if (dur < .03 || Math.abs(from - to) < .001) { g.setValueAtTime(to, now); return; }
-    const n = Math.max(64, Math.min(1024, Math.round(dur * 120))), c = new Float32Array(n);
-    const S = x => { x = Math.min(1, Math.max(0, x)); return x * x * x * (x * (x * 6 - 15) + 10); };   // départ et arrivée tout en douceur
-    for (let i = 0; i < n; i++) {
-      const x = i / (n - 1);
-      const k = !xf ? (to > from ? Math.sin(x * Math.PI / 2) : 1 - Math.cos(x * Math.PI / 2))
-        : S(x);
-      c[i] = from + (to - from) * k;
-    }
+    const c = XF.curve(to > from ? XF.up : XF.down, dur, 1);
+    for (let i = 0; i < c.length; i++) c[i] = to > from ? from + (to - from) * c[i] : to + (from - to) * c[i];
     g.setValueCurveAtTime(c, now, dur);
+  },
+  /** remet les basses d'une platine à plat */
+  flat(d) { const g = d.lo?.gain; if (!g) return; const now = this.ctx.currentTime, v = g.value; g.cancelScheduledValues(now); g.setValueAtTime(v, now); g.linearRampToValueAtTime(0, now + .12); },
+  url: id => `/api/stream/${id}${S.downloads?.[id] ? '' : '?net=1'}`,     // net=1 : téléchargé pendant qu'il joue, il garde sa source (l'autre fichier n'a pas le même format)
+  /** platine libre : à l'arrêt de préférence, sinon celle qu'on entend le moins */
+  spare() {
+    const l = this.decks.filter(d => d.i !== this.active);
+    return l.find(d => d.audio.paused && !d.pre) || l.find(d => d.audio.paused) || l.sort((a, b) => a.gain.gain.value - b.gain.gain.value)[0];
+  },
+  /** fait taire les platines qui finissaient leur fondu */
+  hush(but, dur = .2) {
+    for (const d of this.decks) if (d !== but && d.i !== this.active && !d.audio.paused) { this.fade(d, 0, dur); d.stopAt = this.ctx ? this.ctx.currentTime + dur + .03 : 0; }
   },
   /** charge un titre ; fade = durée du fondu enchaîné (s) */
   async load(track, { fade = 0, startAt = 0, autoplay = true } = {}) {
     this.ensure();
+    const ready = autoplay && !startAt ? xfTake(track.id) : (xfDrop(), null);        // transition préparée par fondu.js : le son suivant joue déjà
+    if (ready) {
+      const d = ready.deck, token = d.token; this.active = d.i;
+      for (const o of this.decks) if (o !== d && o !== ready.old && !o.audio.paused) { this.fade(o, 0, .15); o.stopAt = this.ctx.currentTime + .2; }
+      setLoading(d.audio.readyState < 3); updateBuffer();
+      try { await ready.ok; } catch (e) { if (d.token === token && e.name !== 'AbortError') { if (e.name === 'NotAllowedError') playbackBlocked(); else onAudioError(d); } }
+      return;
+    }
     const old = this.decks[this.active];
-    const nxt = this.decks[1 - this.active];
     const wasPlaying = !old.audio.paused && old.audio.src;
+    const pre = this.decks.find(d => d.pre === track.id && d.i !== this.active && !d.audio.error && d.audio.src.endsWith(this.url(track.id)));
+    const nxt = pre || this.spare();
+    for (const d of this.decks) if (d !== nxt && d !== old && !d.audio.paused) { this.fade(d, 0, .15); d.stopAt = this.ctx.currentTime + .2; }
     this.active = nxt.i;
     const token = nxt.token = uid();
-    nxt.pauseTok = null; nxt.startAt = startAt;
+    nxt.pauseTok = null; nxt.startAt = startAt; nxt.pre = null; nxt.stopAt = 0; old.stopAt = 0;
     nxt.audio.preservesPitch = true; nxt.audio.defaultPlaybackRate = speedOf(track);
-    nxt.audio.src = `/api/stream/${track.id}${S.downloads?.[track.id] ? '' : '?net=1'}`;     // net=1 : téléchargé pendant qu'il joue, il garde sa source (l'autre fichier n'a pas le même format)
+    this.fade(nxt, 0, 0); this.flat(nxt);
+    if (!pre) nxt.audio.src = this.url(track.id);
     nxt.audio.playbackRate = speedOf(track);
     applyNorm(nxt, track.id, true);
-    if (startAt) nxt.audio.currentTime = startAt;
-    if (!autoplay) { this.fade(nxt, 1, 0); this.fade(old, 0, .2); setTimeout(() => old.audio.pause(), 250); return; }
+    const blanc = !startAt && autoplay && wasPlaying && fade && S.settings.xfStyle !== 'simple' ? xaGet(track.id)?.h?.s || 0 : 0;      // silence du début déjà mesuré : sauté
+    if (startAt || blanc > .3) nxt.audio.currentTime = startAt || blanc - .05; else if (pre && nxt.audio.currentTime) nxt.audio.currentTime = 0;
+    if (!autoplay) { this.fade(nxt, 1, 0); this.fade(old, 0, .2); setTimeout(() => { if (this.active !== old.i) old.audio.pause(); }, 250); return; }
     setLoading(true);
-    this.fade(nxt, 0, 0);
     try { await nxt.audio.play(); } catch (e) {
       if (nxt.token === token) { if (e.name === 'NotAllowedError') playbackBlocked(); else if (e.name !== 'AbortError') onAudioError(nxt); }
       return;
@@ -360,12 +378,13 @@ const E = {
       await Promise.race([this.ctx.resume().catch(() => { }), sleep(400)]);
       if (this.ctx.state !== 'running') { nxt.audio.pause(); return playbackBlocked(); }
     }
-    const f = wasPlaying ? fade : .15, xf = wasPlaying && f >= .5;
-    this.fade(nxt, 1, f, xf);
+    const f = wasPlaying ? fade : .15;
+    this.fade(nxt, 1, f);
     if (wasPlaying) {
-      this.fade(old, 0, f, xf);
+      this.fade(old, 0, f);
       const ot = old.token = uid();
       setTimeout(() => { if (old.token === ot && this.active !== old.i) old.audio.pause(); }, f * 1000 + 80);
+      X.until = this.ctx.currentTime + f;
     } else old.audio.pause();
   },
   async play() {
@@ -379,6 +398,7 @@ const E = {
   pause() {
     const d = this.decks[this.active];
     if (!this.ctx) return d.audio.pause();
+    xfDrop(); this.hush(d); X.until = 0;                           // en plein fondu, la pause arrête les deux sons
     this.fade(d, 0, .28);
     const pk = d.pauseTok = uid();
     setTimeout(() => { if (d.pauseTok === pk) d.audio.pause(); }, 300);
@@ -398,14 +418,14 @@ function applyNorm(d, id, now = false) {
 }
 const normBuf = new Float32Array(2048);
 setInterval(() => {
-  if (!E.ctx || P.paused || !P.track) return;
+  if (!E.ctx || P.paused || !P.track || xfBusy()) return;          // pendant un fondu, le niveau ne bouge pas
   const d = E.decks[E.active]; if (!d?.an) return;
   d.an.getFloatTimeDomainData(normBuf);
   let sum = 0; for (let i = 0; i < normBuf.length; i++) sum += normBuf[i] * normBuf[i];
   const rms = Math.sqrt(sum / normBuf.length); if (rms < .004) return;           // silence / début
-  const id = P.track.id; if (loudAcc.id !== id) loudAcc = { id, sum: 0, n: 0 };
+  const id = P.track.id; if (loudAcc.id !== id) loudAcc = { id, sum: 0, n: 0, from: LOUD[id] == null ? 8 : 80 };      // niveau déjà connu : une intro calme ne le fait plus monter
   loudAcc.sum += 20 * Math.log10(rms); loudAcc.n++;
-  if (loudAcc.n >= 8 && loudAcc.n % 4 === 0) {
+  if (loudAcc.n >= (loudAcc.from || 8) && loudAcc.n % 4 === 0) {
     LOUD[id] = Math.round(loudAcc.sum / loudAcc.n * 10) / 10; applyNorm(d, id);
     if (loudAcc.n % 40 === 0) { const k = Object.keys(LOUD); if (k.length > 4000) k.slice(0, 1000).forEach(x => delete LOUD[x]); store.set('loud', LOUD); }
   }
@@ -614,7 +634,7 @@ function prev({ force = false } = {}) {
   if (viaRemote('prev')) return;
   if (!P.track) return;
   const fade = Math.min(.8, S.settings.crossfade || .3);
-  if (E.a.currentTime > 3 && !force) { E.a.currentTime = 0; return; }
+  if (E.a.currentTime > 3 && !force) { seekAbs(0); return; }
   RX.why = 'b';
   const t = stepBack(); if (t) return playTrack(t, { fade, back: true });
   if (P.pos <= 0) { E.a.currentTime = 0; return; }
@@ -832,6 +852,7 @@ function seekAbs(t) {
   t = Math.max(0, t || 0);
   if (viaRemote('seek', { t })) { if (M) { M.t = t; M.rx = performance.now(); } return; }
   if (!E.a.src) { S._resumeAt = t; return; }
+  xfDrop(); E.hush(); X.until = 0;
   E.a.currentTime = Math.min(t, duration() - .5); P.xfading = false; reportState();
 }
 const duration = () => remoteDev() && M ? (M.dur || P.track?.duration || 0) : (isFinite(E.a.duration) && E.a.duration > 0) ? E.a.duration : (P.track?.duration || 0);
@@ -1962,7 +1983,8 @@ function viewSettings(v) {
   const sw = (k, lab, sub) => `<div class="set-row"><div class="lab"><b>${lab}</b><small>${sub}</small></div><button class="switch ${st[k] ? 'on' : ''}" data-sw="${k}"></button></div>`;
   v.innerHTML = `<div class="settings view-anim"><h1>Réglages</h1>${setFindHTML()}
     <div class="set-group"><h2>Lecture</h2>
-      <div class="set-row"><div class="lab"><b>Fondu enchaîné</b><small>Les titres se superposent en douceur, comme sur Spotify.</small></div><div class="slider" id="set-xf"><div class="fill"></div><div class="knob"></div></div><span class="val" id="xf-val">${st.crossfade ? st.crossfade + ' s' : 'Off'}</span></div>
+      <div class="set-row"><div class="lab"><b>Fondu enchaîné</b><small>Les titres s’enchaînent sans blanc. C’est la durée la plus longue du mélange.</small></div><div class="slider" id="set-xf"><div class="fill"></div><div class="knob"></div></div><span class="val" id="xf-val">${st.crossfade ? st.crossfade + ' s' : 'Off'}</span></div>
+      ${st.crossfade ? `<div class="set-row"><div class="lab"><b>Style du fondu</b><small>Intelligent : Nightloop écoute la fin d’un son et le début du suivant, retire les silences, cale le rythme quand les tempos sont proches et laisse les albums intacts. Simple : toujours le même croisement.</small></div><button class="btn small" id="xf-demo">Essayer</button><div class="seg" id="xf-seg">${[['', 'Intelligent'], ['simple', 'Simple']].map(([k, l]) => `<button data-xfs="${k}" class="${(st.xfStyle || '') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       <div class="set-row"><div class="lab"><b>Lecture aléatoire</b><small>Le bouton aléatoire passe aussi d'un mode à l'autre. L'aléatoire intelligent glisse entre tes titres des sons qui vont avec, marqués ${icon('sparkle')}.</small></div><div class="seg" id="shuf-seg">${[['off', 'Désactivée'], ['on', 'Aléatoire'], ['smart', 'Intelligent']].map(([k, l]) => `<button data-shuf="${k}" class="${(st.shuffle ? st.smart ? 'smart' : 'on' : 'off') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${st.shuffle && st.smart ? `<div class="set-row"><div class="lab"><b>Suggestions</b><small>Elles arrivent à des moments imprévus. Plus tu écoutes, plus elles s'éloignent de tes habitudes ; si tu en passes une, elles se rapprochent.</small></div><div class="seg" id="smart-seg">${[[2, 'Souvent'], [3, 'Parfois'], [5, 'Rarement']].map(([k, l]) => `<button data-every="${k}" class="${(st.smartEvery || 3) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       ${sw('autoplay', 'Radio automatique', 'Quand la file est finie, Nightloop enchaîne sur des titres similaires.')}
@@ -2032,7 +2054,9 @@ function viewSettings(v) {
       ${IS_LAN && !STANDALONE ? '' : `
       <div class="set-row"><div class="lab"><b>Version de Nightloop</b><small>Nightloop vérifie tout seul sur GitHub s'il existe une version plus récente.${STANDALONE ? '' : ' Pour mettre à jour le téléphone par câble : « Installer sur Android.bat », dans le dossier de Nightloop.'}</small></div><button class="btn" id="set-upd">${icon('download')}Vérifier</button></div>`}
     </div>`}</div>`;
-  makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); return st.crossfade / 12; } });
+  makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); if (!!st.crossfade !== !!$('#xf-seg', v)) setTimeout(rerender, 400); return st.crossfade / 12; } });
+  $$('[data-xfs]', v).forEach(b => b.onclick = () => { st.xfStyle = b.dataset.xfs; save('settings'); $$('[data-xfs]', v).forEach(x => x.classList.toggle('on', x === b)); });
+  $('#xf-demo', v)?.addEventListener('click', e => xfDemo(e.currentTarget));
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
   setFind(v); bindAlarmSettings(v); bindCustom(v);
   $('#off-sw', v).onclick = e => { e.currentTarget.classList.toggle('on'); setManualOffline(!st.offline); };
@@ -2448,21 +2472,10 @@ function frame(ts) {
     }
     if (d) { setSlider($('#seek'), t / d); setSlider($('#np-seek'), t / d); }
     tickLyrics(t);
-    // fondu enchaîné automatique
-    const xf = S.settings.crossfade, near = d - t;
-    if (playing && xf > 0 && d > xf * 3 && !P.xfading && S.settings.repeat !== 'one' && near > .3 && (peekNext() || S.settings.autoplay || isRadioCtx())) {
-      let go = near <= xf, len = xf;
-      if (!go && near <= 20 && t > d * .6) {          // fin silencieuse (beaucoup de titres finissent par du blanc) : on enchaîne dès que le son s'éteint
-        const ad = E.decks[E.active]; ad.an?.getFloatTimeDomainData(xfBuf); let s = 0; for (let i = 0; i < xfBuf.length; i += 4) s += xfBuf[i] * xfBuf[i];
-        xfQuiet = Math.sqrt(s / (xfBuf.length / 4)) < .006 ? (xfQuiet || ts) : 0;
-        if (xfQuiet && ts - xfQuiet > 900) { go = true; len = Math.min(xf, 2.5); }
-      } else if (near > 20) xfQuiet = 0;
-      if (go) { P.xfading = true; P.xfLen = len; xfQuiet = 0; next({ auto: true }); }
-    }
+    xfTick();                                                      // fondu enchaîné automatique (fondu.js)
   }
 }
 
-const xfBuf = new Float32Array(2048); let xfQuiet = 0;
 /* ============================ ÉVÉNEMENTS ============================ */
 function bind() {
   // navigation
@@ -2689,7 +2702,7 @@ function bind() {
     const ms = navigator.mediaSession;
     ms.setActionHandler('play', togglePlay); ms.setActionHandler('pause', togglePlay);
     ms.setActionHandler('nexttrack', () => next()); ms.setActionHandler('previoustrack', prev);
-    try { ms.setActionHandler('seekto', d => { E.a.currentTime = d.seekTime; }); } catch { }
+    try { ms.setActionHandler('seekto', d => seekAbs(d.seekTime)); } catch { }
     try { ms.setActionHandler('stop', () => !P.paused && togglePlay()); } catch { }
     try { ms.setActionHandler('seekbackward', d => seekAbs(Math.max(0, E.a.currentTime - (d.seekOffset || 10)))); } catch { }
     try { ms.setActionHandler('seekforward', d => seekAbs(E.a.currentTime + (d.seekOffset || 10))); } catch { }
