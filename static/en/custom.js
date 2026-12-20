@@ -9,7 +9,7 @@ const CU = {                                               // clé : [titre, aid
   vizStyle: ["Full-screen visualizer", "The animation that follows the music.", [['', "Bars"], ['wave', "Wave"], ['dots', "Dots"], ['mirror', "Mirror", 3], ['sun', "Sun", 6], ['rings', "Rings", 12]]],
   coverShape: ["Full-screen cover", "The vinyl spins while playing.", [['', "Rounded"], ['square', "Square"], ['vinyl', "Vinyl"]]],
   corners: ["Corners", "Shape of covers and cards.", [['', "Soft"], ['sharp', "Sharp"], ['round', "Very round"]]],
-  font: ["Font", "Lettering for the whole app.", [['', 'Aura'], ['system', "System"], ['serif', "Elegant"], ['mono', "Typewriter"]]],
+  font: ["Font", "Lettering for the whole app.", [['', 'Nightloop'], ['system', "System"], ['serif', "Elegant"], ['mono', "Typewriter"]]],
   glass: ["Glass effect", "Liquid blurs what's behind it: prettier, but heavier for the device.", [['', "Light"], ['full', "Liquid"], ['off', "None"]]],
   size: ["Content size", "Makes pages bigger or smaller.", [['s', "Small"], ['', "Normal"], ['l', "Large"], ['xl', "Very large"]]],
   lyr: ["Lyrics size", "In full screen.", [['s', "Small"], ['', "Normal"], ['l', "Large"]]],

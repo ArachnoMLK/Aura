@@ -62,7 +62,7 @@ public class AlarmActivity extends Activity {
         l.addView(text(Lang.t(this, "Bonjour ☀️", "Good morning ☀️"), 24, Color.WHITE, false));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, dp(14), 0, dp(56)); l.addView(song, p);
         int sn = AlarmService.inst.snoozeMin();
-        String[][] b = {{Lang.t(this, "Encore " + sn + " min", sn + " more min"), "", "snooze"}, {Lang.t(this, "Je suis réveillé", "I’m awake"), "1", "stop"}, {Lang.t(this, "Continuer dans Aura", "Keep listening in Aura"), "", "open"}};
+        String[][] b = {{Lang.t(this, "Encore " + sn + " min", sn + " more min"), "", "snooze"}, {Lang.t(this, "Je suis réveillé", "I’m awake"), "1", "stop"}, {Lang.t(this, "Continuer dans Nightloop", "Keep listening in Nightloop"), "", "open"}};
         for (String[] x : b) {
             LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(-1, dp(68)); q.setMargins(0, 0, 0, dp(14));
             l.addView(button(x[0], !x[1].isEmpty(), x[2]), q);

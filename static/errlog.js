@@ -22,7 +22,7 @@ async function errReport() {
   const v = native?.versionCode ? native.versionCode() : srv?.v;
   const st = (typeof S !== 'undefined' && S.settings) || {};
   const lines = [
-    `Rapport Aura — ${d(Date.now())}`,
+    `Rapport Nightloop — ${d(Date.now())}`,
     `Version : ${v ? '1.' + v : 'inconnue'} · ${native ? 'Android (appli)' : typeof IS_LAN !== 'undefined' && IS_LAN ? 'navigateur relié au PC' : 'PC'}`,
     `Appareil : ${navigator.userAgent}`,
     `Écran : ${screen.width}×${screen.height} · réseau : ${navigator.onLine ? 'en ligne' : 'hors ligne'}${navigator.connection?.effectiveType ? ' (' + navigator.connection.effectiveType + ')' : ''}`,

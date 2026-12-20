@@ -150,7 +150,7 @@ function applyColors(c) {
 }
 
 /* ============================ COMPOSANTS ============================ */
-/** Le logo d'Aura animé : remplace les roues de chargement partout. */
+/** Le logo de Nightloop animé : remplace les roues de chargement partout. */
 const AURA_LOAD = '<span class="aura-load" role="progressbar" aria-label="Chargement"></span>';
 function coverHTML(t, cls = '') {
   if (!t) return `<div class="cover empty ${cls}">${icon('music')}</div>`;
@@ -474,7 +474,7 @@ function playList(tracks, idx = 0, ctxName = '', ctxRoute = null) {
     else if (list.length > 300) { if (M?.shuffle) { list = [...list]; for (let k = 0; k < 300; k++) { const j = k + Math.floor(Math.random() * (list.length - k)); [list[k], list[j]] = [list[j], list[k]]; } } list = list.slice(0, 300); }
     if (viaRemote('play-list', { list: list.map(slim), idx: i, ctxName, ctxRoute })) return;
   }
-  pushBack(); P.cur = 'list'; RX.why = 'c'; P.radioFrom = /^(Pour toi|Mix du jour)/.test(ctxName) ? 0 : null; P.arr = 0;   // listes faites par Aura : elles s'adaptent quand tu passes des titres
+  pushBack(); P.cur = 'list'; RX.why = 'c'; P.radioFrom = /^(Pour toi|Mix du jour)/.test(ctxName) ? 0 : null; P.arr = 0;   // listes faites par Nightloop : elles s'adaptent quand tu passes des titres
   P.list = tracks.map(slim); P.ctxName = ctxName; P.ctxRoute = ctxRoute; P.sugg = []; P.smartN = 0;
   loadSmart();
   buildOrder(S.settings.shuffle && idx === -1 ? Math.floor(Math.random() * tracks.length) : Math.max(0, idx));
@@ -725,7 +725,7 @@ async function bkRow(v) {
 }
 function bkRestore(l) {
   modal(`<h2>Restaurer une sauvegarde</h2>
-    <p class="muted">Tes playlists, likés et goûts reviennent à l’état de ce jour-là. L’état actuel est sauvegardé juste avant, tu peux donc revenir en arrière. Aura redémarre ensuite.</p>
+    <p class="muted">Tes playlists, likés et goûts reviennent à l’état de ce jour-là. L’état actuel est sauvegardé juste avant, tu peux donc revenir en arrière. Nightloop redémarre ensuite.</p>
     <div class="bk-list">${l.map(b => `<button class="bk-it" data-bk="${esc(b.name)}"><b>${esc(bkDate(b.at))}</b><small>${Math.max(1, Math.round(b.size / 1024))} Ko</small></button>`).join('')}</div>
     <div class="row"><button class="btn ghost" data-close>Annuler</button></div>`, m => {
     $$('[data-bk]', m).forEach(b => b.onclick = async () => {
@@ -734,14 +734,14 @@ function bkRestore(l) {
         const r = await fetch('/api/backups/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: b.dataset.bk }) }).then(x => x.json()).catch(() => null);
         if (!r?.ok) { closeModal(); return toast(`Restauration impossible : ${r?.error || 'erreur'}`, 'close'); }
         for (let i = 0; i < 40; i++) { await sleep(1500); if (i > 1 && await fetch('/api/whoami', { cache: 'no-store' }).then(x => x.ok).catch(() => false)) return location.reload(); }
-        closeModal(); return toast('Aura ne répond pas : relance-le depuis le Bureau', 'close');
+        closeModal(); return toast('Nightloop ne répond pas : relance-le depuis le Bureau', 'close');
       }
       $$('.bk-it.sure', m).forEach(x => { x.classList.remove('sure'); x.querySelector('small').textContent = x.dataset.size; });
       b.dataset.size = b.querySelector('small').textContent; b.classList.add('sure'); b.querySelector('small').textContent = 'Clique encore pour confirmer';
     });
   });
 }
-/* PC : si yt-dlp vient d'être mis à jour (YouTube a changé quelque chose), on propose de redémarrer Aura pour l'utiliser. */
+/* PC : si yt-dlp vient d'être mis à jour (YouTube a changé quelque chose), on propose de redémarrer Nightloop pour l'utiliser. */
 let ytAsked = false;
 async function ytHealth() {
   if (STANDALONE || IS_LAN || GUEST || ytAsked) return;
@@ -749,24 +749,24 @@ async function ytHealth() {
   const y = await api('/api/ytdlp').catch(() => null);
   if (!y?.restart || ytAsked) return;
   ytAsked = true;
-  toast('Le lecteur YouTube a été mis à jour : redémarre Aura pour que les sons repassent', 'download', null, { label: 'Redémarrer', fn: ytRestart }, 0);
+  toast('Le lecteur YouTube a été mis à jour : redémarre Nightloop pour que les sons repassent', 'download', null, { label: 'Redémarrer', fn: ytRestart }, 0);
 }
 async function ytRestart() {
   const r = await fetch('/api/ytdlp/restart', { method: 'POST' }).then(x => x.json()).catch(() => null);
-  if (!r?.ok) return toast('Redémarrage impossible : relance Aura depuis le Bureau', 'close');
-  toast('Aura redémarre…', 'download', null, null, 0);
+  if (!r?.ok) return toast('Redémarrage impossible : relance Nightloop depuis le Bureau', 'close');
+  toast('Nightloop redémarre…', 'download', null, null, 0);
   for (let i = 0; i < 40; i++) {
     await sleep(1500);
     if (i > 1 && await fetch('/api/whoami', { cache: 'no-store' }).then(x => x.ok).catch(() => false)) return location.reload();
   }
-  toast('Aura ne répond pas : relance-le depuis le Bureau', 'close');
+  toast('Nightloop ne répond pas : relance-le depuis le Bureau', 'close');
 }
 /** Réseau trop faible : on garde le son et on attend que la connexion revienne, sans rien passer. */
 async function waitNet(t, at) {
   if (P.waitNet?.id === t.id) return;
   const w = P.waitNet = { id: t.id }, t0 = Date.now();
   setLoading(true);
-  const bar = toast('Connexion trop faible : Aura attend le réseau pour reprendre ce son', 'wifi', null, { label: 'Passer', fn: () => { if (P.waitNet === w) { P.waitNet = null; next(); } } }, 0);
+  const bar = toast('Connexion trop faible : Nightloop attend le réseau pour reprendre ce son', 'wifi', null, { label: 'Passer', fn: () => { if (P.waitNet === w) { P.waitNet = null; next(); } } }, 0);
   const end = () => { if (P.waitNet === w) P.waitNet = null; bar(); };
   for (let k = 0; ; k++) {
     await Promise.race([sleep(Math.min(2500 + k * 1000, 8000)), new Promise(r => addEventListener('online', r, { once: true }))]);
@@ -891,13 +891,13 @@ function renderNowPlaying(changed) {
     $('#np-from').innerHTML = P.cur === 'sugg' ? `Ajouté par l'aléatoire intelligent<br><span style="color:#fff">${esc(P.ctxName || '')}</span>` : P.ctxName ? `Lecture depuis<br><span style="color:#fff">${esc(P.ctxName)}</span>` : '';
     setBigCover(t);
     setTimeout(() => P.track === t && loadQuality(t), 1500);
-    document.title = `${t.title} · ${t.artist} — Aura`;
+    document.title = `${t.title} · ${t.artist} — Nightloop`;
     $('#t-dur').textContent = $('#np-dur').textContent = fmt(t.duration);
     if ('mediaSession' in navigator) {
       // son sans pochette (épisode, fichier envoyé…) : une image vide ferait planter la fiche et la suite de l'affichage
       const art = (t.sq ? [{ src: t.thumb && hiRes(t.thumb, 512), sizes: '512x512', type: 'image/jpeg' }] : [{ src: t.thumb, sizes: '480x360', type: 'image/jpeg' }, ...(/^[\w-]{11}$/.test(t.id) ? [{ src: `https://i.ytimg.com/vi/${t.id}/maxresdefault.jpg`, sizes: '1280x720', type: 'image/jpeg' }] : [])]).filter(a => a.src);
-      try { navigator.mediaSession.metadata = new MediaMetadata({ title: t.title || '', artist: t.artist || '', album: P.ctxName || 'Aura', artwork: art }); }
-      catch { try { navigator.mediaSession.metadata = new MediaMetadata({ title: t.title || '', artist: t.artist || '', album: P.ctxName || 'Aura' }); } catch { } }
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: t.title || '', artist: t.artist || '', album: P.ctxName || 'Nightloop', artwork: art }); }
+      catch { try { navigator.mediaSession.metadata = new MediaMetadata({ title: t.title || '', artist: t.artist || '', album: P.ctxName || 'Nightloop' }); } catch { } }
     }
   }
   $$('#pl-like, #np-like').forEach(b => { b.classList.toggle('liked', liked); b.querySelector('use').setAttribute('href', liked ? '#i-heart-f' : '#i-heart'); });
@@ -1091,7 +1091,7 @@ function dlPill(st, kind = 'phone') {
       <p style="color:var(--sub);line-height:1.6" id="dl-pill-txt"></p>
       <div class="row"><button class="btn ghost" id="dl-stop">Arrêter</button><button class="btn solid" data-close>Continuer</button></div></div>`, m => {
       const st2 = el._st || {};
-      $('#dl-pill-txt', m).innerHTML = `<b>${st2.done || 0}</b> sur <b>${st2.total || 0}</b> titres copiés sur <b>${esc(st2.device || 'ton téléphone')}</b>${st2.skipped ? ` (${st2.skipped} déjà dessus)` : ''}.<br>Laisse le câble branché ; ouvre Aura sur le téléphone pour les voir arriver.`;
+      $('#dl-pill-txt', m).innerHTML = `<b>${st2.done || 0}</b> sur <b>${st2.total || 0}</b> titres copiés sur <b>${esc(st2.device || 'ton téléphone')}</b>${st2.skipped ? ` (${st2.skipped} déjà dessus)` : ''}.<br>Laisse le câble branché ; ouvre Nightloop sur le téléphone pour les voir arriver.`;
       $('#dl-stop', m).onclick = async () => { await fetch('/api/usb/stop', { method: 'POST' }).catch(() => { }); closeModal(); toast('Envoi arrêté', 'close'); };
     });
     else el.onclick = () => modal(`<div class="upd"><div class="jam-orb">${icon('download')}</div><h2>Téléchargements</h2>
@@ -1626,7 +1626,7 @@ function collectionData(r) {
   if (r.kind === 'history') return { title: 'Historique', eyebrow: 'Tes écoutes récentes', cover: specialCover('history', 'xl'), tracks: S.recents, color: { accent: '#f97316', deep: '#431407' } };
   if (r.kind === 'playlist') { const p = S.playlists.find(x => x.id === r.id); if (!p) return null; return { title: p.name, eyebrow: 'Playlist', cover: plCover(p, 'xl'), tracks: p.tracks, pl: p }; }
   if (r.kind === 'daily') { const m = dailyMixes().find(x => x.id === r.id); if (!m) return null; return { title: m.name, eyebrow: 'Mix du jour · ' + m.artists.join(', '), cover: dailyCover(m, 'xl'), load: () => dailyTracks(m), color: { accent: m.c, deep: `color-mix(in srgb, ${m.c} 30%, #000)` } }; }
-  if (r.kind === 'mix') { const m = MIXES.find(x => x.id === r.id); if (!m) return null; return { title: 'Mix ' + m.name, eyebrow: 'Mix Aura', cover: mixCover(m, 'xl'), mix: m, color: { accent: m.c, deep: `color-mix(in srgb, ${m.c} 30%, #000)` } }; }
+  if (r.kind === 'mix') { const m = MIXES.find(x => x.id === r.id); if (!m) return null; return { title: 'Mix ' + m.name, eyebrow: 'Mix Nightloop', cover: mixCover(m, 'xl'), mix: m, color: { accent: m.c, deep: `color-mix(in srgb, ${m.c} 30%, #000)` } }; }
 }
 function viewCollection(v, alive) {
   const d = collectionData(route); if (!d) return go({ v: 'home' }, { replace: true });
@@ -1674,7 +1674,7 @@ function viewCollection(v, alive) {
     syncPlayingMarks();
   };
   if (d.mix) {
-    v.innerHTML = `<div class="hero">${d.cover}<div class="hero-txt"><div class="eyebrow">Mix Aura</div><h1>${esc(d.title)}</h1><p>Préparation de ta sélection…</p></div></div><div class="tracks">${skRows(10)}</div>`;
+    v.innerHTML = `<div class="hero">${d.cover}<div class="hero-txt"><div class="eyebrow">Mix Nightloop</div><h1>${esc(d.title)}</h1><p>Préparation de ta sélection…</p></div></div><div class="tracks">${skRows(10)}</div>`;
     const variants = ['', ' 2026', ' best of', ' playlist', ' hits'];
     search(d.mix.q + variants[(d.mix.seed || 0) % variants.length], 40).then(ts => alive() && draw(ts)).catch(() => alive() && draw([]));
   } else if (d.load) {
@@ -1915,8 +1915,8 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Fondu enchaîné</b><small>Les titres se superposent en douceur, comme sur Spotify.</small></div><div class="slider" id="set-xf"><div class="fill"></div><div class="knob"></div></div><span class="val" id="xf-val">${st.crossfade ? st.crossfade + ' s' : 'Off'}</span></div>
       <div class="set-row"><div class="lab"><b>Lecture aléatoire</b><small>Le bouton aléatoire passe aussi d'un mode à l'autre. L'aléatoire intelligent glisse entre tes titres des sons qui vont avec, marqués ${icon('sparkle')}.</small></div><div class="seg" id="shuf-seg">${[['off', 'Désactivée'], ['on', 'Aléatoire'], ['smart', 'Intelligent']].map(([k, l]) => `<button data-shuf="${k}" class="${(st.shuffle ? st.smart ? 'smart' : 'on' : 'off') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${st.shuffle && st.smart ? `<div class="set-row"><div class="lab"><b>Suggestions</b><small>À quelle fréquence l'aléatoire intelligent ajoute un son.</small></div><div class="seg" id="smart-seg">${[[2, '1 son sur 3'], [3, '1 sur 4'], [5, '1 sur 6']].map(([k, l]) => `<button data-every="${k}" class="${(st.smartEvery || 3) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
-      ${sw('autoplay', 'Radio automatique', 'Quand la file est finie, Aura enchaîne sur des titres similaires.')}
-      ${!IS_LAN && !STANDALONE ? `<div class="set-row"><div class="lab"><b>Afficher dans Discord</b><small>Tes amis voient « Écoute Aura » avec le son, l’artiste, la pochette et la progression (Discord ouvert sur ce PC). Rien n’est affiché en pause.</small></div><button class="switch ${st.discord !== false ? 'on' : ''}" id="dc-sw"></button></div>` : ''}
+      ${sw('autoplay', 'Radio automatique', 'Quand la file est finie, Nightloop enchaîne sur des titres similaires.')}
+      ${!IS_LAN && !STANDALONE ? `<div class="set-row"><div class="lab"><b>Afficher dans Discord</b><small>Tes amis voient « Écoute Nightloop » avec le son, l’artiste, la pochette et la progression (Discord ouvert sur ce PC). Rien n’est affiché en pause.</small></div><button class="switch ${st.discord !== false ? 'on' : ''}" id="dc-sw"></button></div>` : ''}
       ${!IS_LAN && !STANDALONE ? `<div class="set-row"><div class="lab"><b>Raccourcis globaux</b><small>Partout dans Windows, même fenêtre cachée : Ctrl+Alt+P (ou Espace) lecture/pause, Ctrl+Alt+→ / ← son suivant/précédent, Ctrl+Alt+↑ / ↓ volume, Ctrl+Alt+L j’aime.</small></div><button class="switch ${st.hotkeys !== false ? 'on' : ''}" id="hk-sw"></button></div>` : ''}
       <div class="set-row"><div class="lab"><b>Ton DJ</b><small>De temps en temps, une voix présente le son qui commence : découvertes, classiques, vieux sons qui reviennent… La musique baisse pendant qu’elle parle.</small></div><button class="btn small" id="dj-demo">Écouter</button><button class="switch ${st.dj ? 'on' : ''}" data-sw="dj"></button></div>
       ${st.dj ? `<div class="set-row"><div class="lab"><b>Le DJ parle</b><small>À quelle fréquence il présente un son.</small></div><div class="seg" id="dj-seg">${[['often', 'Souvent'], ['some', 'Parfois'], ['rare', 'Rarement']].map(([k, l]) => `<button data-djevery="${k}" class="${(st.djEvery || 'some') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
@@ -1925,12 +1925,12 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Minuteur de sommeil</b><small>${sleepLabel()}</small></div><div class="seg" id="sleep-seg">${[['off', 'Off'], ['15', '15 min'], ['30', '30 min'], ['45', '45 min'], ['60', '1 h'], ['end', 'Fin du titre']].map(([k, l]) => `<button data-sleep="${k}" class="${sleepMode === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     </div>
     ${GUEST ? '' : `<div class="set-group"><h2>Sorties de tes artistes</h2>
-      <div class="set-row"><div class="lab"><b>Me prévenir des sorties</b><small>${STANDALONE ? 'Une notification dès qu’un artiste que tu écoutes sort un son, même appli fermée (vérifié toutes les 3 h, toutes les heures le vendredi).' : 'Une notification Windows dès qu’un artiste que tu écoutes sort un son, tant qu’Aura est ouvert.'}</small></div><button class="switch ${st.relNotif !== false ? 'on' : ''}" id="rel-notif"></button></div>
+      <div class="set-row"><div class="lab"><b>Me prévenir des sorties</b><small>${STANDALONE ? 'Une notification dès qu’un artiste que tu écoutes sort un son, même appli fermée (vérifié toutes les 3 h, toutes les heures le vendredi).' : 'Une notification Windows dès qu’un artiste que tu écoutes sort un son, tant que Nightloop est ouvert.'}</small></div><button class="switch ${st.relNotif !== false ? 'on' : ''}" id="rel-notif"></button></div>
     </div>`}
-    ${GUEST ? '' : `<div class="set-group"><h2>Recommandations</h2><div class="set-row"><div class="lab"><b>Mes goûts</b><small>Ce qu'Aura a compris, ce qu'elle utilise, et tout effacer.</small></div><button class="btn" data-go='{"v":"taste"}'>${icon('sparkle')}Voir</button></div></div>`}
+    ${GUEST ? '' : `<div class="set-group"><h2>Recommandations</h2><div class="set-row"><div class="lab"><b>Mes goûts</b><small>Ce que Nightloop a compris, ce qu'elle utilise, et tout effacer.</small></div><button class="btn" data-go='{"v":"taste"}'>${icon('sparkle')}Voir</button></div></div>`}
     ${STANDALONE ? alarmSettingsHTML() : ''}
     <div class="set-group"><h2>Hors ligne</h2>
-      <div class="set-row"><div class="lab"><b>Mode hors ligne</b><small>Aura n’utilise plus Internet : seuls tes ${Object.keys(S.downloads || {}).length} sons téléchargés sont lus. Pratique pour économiser tes données ou en avion.</small></div><button class="switch ${st.offline ? 'on' : ''}" id="off-sw"></button></div>
+      <div class="set-row"><div class="lab"><b>Mode hors ligne</b><small>Nightloop n’utilise plus Internet : seuls tes ${Object.keys(S.downloads || {}).length} sons téléchargés sont lus. Pratique pour économiser tes données ou en avion.</small></div><button class="switch ${st.offline ? 'on' : ''}" id="off-sw"></button></div>
       ${STANDALONE ? sw('autoTop', 'Mes 200 titres préférés hors ligne', 'Les titres que tu écoutes le plus se téléchargent tout seuls en Wi-Fi, même s\'ils ne sont dans aucune playlist.') : ''}</div>
     <div class="set-group"><h2>Égaliseur</h2>
       ${sw('eqByOut', 'Un réglage par casque / enceinte', `Chaque sortie garde son égaliseur et le reprend toute seule.${OUT.name ? ` Réglé en ce moment pour : <b>${esc(OUT.name)}</b>.` : ''}`)}
@@ -1966,21 +1966,21 @@ function viewSettings(v) {
     </div>
     <div class="set-group"><h2>Téléchargements</h2>
       <div class="set-row"><div class="lab"><b>Dossier</b><small>${STANDALONE ? 'En qualité max, dans Musique/Aura du téléphone : écoute hors connexion.' : 'MP3 qualité max, pochette et tags inclus, dans Musique\\Aura.'}</small></div>${STANDALONE ? '' : `<button class="btn" id="open-dl">${icon('folder')}Ouvrir</button>`}</div>
-      ${!STANDALONE && !IS_LAN ? `<div class="set-row"><div class="lab"><b>Envoyer sur le téléphone par câble</b><small>Branche ton téléphone en USB : le PC télécharge vite et copie les titres dans Aura du téléphone (beaucoup plus rapide que le Wi-Fi). Depuis une playlist : ⋯ → « Envoyer sur le téléphone ».</small></div><button class="btn" id="set-usb">${icon('phone')}Titres likés</button></div>` : ''}
+      ${!STANDALONE && !IS_LAN ? `<div class="set-row"><div class="lab"><b>Envoyer sur le téléphone par câble</b><small>Branche ton téléphone en USB : le PC télécharge vite et copie les titres dans Nightloop du téléphone (beaucoup plus rapide que le Wi-Fi). Depuis une playlist : ⋯ → « Envoyer sur le téléphone ».</small></div><button class="btn" id="set-usb">${icon('phone')}Titres likés</button></div>` : ''}
       <div class="set-row" id="set-data-row"><div class="lab"><b>Données locales</b><small>${S.liked.length} likés · ${S.playlists.length} playlists · ${Object.keys(S.downloads).length} téléchargés</small></div><button class="btn" id="export">Exporter</button><button class="btn" id="import">Importer</button></div>
     </div>
     ${lbSettingsHTML()}
-    ${GUEST ? '' : `<div class="set-group"><h2>Aider Aura</h2>
+    ${GUEST ? '' : `<div class="set-group"><h2>Aider Nightloop</h2>
       <div class="set-row"><div class="lab"><b>Mesurer les performances</b><small>Vitesse, fluidité et boutons les plus utilisés. Reste sur cet appareil tant que tu n’envoies rien ; jamais ta musique ni ton nom. Couper efface les mesures.</small></div><button class="switch ${diagOn() ? 'on' : ''}" id="dg-sw"></button></div>
-      <div class="set-row"><div class="lab"><b>Envoyer un diagnostic</b><small>Modèle, système, processeur, carte graphique, sorties audio et mesures, pour trouver ce qui ralentit Aura.</small></div><button class="btn" id="dg-open">Voir et envoyer</button></div>
+      <div class="set-row"><div class="lab"><b>Envoyer un diagnostic</b><small>Modèle, système, processeur, carte graphique, sorties audio et mesures, pour trouver ce qui ralentit Nightloop.</small></div><button class="btn" id="dg-open">Voir et envoyer</button></div>
       <div class="set-row"><div class="lab"><b>Suggestions</b><small>Une idée, quelque chose à améliorer ? Écris-le ici.</small></div><button class="btn" id="dg-sugg">Proposer</button></div>
     </div>
     <div class="set-group"><h2>Mises à jour</h2>
-      <div class="set-row"><div class="lab"><b>Nouveautés d'Aura</b><small>Ce qui a changé, version par version.</small></div><button class="btn" id="set-news">${icon('sparkle')}Voir</button></div>
+      <div class="set-row"><div class="lab"><b>Nouveautés de Nightloop</b><small>Ce qui a changé, version par version.</small></div><button class="btn" id="set-news">${icon('sparkle')}Voir</button></div>
       ${IS_LAN && !STANDALONE ? '' : sw('beta', 'Versions d’essai', 'Reçois les nouvelles versions avant tout le monde, pour les tester. Elles peuvent avoir des bugs.')}
       <div class="set-row"><div class="lab"><b>Signaler un problème</b><small>Un rapport avec les erreurs récentes et la version, à copier ou envoyer.</small></div><button class="btn" id="set-bug">Rapport</button></div>
       ${IS_LAN && !STANDALONE ? '' : `
-      <div class="set-row"><div class="lab"><b>Version d'Aura</b><small>Aura vérifie tout seul sur GitHub s'il existe une version plus récente.${STANDALONE ? '' : ' Pour mettre à jour le téléphone par câble : « Installer sur Android.bat », dans le dossier Aura.'}</small></div><button class="btn" id="set-upd">${icon('download')}Vérifier</button></div>`}
+      <div class="set-row"><div class="lab"><b>Version de Nightloop</b><small>Nightloop vérifie tout seul sur GitHub s'il existe une version plus récente.${STANDALONE ? '' : ' Pour mettre à jour le téléphone par câble : « Installer sur Android.bat », dans le dossier Aura.'}</small></div><button class="btn" id="set-upd">${icon('download')}Vérifier</button></div>`}
     </div>`}</div>`;
   makeSlider($('#set-xf', v), { value: st.crossfade / 12, onInput: f => { st.crossfade = Math.round(f * 12); $('#xf-val').textContent = st.crossfade ? st.crossfade + ' s' : 'Off'; save('settings'); return st.crossfade / 12; } });
   $$('[data-perf]', v).forEach(b => b.onclick = () => { st.perf = b.dataset.perf; save('settings'); applySettings(); rerender(); });
@@ -2011,7 +2011,7 @@ function viewSettings(v) {
     const b = e.currentTarget, on = st.relNotif === false;
     if (on && !STANDALONE && window.Notification && Notification.permission === 'default') await Notification.requestPermission().catch(() => { });
     st.relNotif = on; save('settings'); b.classList.toggle('on', on);
-    if (on && !STANDALONE && window.Notification?.permission === 'denied') toast('Les notifications sont bloquées pour Aura : tu verras les sorties dans Aura', 'sparkle');
+    if (on && !STANDALONE && window.Notification?.permission === 'denied') toast('Les notifications sont bloquées pour Nightloop : tu verras les sorties dans Nightloop', 'sparkle');
   });
   if (!STANDALONE && !IS_LAN && !GUEST) bkRow(v);
   $('#set-upd', v)?.addEventListener('click', () => STANDALONE ? checkNativeUpdate(true) : checkPcUpdate(true));
@@ -2189,9 +2189,9 @@ function shareLink(kind, x) {
   const msg = `🎧 ${l.text}\n${l.main}`;
   const native = window.AuraNative?.shareText ? () => AuraNative.shareText(msg) : navigator.share && isMobile() ? () => navigator.share({ text: msg }).catch(() => { }) : null;
   modal(`<h2>Partager ${kind === 'track' ? 'ce son' : kind === 'album' ? 'cet album' : 'cet artiste'}</h2>
-    <div class="shl">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<div><b>${esc(l.text)}</b><small>${kind === 'track' ? 'Le lien s\'ouvre dans Aura si ton ami l\'a. Sinon, une page lui propose Spotify, Deezer, YouTube…' : 'Le lien s\'ouvre dans YouTube Music.'}</small></div></div>
+    <div class="shl">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ''}<div><b>${esc(l.text)}</b><small>${kind === 'track' ? 'Le lien s\'ouvre dans Nightloop si ton ami l\'a. Sinon, une page lui propose Spotify, Deezer, YouTube…' : 'Le lien s\'ouvre dans YouTube Music.'}</small></div></div>
     <div class="shl-url"><input readonly value="${esc(l.main)}" aria-label="Lien"><button class="btn" data-cp="main">Copier</button></div>
-    ${l.tag ? `<div class="tag-row"><code>${l.tag}</code><button class="btn" data-cp="tag">Copier le tag</button></div><p class="muted">Ce tag est le même pour tout le monde : il suffit de le taper dans la recherche d’Aura.</p>` : ''}
+    ${l.tag ? `<div class="tag-row"><code>${l.tag}</code><button class="btn" data-cp="tag">Copier le tag</button></div><p class="muted">Ce tag est le même pour tout le monde : il suffit de le taper dans la recherche de Nightloop.</p>` : ''}
     ${l.other ? `<button class="btn ghost shl-yt" data-cp="other">${icon('music')}Copier le lien Spotify, Deezer…</button>` : ''}
     ${l.yt ? `<button class="btn ghost shl-yt" data-cp="yt">${icon('music')}Copier le lien YouTube Music</button>` : ''}
     <div class="row">${native ? `<button class="btn solid" id="shl-go">${icon('share')}Envoyer…</button>` : ''}<button class="btn ghost" data-close>Fermer</button></div>`, m => {
@@ -2917,7 +2917,7 @@ function onEvent(m) {
   if (m.type === 'revoked' && IS_LAN) return location.reload();
   if (m.type === 'join-request') return approveModal(`${m.name} veut rejoindre ton profil`, `Un ${m.kind === 'phone' ? 'téléphone' : 'appareil'} demande à utiliser ta musique, tes playlists et à piloter ta lecture.`, m.code,
     ok => fetch(`/api/profiles/join/${m.id}/answer`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ok }) }));
-  if (m.type === 'pair-request') return approveModal(`${m.name} veut se connecter à Aura`, 'Un nouvel appareil (appli Aura) demande l\'accès à ce PC.', m.code,
+  if (m.type === 'pair-request') return approveModal(`${m.name} veut se connecter à Nightloop`, 'Un nouvel appareil (appli Nightloop) demande l\'accès à ce PC.', m.code,
     ok => fetch(`/api/pair/answer/${m.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ok }) }));
   if (m.type === 'join-done' || m.type === 'pair-done') { if (!$('#ap-ok')) return; return closeModal(); }
   if (m.type === 'unlinked') { toast('Cet appareil a été retiré de ton profil', 'users'); return switchProfile(); }
@@ -3043,7 +3043,7 @@ function devicesHTML() {
         ${P.track && !remoteDev() ? `<button class="btn small" data-dpush>Envoyer ici</button>` : ''}
       </div></div>`;
   }).join('');
-  return me + (others || `<div class="dev-empty">Aucun autre appareil connecté.<br>Ouvre Aura sur ton téléphone (même Wi-Fi) pour le voir ici.</div>`);
+  return me + (others || `<div class="dev-empty">Aucun autre appareil connecté.<br>Ouvre Nightloop sur ton téléphone (même Wi-Fi) pour le voir ici.</div>`);
 }
 function devicesModal() {
   if (!GUEST) fetch('/api/tv/scan', { method: 'POST' }).catch(() => { });   // cherche les télés allumées
@@ -3065,7 +3065,7 @@ function devicesModal() {
 }
 async function pairModal() {
   modal(`<h2>Connecter un téléphone</h2><div class="pair-box"><div class="qr sk" id="pair-qr"></div>
-    <ol class="pair-steps"><li>Connecte ton téléphone au <b>même Wi-Fi</b> que ce PC.</li><li>Ouvre l'<b>appareil photo</b> et vise ce QR code.</li><li>Touche le lien : Aura s'ouvre, déjà synchronisé ✨</li></ol>
+    <ol class="pair-steps"><li>Connecte ton téléphone au <b>même Wi-Fi</b> que ce PC.</li><li>Ouvre l'<b>appareil photo</b> et vise ce QR code.</li><li>Touche le lien : Nightloop s'ouvre, déjà synchronisé ✨</li></ol>
     <div class="pair-url" id="pair-url"></div><div class="pair-wait" id="pair-wait"><span class="dot"></span><span class="w">En attente du téléphone…</span><span class="k">Connecté ✓</span></div></div>
     <div class="row"><button class="btn solid" data-close>Fermer</button></div>`);
   try {
@@ -3148,7 +3148,7 @@ function renderJamBody() {
     md.classList.remove('jam-wide');
     if (jamGuest()) { b.innerHTML = '<h2>Jam terminée</h2><div class="row"><button class="btn solid" data-close>Fermer</button></div>'; closeBtns(); return; }
     b.innerHTML = `<div class="jam-intro"><div class="jam-orb">${icon('users')}</div><h2>Écoutez et jouez ensemble</h2>
-      <p>Chacun ajoute ses sons, vote, discute et joue au blind test. Tes amis rejoignent depuis leur appli Aura avec leur compte, ou en scannant le QR code.</p>
+      <p>Chacun ajoute ses sons, vote, discute et joue au blind test. Tes amis rejoignent depuis leur appli Nightloop avec leur compte, ou en scannant le QR code.</p>
       <div class="jn-two"><button class="btn solid big" id="jam-start">${icon('sparkle')}Lancer une Jam</button><button class="btn big" data-jjoin>${icon('users')}Rejoindre une Jam</button></div>
       <label class="jn-priv"><span><b>Jam privée</b><small>Un mot de passe sera demandé pour la rejoindre sur le réseau.</small></span><input type="text" id="jam-pwd" maxlength="30" placeholder="Publique" autocomplete="off"></label></div>
       <div class="row"><button class="btn ghost" data-close>Fermer</button></div>`;
@@ -3157,7 +3157,7 @@ function renderJamBody() {
       const r = await fetch('/api/jam/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device: DEV.id, pwd: $('#jam-pwd', b).value, card: myCard() }) }).catch(() => null);
       const j = await r?.json().catch(() => null);
       if (r?.status === 409) return toast(`${j?.name || 'Quelqu\'un'} a déjà une Jam en cours ici : rejoins-la`, 'users');
-      if (!r?.ok || !j?.code) return toast(STANDALONE ? 'Pour lancer une Jam, allume Aura sur ton PC et relie ce téléphone (Réglages). Tu peux quand même en rejoindre un.' : 'Impossible de lancer la Jam', 'close');
+      if (!r?.ok || !j?.code) return toast(STANDALONE ? 'Pour lancer une Jam, allume Nightloop sur ton PC et relie ce téléphone (Réglages). Tu peux quand même en rejoindre un.' : 'Impossible de lancer la Jam', 'close');
       onJam(j); renderJamBody(); statBump('jamHost'); statSave(); toast('Jam lancée 🎉 Tes amis peuvent la rejoindre !', 'users');
     };
     return;
@@ -3338,15 +3338,15 @@ document.addEventListener('click', e => { const r = e.target.closest('[data-reac
 
 /* ============================ APPLI ANDROID ============================ */
 async function linkPcModal() {
-  modal(`<h2>Relier à mon PC</h2><p style="color:var(--sub);line-height:1.6">Le téléphone et le PC doivent être sur le <b>même Wi-Fi</b>, avec Aura ouvert sur le PC.</p>
+  modal(`<h2>Relier à mon PC</h2><p style="color:var(--sub);line-height:1.6">Le téléphone et le PC doivent être sur le <b>même Wi-Fi</b>, avec Nightloop ouvert sur le PC.</p>
     <div id="pc-found" class="share-list" style="margin-top:14px"><div class="pair-wait"><span class="dot"></span><span class="w">Recherche de ton PC…</span></div></div>
-    <div class="set-row" style="padding:14px 0 0"><div class="lab"><small>Pas trouvé ? Entre son adresse (affichée dans la fenêtre noire d'Aura sur le PC)</small></div><input class="set-input" id="pc-ip" placeholder="192.168.1.x" inputmode="decimal"><button class="btn small" id="pc-ip-go">OK</button></div>
+    <div class="set-row" style="padding:14px 0 0"><div class="lab"><small>Pas trouvé ? Entre son adresse (affichée dans la fenêtre noire de Nightloop sur le PC)</small></div><input class="set-input" id="pc-ip" placeholder="192.168.1.x" inputmode="decimal"><button class="btn small" id="pc-ip-go">OK</button></div>
     <div class="row"><button class="btn ghost" data-close>Fermer</button></div>`, async m => {
     const start = async (host, port = '5173') => {
       const box = $('#pc-found', m);
       box.innerHTML = '<div class="pair-wait"><span class="dot"></span><span class="w">Connexion…</span></div>';
       const r = await fetch('/api/native/pc/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host, port, name: DEV.name }) }).then(x => x.json()).catch(() => ({}));
-      if (!r.id) { box.innerHTML = '<p style="color:var(--sub)">PC injoignable. Vérifie qu\'Aura est ouvert sur le PC et que vous êtes sur le même Wi-Fi.</p>'; return; }
+      if (!r.id) { box.innerHTML = '<p style="color:var(--sub)">PC injoignable. Vérifie que Nightloop est ouvert sur le PC et que vous êtes sur le même Wi-Fi.</p>'; return; }
       box.innerHTML = `<p style="color:var(--sub);text-align:center">Sur ton PC, une fenêtre vient de s'ouvrir.<br>Vérifie que le code est le même, puis clique <b>Autoriser</b> :</p><div class="jam-code big" style="justify-content:center;margin:14px 0">${r.code.split('').map(c => `<span>${c}</span>`).join('')}</div><p class="pulse-txt" style="text-align:center;color:var(--dim)">En attente…</p>`;
       for (let i = 0; i < 120; i++) {
         await sleep(1500);
@@ -3376,7 +3376,7 @@ function nativeMedia() {
   if (!window.AuraNative?.media) return;
   const t = P.track;
   try {
-    AuraNative.media(JSON.stringify(t ? { title: t.title, artist: t.artist, album: t.album || P.ctxName || 'Aura', thumb: t.sq ? hiRes(t.thumb, 512) : t.thumb, playing: !P.paused, duration: duration() || t.duration || 0, position: curTime(), remote: remoteDev()?.name || '', rate: remoteDev() ? 1 : speedOf(t), liked: isLiked(t.id), mode: remoteDev() ? '' : playMode(), ep: !!t.ep } : {}));
+    AuraNative.media(JSON.stringify(t ? { title: t.title, artist: t.artist, album: t.album || P.ctxName || 'Nightloop', thumb: t.sq ? hiRes(t.thumb, 512) : t.thumb, playing: !P.paused, duration: duration() || t.duration || 0, position: curTime(), remote: remoteDev()?.name || '', rate: remoteDev() ? 1 : speedOf(t), liked: isLiked(t.id), mode: remoteDev() ? '' : playMode(), ep: !!t.ep } : {}));
     nativePlan();
   } catch { }
 }
@@ -3388,7 +3388,7 @@ function nativePlan() {
   const up = jamGuest() ? [] : [...P.user, ...left, ...(all ? P.order.slice(0, P.pos + 1).map(i => P.list[i]) : [])].filter(Boolean).slice(0, 60);
   const sig = [P.track.id, P.pos, up.length, P.user.map(t => t.id).join(), up[0]?.id, one, all, sleepAt, sleepEndOfTrack, S.settings.speed, S.settings.speedEp].join('|');
   if (sig === planSig) return; planSig = sig;
-  const f = t => ({ id: t.id, title: t.title, artist: t.artist, album: t.album || P.ctxName || 'Aura', thumb: t.sq ? hiRes(t.thumb, 512) : t.thumb, duration: t.duration || 0, rate: speedOf(t), liked: isLiked(t.id), ep: !!t.ep });
+  const f = t => ({ id: t.id, title: t.title, artist: t.artist, album: t.album || P.ctxName || 'Nightloop', thumb: t.sq ? hiRes(t.thumb, 512) : t.thumb, duration: t.duration || 0, rate: speedOf(t), liked: isLiked(t.id), ep: !!t.ep });
   AuraNative.queue(JSON.stringify({ id: P.track.id, first: f(P.track), items: up.map(f), one, stopAt: sleepAt || 0, end: !!sleepEndOfTrack }));
 }
 /** Retour de la page : on reprend le son, la position et la file là où le lecteur de secours en est. */
@@ -3465,25 +3465,25 @@ async function checkNativeUpdate(manual = false) {
     toast(r.state === 'installing' ? 'Confirme l\'installation dans la fenêtre d\'Android' : `Mise à jour impossible : ${r.error || 'erreur'}`, r.state === 'installing' ? 'download' : 'close');
   });
 }
-function updNone(u) { toast(!u || u.error ? 'Impossible de vérifier les mises à jour pour le moment' : `Aura est à jour (1.${u.mine}) ✓`, !u || u.error ? 'close' : 'check'); }
+function updNone(u) { toast(!u || u.error ? 'Impossible de vérifier les mises à jour pour le moment' : `Nightloop est à jour (1.${u.mine}) ✓`, !u || u.error ? 'close' : 'check'); }
 const updQs = (force = false) => (force ? 'force=1&' : '') + (S.settings.beta ? 'beta=1' : '');
 function updModal(u, how, run) {
   modal(`<div class="upd"><div class="jam-orb">${icon('download')}</div><h2>${u.pre ? 'Version d’essai disponible' : 'Mise à jour disponible'}</h2>
-    <p style="color:var(--sub);line-height:1.6">Aura <b>${esc(u.name)}</b> ${u.pre ? 'est en test : elle peut encore avoir des bugs, dis-moi ce qui cloche (Réglages > Signaler un problème)' : 'est sortie'}${u.mine ? ` (tu as la 1.${u.mine})` : ''}.<br>${how} Ta musique et tes playlists sont conservées.</p>
+    <p style="color:var(--sub);line-height:1.6">Nightloop <b>${esc(u.name)}</b> ${u.pre ? 'est en test : elle peut encore avoir des bugs, dis-moi ce qui cloche (Réglages > Signaler un problème)' : 'est sortie'}${u.mine ? ` (tu as la 1.${u.mine})` : ''}.<br>${how} Ta musique et tes playlists sont conservées.</p>
     <div class="row"><button class="btn ghost" data-close>Plus tard</button><button class="btn solid" id="upd-go">${icon('download')}Mettre à jour</button></div></div>`, m => {
     $('#upd-go', m).onclick = () => { const b = $('#upd-go', m); b.disabled = true; b.innerHTML = '<span class="pulse-txt">Téléchargement…</span>'; run(); };
   });
 }
-/* PC : même chose, depuis GitHub. Aura remplace ses fichiers, redémarre, et la page se recharge. */
+/* PC : même chose, depuis GitHub. Nightloop remplace ses fichiers, redémarre, et la page se recharge. */
 async function checkPcUpdate(manual = false) {
   if (STANDALONE || GUEST || IS_LAN) return;
   const u = await api('/api/update?' + updQs(manual)).catch(() => null);
   if (!u?.available) { if (manual) updNone(u); return; }
-  if (u.dev) { if (manual) toast(`Aura ${u.name} est sur GitHub : ce dossier est une copie Git, fais « git pull »`, 'download'); return; }
+  if (u.dev) { if (manual) toast(`Nightloop ${u.name} est sur GitHub : ce dossier est une copie Git, fais « git pull »`, 'download'); return; }
   while (!manual && $('#modal-root .backdrop')) await sleep(1500);
   if (!manual && store.get('updPc', 0) === u.code) return;   // proposée une seule fois par version
   store.set('updPc', u.code);
-  updModal(u, 'Elle se télécharge depuis GitHub, puis Aura redémarre tout seul (la musique s\'arrête quelques secondes).', async () => {
+  updModal(u, 'Elle se télécharge depuis GitHub, puis Nightloop redémarre tout seul (la musique s\'arrête quelques secondes).', async () => {
     const r = await fetch('/api/update/install?' + updQs(), { method: 'POST' }).then(x => x.json()).catch(() => ({ error: 'réseau' }));
     if (!r.ok) { closeModal(); return toast(`Mise à jour impossible : ${r.error || 'erreur'}`, 'close'); }
     const b = $('#upd-go'); if (b) b.innerHTML = '<span class="pulse-txt">Redémarrage…</span>';
@@ -3492,7 +3492,7 @@ async function checkPcUpdate(manual = false) {
       const n = await fetch('/api/update?' + updQs(), { cache: 'no-store' }).then(x => x.json()).catch(() => null);
       if (n?.mine >= r.code && i > 1) return location.reload();
     }
-    closeModal(); toast('Aura ne répond pas : relance-le depuis le Bureau', 'close');
+    closeModal(); toast('Nightloop ne répond pas : relance-le depuis le Bureau', 'close');
   });
 }
 /* PC : si un téléphone de mon profil a une appli plus ancienne, on prévient. */
@@ -3504,7 +3504,7 @@ async function checkPhoneUpdates() {
   if (store.get(key, false) || $('#modal-root .backdrop')) return;
   store.set(key, true);
   modal(`<div class="upd"><div class="jam-orb">${icon('phone')}</div><h2>Mise à jour du téléphone</h2>
-    <p style="color:var(--sub);line-height:1.6"><b>Démarre l'application sur ton téléphone pour la mettre à jour.</b><br>Aura ${esc(st.latest.name)} est prête sur ce PC ; ${st.outdated.map(d => `<b>${esc(d.name || 'ton téléphone')}</b> (1.${d.appv})`).join(', ')} ${st.outdated.length > 1 ? 'ont' : 'a'} encore l'ancienne version. Le téléphone doit être sur le même Wi-Fi.</p>
+    <p style="color:var(--sub);line-height:1.6"><b>Démarre l'application sur ton téléphone pour la mettre à jour.</b><br>Nightloop ${esc(st.latest.name)} est prête sur ce PC ; ${st.outdated.map(d => `<b>${esc(d.name || 'ton téléphone')}</b> (1.${d.appv})`).join(', ')} ${st.outdated.length > 1 ? 'ont' : 'a'} encore l'ancienne version. Le téléphone doit être sur le même Wi-Fi.</p>
     <div class="row"><button class="btn solid" data-close>Compris</button></div></div>`);
 }
 
@@ -3603,14 +3603,14 @@ function viewRecap(v, alive) {
         ${a1 ? `<div class="rc rc-2" style="--i:1" data-rc-cover="${esc(a1.top?.thumb || '')}"><small>Ton artiste n°1</small>${a1.top?.thumb ? `<img class="rc-img" src="${esc(a1.top.thumb)}" alt="">` : ''}<div class="big name">${esc(a1.name)}</div><p>${a1.s ? Math.round(a1.s / 60) + ' minutes ensemble' : a1.n + ' écoutes'}</p>${a1.aid ? `<button class="btn" data-go='${esc(JSON.stringify({ v: 'artist', id: a1.aid }))}'>Voir l'artiste</button>` : ''}</div>` : ''}
         <div class="rc rc-3" style="--i:2"><small>Tes titres du moment</small><ol>${st.topT.map(t => `<li>${t.t.thumb ? `<img src="${esc(t.t.thumb)}" alt="">` : ''}<div><b>${esc(t.t.title || '')}</b><span>${esc(t.t.artist || '')} · ${t.n} écoute${t.n > 1 ? 's' : ''}</span></div></li>`).join('')}</ol><button class="btn solid" id="recap-play">${icon('play')}Écouter ton top</button></div>
         <div class="rc rc-4" style="--i:3"><small>Tes artistes</small><ol>${st.topA.map(x => `<li>${x.top?.thumb ? `<img class="round" src="${esc(x.top.thumb)}" alt="">` : ''}<div><b>${esc(x.name)}</b><span>${x.s ? Math.round(x.s / 60) + ' min' : x.n + ' écoutes'}</span></div></li>`).join('')}</ol></div>
-        <div class="rc rc-5" style="--i:4"><small>Ton moment</small><div class="big">${hr}h</div><b>Tu écoutes surtout ${moment}</b><p>${st.best > 1 ? `Record : ${st.best} jours d'affilée avec Aura.` : ''}${st.bigDay ? `<br>Ta plus grosse journée : ${new Date(st.bigDay[0]).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} (${Math.round(st.bigDay[1] / 60)} min).` : ''}</p></div>
+        <div class="rc rc-5" style="--i:4"><small>Ton moment</small><div class="big">${hr}h</div><b>Tu écoutes surtout ${moment}</b><p>${st.best > 1 ? `Record : ${st.best} jours d'affilée avec Nightloop.` : ''}${st.bigDay ? `<br>Ta plus grosse journée : ${new Date(st.bigDay[0]).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} (${Math.round(st.bigDay[1] / 60)} min).` : ''}</p></div>
       </div></div>`;
     const tops = st.topT.map(t => t.t).filter(t => t.id);
     $('#recap-play', v).onclick = () => playList(tops, 0, 'Ton top · ' + st.label);
     const sh = document.createElement('button'); sh.className = 'btn solid recap-share'; sh.innerHTML = `${icon('share')}Partager en story`;
     $('.recap-seg', v).after(sh);
     if (p === 'year') { const wb = document.createElement('button'); wb.className = 'btn recap-share'; wb.dataset.wrapped = ''; wb.innerHTML = `${icon('sparkle')}Mon Wrapped`; sh.after(wb); }
-    sh.onclick = () => shareStory(recapStory(st), `aura-recap-${st.label.replace(/\s+/g, '-')}`, `Mon récap ${st.label} sur Aura`);
+    sh.onclick = () => shareStory(recapStory(st), `aura-recap-${st.label.replace(/\s+/g, '-')}`, `Mon récap ${st.label} sur Nightloop`);
     if (a1?.top) getColors(a1.top).then(c => { if (c && alive()) v.querySelector('.rc-2')?.style.setProperty('--c', c.accent); });
     if (st.topT[0]) getColors(st.topT[0].t).then(c => { if (c && alive()) v.querySelector('.rc-3')?.style.setProperty('--c', c.accent); });
   }
@@ -3664,7 +3664,7 @@ function releaseTakeNative() {
   store.set('relFeed', [...l.filter(r => !have.has(r.id)), ...feed].slice(0, 40));
   if (route.v === 'home') rerender();
 }
-/** PC : notification Windows (si autorisée), sinon une bulle dans Aura. */
+/** PC : notification Windows (si autorisée), sinon une bulle dans Nightloop. */
 function releaseNotify(r) {
   const t = `Nouveau ${(r.type || 'son').toLowerCase()} de ${r.artist}`;
   if (window.AuraNative?.notify) return AuraNative.notify(t, r.title);
@@ -3929,10 +3929,10 @@ function storyBase(x, img, c) {
   const g = x.createLinearGradient(0, 0, 0, SH);
   g.addColorStop(0, 'rgba(0,0,0,.25)'); g.addColorStop(.55, 'rgba(0,0,0,.45)'); g.addColorStop(1, 'rgba(0,0,0,.82)');
   x.fillStyle = g; x.fillRect(0, 0, SW, SH);
-  // signature Aura
+  // signature Nightloop
   x.fillStyle = 'rgba(255,255,255,.9)'; x.font = 'italic 64px "Instrument Serif", serif'; x.textBaseline = 'alphabetic';
-  x.fillText('Aura', 90, 150);
-  x.fillStyle = c?.accent || '#8b5cf6'; x.beginPath(); x.arc(90 + x.measureText('Aura').width + 18, 128, 9, 0, Math.PI * 2); x.fill();
+  x.fillText('Nightloop', 90, 150);
+  x.fillStyle = c?.accent || '#8b5cf6'; x.beginPath(); x.arc(90 + x.measureText('Nightloop').width + 18, 128, 9, 0, Math.PI * 2); x.fill();
 }
 async function lyricsStory(lines, t) {
   await document.fonts.ready.catch(() => { });
@@ -3957,7 +3957,7 @@ async function lyricsStory(lines, t) {
   const tw = SW - 160 - 270; let title = t.title || ''; while (x.measureText(title).width > tw && title.length > 3) title = title.slice(0, -2);
   x.fillText(title === (t.title || '') ? title : title + '…', 330, cy + 118);
   x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '500 40px "Plus Jakarta Sans", sans-serif'; x.fillText(t.artist || '', 330, cy + 175);
-  x.fillStyle = 'rgba(255,255,255,.45)'; x.font = '600 30px "Plus Jakarta Sans", sans-serif'; x.fillText('écouté sur Aura', 90, SH - 90);
+  x.fillStyle = 'rgba(255,255,255,.45)'; x.font = '600 30px "Plus Jakarta Sans", sans-serif'; x.fillText('écouté sur Nightloop', 90, SH - 90);
   return cv;
 }
 async function recapStory(st) {
@@ -3998,7 +3998,7 @@ async function recapStory(st) {
     x.fillText(tt, 280, ry + 55);
     x.fillStyle = 'rgba(255,255,255,.6)'; x.font = '500 32px "Plus Jakarta Sans", sans-serif'; x.fillText(t.t.artist || '', 280, ry + 98);
   });
-  x.fillStyle = 'rgba(255,255,255,.45)'; x.font = '600 30px "Plus Jakarta Sans", sans-serif'; x.fillText('mon année en son · Aura', 90, SH - 90);
+  x.fillStyle = 'rgba(255,255,255,.45)'; x.font = '600 30px "Plus Jakarta Sans", sans-serif'; x.fillText('mon année en son · Nightloop', 90, SH - 90);
   return cv;
 }
 /* aperçu + partage (téléphone : feuille de partage Android → Instagram, Snapchat, WhatsApp… / PC : copier ou enregistrer) */
@@ -4069,7 +4069,7 @@ async function alarmTracks(a) {
   const mix = [...l].sort(() => Math.random() - .5), dl = t => !!S.downloads?.[t.id];
   return [...mix.filter(dl).slice(0, 20), ...mix.filter(t => !dl(t))].slice(0, 40).map(t => ({ id: t.id, title: t.title, artist: t.artist, thumb: t.thumb, duration: t.duration || 0, dl: dl(t) }));
 }
-/** Donne le réveil à Android : c'est lui qui sonne, même si Aura est fermée. */
+/** Donne le réveil à Android : c'est lui qui sonne, même si Nightloop est fermée. */
 async function alarmSchedule(quiet) {
   const a = S.settings.alarm, at = alarmNext();
   if (!window.AuraNative?.alarmPlan) return;
@@ -4084,7 +4084,7 @@ async function alarmSchedule(quiet) {
 const alarmState = () => { try { return JSON.parse(AuraNative.alarmState()); } catch { return { on: S.settings.alarm.on, notif: true, full: true }; } };
 /** Un réveil « une seule fois » qui a sonné se coupe tout seul : l'interface suit. */
 window.auraAlarmSync = () => { const a = S.settings.alarm; if (a.on && !a.days.length && !alarmState().on) { a.on = false; save('settings'); if (route.v === 'settings') rerender(); } };
-/** « Continuer dans Aura » sur l'écran du réveil. */
+/** « Continuer dans Nightloop » sur l'écran du réveil. */
 window.auraAlarmGo = (t, pos) => {
   const rest = (alarmSchedule.last || []).filter(x => x.id !== t.id).sort(() => Math.random() - .5);
   playList([t, ...rest], 0, 'Réveil');
@@ -4095,7 +4095,7 @@ function alarmSettingsHTML() {
   const seg = (k, cur, o) => `<div class="seg">${o.map(([v, n]) => `<button data-al="${k}" data-v="${v}" class="${cur === v ? 'on' : ''}">${n}</button>`).join('')}</div>`;
   const sel = (k, cur, o) => `<select class="set-input" data-als="${k}">${o.map(([v, n]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
   return `<div class="set-group"><h2>Réveil en musique</h2>
-    <div class="set-row"><div class="lab"><b>Réveil</b><small>${a.on ? 'Prochain : ' + new Date(alarmNext()).toLocaleString('fr-FR', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : 'Aura te réveille avec ta musique, même fermée et écran verrouillé.'}</small></div><button class="switch ${a.on ? 'on' : ''}" id="al-on"></button></div>
+    <div class="set-row"><div class="lab"><b>Réveil</b><small>${a.on ? 'Prochain : ' + new Date(alarmNext()).toLocaleString('fr-FR', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : 'Nightloop te réveille avec ta musique, même fermée et écran verrouillé.'}</small></div><button class="switch ${a.on ? 'on' : ''}" id="al-on"></button></div>
     ${!st.notif ? `<div class="set-row"><div class="lab"><b>Notifications bloquées</b><small>Sans elles, tu n’auras pas les boutons du réveil.</small></div><button class="btn" data-al-allow="">Autoriser</button></div>` : !st.full ? `<div class="set-row"><div class="lab"><b>Affichage sur l’écran verrouillé</b><small>À autoriser pour voir le réveil en grand.</small></div><button class="btn" data-al-allow="1">Autoriser</button></div>` : ''}
     <div class="set-row al-row"><input type="time" class="set-input al-time" id="al-time" value="${a.time}">
       <div class="al-days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${a.days.includes(d) ? 'on' : ''}" data-al-day="${d}" aria-label="${new Date(2026, 1, 1 + d).toLocaleString('fr-FR', { weekday: 'long' })}">${new Date(2026, 1, 1 + d).toLocaleString('fr-FR', { weekday: 'narrow' })}</button>`).join('')}</div>${a.days.length ? '' : '<small class="al-once">Aucun jour choisi : il sonne une seule fois.</small>'}</div>
@@ -4137,12 +4137,12 @@ window.auraPlayFrom = (lid, idx) => {
   if (src?.length) playList(src, Math.max(0, Math.min(src.length - 1, +idx || 0)), lid === 'liked' ? 'Titres likés' : lid === 'recents' ? 'Écoutés récemment' : S.playlists.find(p => p.id === lid)?.name || '');
 };
 
-/* « Ok Google, mets Stromae sur Aura », « … mes titres likés sur Aura », ou une recherche vocale dans Android Auto. */
+/* « Ok Google, mets Stromae sur Nightloop », « … mes titres likés sur Nightloop », ou une recherche vocale dans Android Auto. */
 window.auraVoice = async q => {
   const n = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-  let w = n(q).replace(/ sur aura$/, '');
+  let w = n(q).replace(/ (sur|dans|on) (aura|night ?loop)$/, '');
   for (let i = 0; i < 3; i++) w = w.replace(/^(mets|met|joue|lance|ecoute|play|la|le|les|ma|mon|playlist) /, '');
-  if (!w || /^(musique|de la musique|aura|quelque chose)$/.test(w)) {
+  if (!w || /^(musique|de la musique|aura|night ?loop|quelque chose)$/.test(w)) {
     if (P.track) return P.paused && togglePlay();
     if (S.liked.length) return playList(S.liked, Math.floor(Math.random() * S.liked.length), 'Titres likés');
   }
@@ -4161,14 +4161,14 @@ window.auraVoice = async q => {
 /* ============================ MODE HORS LIGNE ============================ */
 const needsNet = r => ['artist', 'album', 'ytpl', 'podcast', 'podcasts'].includes(r?.v) || (r?.v === 'collection' && ['mix', 'daily'].includes(r.kind));
 function offlineToast(what = 'Cette fonction') { toast(`${what} : indisponible hors ligne`, 'download'); }
-/** Mode hors ligne choisi dans les Réglages : Aura n'utilise plus Internet, même s'il y a du réseau. */
+/** Mode hors ligne choisi dans les Réglages : Nightloop n'utilise plus Internet, même s'il y a du réseau. */
 let offBack = false;
 async function setManualOffline(on) {
   S.settings.offline = !!on; save('settings');
   if (on) return setOffline(true, { manual: true });
   offBack = true; OFFLINE = true;              // on revérifie le réseau avant de repasser en ligne
   await netCheck();
-  if (OFFLINE) toast('Pas de connexion pour l’instant : Aura repassera en ligne dès qu’elle revient', 'wifi');
+  if (OFFLINE) toast('Pas de connexion pour l’instant : Nightloop repassera en ligne dès qu’elle revient', 'wifi');
   offBack = false;
 }
 function setOffline(off, { manual = false } = {}) {

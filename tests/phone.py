@@ -27,7 +27,7 @@ def run(*a):
 def essai():
     """APK « Aura Essai » à partir de build/ (res.zip + dex de la dernière construction)."""
     tmp = os.path.join(B, "essai"); shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
-    man = open(os.path.join(A, "AndroidManifest.xml"), encoding="utf-8").read().replace('android:label="Aura"', 'android:label="Aura Essai"')
+    man = open(os.path.join(A, "AndroidManifest.xml"), encoding="utf-8").read().replace('android:label="Nightloop"', 'android:label="Nightloop Essai"')
     # sinon Android restaure une vieille sauvegarde juste après l'installation : il efface les données et ferme l'appli en plein test
     man = re.sub(r'\s+android:allowBackup="[^"]*"', "", man).replace("<application", '<application android:allowBackup="false"', 1)
     open(os.path.join(tmp, "AndroidManifest.xml"), "w", encoding="utf-8").write(man)

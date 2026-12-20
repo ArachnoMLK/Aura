@@ -154,9 +154,9 @@ public class MediaService extends android.service.media.MediaBrowserService {
         loadArt(J.s(m, "thumb"));
 
         MediaMetadata.Builder md = new MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, title == null ? "Aura" : title)
+                .putString(MediaMetadata.METADATA_KEY_TITLE, title == null ? "Nightloop" : title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, artist == null ? "" : artist)
-                .putString(MediaMetadata.METADATA_KEY_ALBUM, J.s(m, "album") == null ? "Aura" : J.s(m, "album"))
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, J.s(m, "album") == null ? "Nightloop" : J.s(m, "album"))
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, (long) (dur * 1000));
         if (art != null) md.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
         session.setMetadata(md.build());
@@ -178,7 +178,7 @@ public class MediaService extends android.service.media.MediaBrowserService {
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Notification.Builder nb = new Notification.Builder(this, CH)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle(title == null ? "Aura" : title)
+                .setContentTitle(title == null ? "Nightloop" : title)
                 .setContentText(remote != null && !remote.isEmpty() ? artist + Lang.t(this, " · sur ", " · on ") + remote : artist)
                 .setContentIntent(PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE))
                 .setVisibility(Notification.VISIBILITY_PUBLIC)

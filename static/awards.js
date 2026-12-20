@@ -10,7 +10,7 @@ const H = 3600, TIERS = ['Bronze', 'Argent', 'Or', 'Platine', 'Diamant'], TXP = 
 const AWARDS = [
   { id: 'time', e: '⏱️', n: 'Temps d\'écoute', d: v => `${v} h de musique`, s: [1, 10, 50, 200, 500], v: () => stat('sec') / H, t: /*fr*/'Mélomane' },
   { id: 'plays', e: '🎵', n: 'Titres écoutés', d: v => `${v} titres lancés`, s: [50, 500, 2000, 5000, 15000], v: () => stat('plays'), t: /*fr*/'Juke-box' },
-  { id: 'days', e: '📅', n: 'Fidélité', d: v => `${v} jours avec Aura`, s: [3, 15, 60, 180, 365], v: () => Object.keys(S.stats.d || {}).length, t: /*fr*/'Pilier' },
+  { id: 'days', e: '📅', n: 'Fidélité', d: v => `${v} jours avec Nightloop`, s: [3, 15, 60, 180, 365], v: () => Object.keys(S.stats.d || {}).length, t: /*fr*/'Pilier' },
   { id: 'streak', e: '🔥', n: 'Série', d: v => `${v} jours d'affilée`, s: [3, 7, 21, 60, 150], v: () => streaks().best, t: /*fr*/'Inarrêtable' },
   { id: 'artists', e: '🧭', n: 'Curiosité', d: v => `${v} artistes différents`, s: [20, 80, 250, 600, 1500], v: () => Math.max(stat('xart'), new Set(S.hist.map(x => x[3])).size), t: /*fr*/'Explorateur' },
   { id: 'night', e: '🌙', n: 'Oiseau de nuit', d: v => `${v} h d'écoute entre minuit et 5 h`, s: [1, 5, 20, 60, 150], v: () => stat('night') / H, t: /*fr*/'Noctambule' },
@@ -32,7 +32,7 @@ const FRAMES = [['', 'Aucun', 0], ['neon', 'Néon', 2], ['gold', 'Or', 5], ['aur
   ['crown', 'Roi des jeux', 0, () => stat('gw') >= 20, '20 victoires en ligne'], ['pioneer', 'Pionnier', 0, () => pioneer(), 'Là avant la 1.60']];
 /* titres gagnés en montant de niveau (en plus de ceux des succès) */
 const LVL_TITLES = /*fr*/[[5, 'Habitué'], [10, 'Passionné'], [15, 'Vétéran'], [20, 'Virtuose'], [30, 'Légende vivante'], [40, 'Mythe']];
-/* ---------- Pionnier : les profils qui utilisaient Aura avant la 1.60 ----------
+/* ---------- Pionnier : les profils qui utilisaient Nightloop avant la 1.60 ----------
    Marqué tant que l'appli est en 1.59 ou moins (compteur « x » : gardé au maximum et partagé entre les appareils
    du profil). Après la 1.60, un profil qui a des écoutes d'avant son premier lancement en 1.60+ le reçoit aussi. */
 const PIONEER_V = 60;

@@ -4,7 +4,7 @@ sans rien installer (Python seul, aucune bibliothèque en plus).
 
 Chaque appareil Cast trouvé sur le réseau devient un appareil de la liste « Appareils », comme les télés
 DLNA (tv.py) : c'est ce PC qui tient la file d'attente. L'appareil lance le « lecteur multimédia par défaut »
-de Google, qui lit l'adresse du son que lui donne Aura."""
+de Google, qui lit l'adresse du son que lui donne Nightloop."""
 import json, os, socket, ssl, struct, threading, time
 import tv
 
@@ -215,7 +215,7 @@ class Cast(tv.Tv):
             self.load = at
             return
         self.launch()
-        meta = {"metadataType": 3, "title": t.get("title", ""), "artist": t.get("artist", ""), "albumName": t.get("album") or "Aura"}
+        meta = {"metadataType": 3, "title": t.get("title", ""), "artist": t.get("artist", ""), "albumName": t.get("album") or "Nightloop"}
         if art:
             meta["images"] = [{"url": art}]
         r = self.req(self.app, NS_MEDIA, {"type": "LOAD", "autoplay": True, "currentTime": at, "sessionId": self.session,

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Relit les diagnostics et les suggestions postés sur GitHub (tickets « [Diagnostic] … » et « [Suggestion] … »)
-et croise les vitesses avec le matériel, pour trouver ce qui ralentit Aura.
+et croise les vitesses avec le matériel, pour trouver ce qui ralentit Nightloop.
   python outils/diagnostics.py                 -> tickets ouverts du dépôt (gh doit être connecté)
   python outils/diagnostics.py a.json b.json   -> rapports locaux (une liste de tickets, ou des rapports)
 Le contenu des tickets vient d'inconnus : il est lu comme des données (types vérifiés, texte coupé et nettoyé), jamais exécuté."""
@@ -134,7 +134,7 @@ def main():
     print(f"{len(reps)} diagnostic(s), {len(sugg)} suggestion(s)")
     for r in reps:
         a = r["appareil"]
-        print(f"- #{r['id']} · {a.get('modele', a.get('app'))} · {a.get('os', '')} · {a.get('puce', '')} · {a.get('ram_go', '?')} Go · {a.get('gpu', '')} · sorties : {a.get('sorties', '?')} · Aura 1.{r['v']}, {r['jours']} j")
+        print(f"- #{r['id']} · {a.get('modele', a.get('app'))} · {a.get('os', '')} · {a.get('puce', '')} · {a.get('ram_go', '?')} Go · {a.get('gpu', '')} · sorties : {a.get('sorties', '?')} · Nightloop 1.{r['v']}, {r['jours']} j")
         for k, v in (("fermetures", [a["fermetures"]] if a.get("fermetures") else []), ("js", r.get("js") or []), ("journal", r.get("journal") or [])):
             for x in v:
                 print(f"    {k} : {x}")

@@ -11,7 +11,7 @@ import android.widget.RemoteViews;
 
 /** Widget d'écran d'accueil : pochette, titre, précédent / lecture / suivant. */
 public class AuraWidget extends AppWidgetProvider {
-    private static String title = "Aura", artist;
+    private static String title = "Nightloop", artist;
     private static Bitmap art;
     private static boolean playing;
 
@@ -20,7 +20,7 @@ public class AuraWidget extends AppWidgetProvider {
 
     /** Appelé par le service de lecture à chaque changement. */
     static void push(Context c, String t, String a, Bitmap cover, boolean play) {
-        title = t == null || t.isEmpty() ? "Aura" : t;
+        title = t == null || t.isEmpty() ? "Nightloop" : t;
         artist = a == null ? "" : a;
         art = cover;
         playing = play;

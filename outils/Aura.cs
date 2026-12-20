@@ -11,8 +11,8 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Aura")]
-[assembly: AssemblyProduct("Aura")]
+[assembly: AssemblyTitle("Nightloop")]
+[assembly: AssemblyProduct("Nightloop")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 static class Aura
@@ -45,7 +45,7 @@ static class Aura
             if (c.ToString() != "Chrome_WidgetWin_1") return true;
             var t = new StringBuilder(512); GetWindowText(h, t, 512);
             string s = t.ToString();
-            if (s != "Aura" && !s.EndsWith("— Aura") && !s.StartsWith("Aura —")) return true;
+            if (s != "Nightloop" && s != "Aura" && !s.EndsWith("— Nightloop") && !s.EndsWith("— Aura") && !s.StartsWith("Nightloop —")) return true;
             found = h; return false;
         }, IntPtr.Zero);
         return found;
@@ -124,7 +124,7 @@ static class Aura
     static void ProposeInstall(string why)
     {
         string ps = Path.Combine(Dir, "outils", "installer-pc.ps1");
-        if (MessageBox.Show(why, "Aura", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+        if (MessageBox.Show(why, "Nightloop", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + ps + "\"") { UseShellExecute = true });
     }
 
@@ -134,7 +134,7 @@ static class Aura
         string py = FindPython();
         if (py == null)
         {
-            ProposeInstall("Aura a besoin de Python (gratuit), et il n'est pas installé sur ce PC.\n\nL'installer maintenant ?");
+            ProposeInstall("Nightloop a besoin de Python (gratuit), et il n'est pas installé sur ce PC.\n\nL'installer maintenant ?");
             return false;
         }
         Directory.CreateDirectory(Path.Combine(Dir, "data"));
@@ -146,7 +146,7 @@ static class Aura
             Hidden(py, "-m pip install -q -U yt-dlp ytmusicapi > nul 2>&1");     // prêt pour la prochaine fois
             return true;
         }
-        ProposeInstall("Aura n'a pas réussi à démarrer (détails dans data\\server.log).\n\nRelancer l'installation pour réparer ?");
+        ProposeInstall("Nightloop n'a pas réussi à démarrer (détails dans data\\server.log).\n\nRelancer l'installation pour réparer ?");
         return false;
     }
 
@@ -165,7 +165,7 @@ static class Aura
             catch (WebException e) { lost = e.Response != null ? 0 : lost + 1; }
             if (lost > 15) { ui.BeginInvoke((Action)Application.Exit); return; }      // Aura a été arrêté autrement
             bool has = l != null && l.Length > 2 && l[0] != "";
-            string t = has ? l[0] + " · " + l[1] : "Aura";
+            string t = has ? l[0] + " · " + l[1] : "Nightloop";
             bool playing = has && l[2].Trim() == "play";
             ui.BeginInvoke((Action)delegate
             {
@@ -199,21 +199,21 @@ static class Aura
             ui = new Control(); ui.CreateControl(); IntPtr force = ui.Handle;
 
             var menu = new ContextMenuStrip();
-            now = new ToolStripMenuItem("Aura") { Enabled = false, Visible = false };
+            now = new ToolStripMenuItem("Nightloop") { Enabled = false, Visible = false };
             play = new ToolStripMenuItem("Lecture", null, delegate { Cmd("toggle"); });
             hide = new ToolStripMenuItem("Masquer la fenêtre (la musique continue)", null, delegate { IntPtr h = FindAura(); if (h != IntPtr.Zero) ShowWindow(h, 0); });
-            var open = new ToolStripMenuItem("Ouvrir Aura", null, delegate { OpenWindow(); });
+            var open = new ToolStripMenuItem("Ouvrir Nightloop", null, delegate { OpenWindow(); });
             open.Font = new Font(open.Font, FontStyle.Bold);
             menu.Items.AddRange(new ToolStripItem[] { open, new ToolStripSeparator(), now, play,
                 new ToolStripMenuItem("Suivant", null, delegate { Cmd("next"); }), new ToolStripMenuItem("Précédent", null, delegate { Cmd("prev"); }),
-                new ToolStripSeparator(), hide, new ToolStripMenuItem("Quitter Aura", null, delegate { Quit(); }) });
+                new ToolStripSeparator(), hide, new ToolStripMenuItem("Quitter Nightloop", null, delegate { Quit(); }) });
             menu.Opening += delegate { IntPtr h = FindAura(); hide.Enabled = h != IntPtr.Zero && IsWindowVisible(h); Later(Refresh); };
 
             string ico = Path.Combine(Dir, "aura.ico");
             tray = new NotifyIcon
             {
                 Icon = File.Exists(ico) ? new Icon(ico, SystemInformation.SmallIconSize) : Icon.ExtractAssociatedIcon(Application.ExecutablePath),
-                Text = "Aura", ContextMenuStrip = menu, Visible = true
+                Text = "Nightloop", ContextMenuStrip = menu, Visible = true
             };
             tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) OpenWindow(); };
 

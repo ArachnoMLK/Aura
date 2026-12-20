@@ -1,5 +1,5 @@
 /* =====================================================================
-   AURA — aider Aura : mesures de l'appli, diagnostic de l'appareil, suggestions. (Chargé après errlog.js.)
+   AURA — aider Nightloop : mesures de l'appli, diagnostic de l'appareil, suggestions. (Chargé après errlog.js.)
    - Rien n'est mesuré sans accord. La question est posée UNE seule fois par appareil (Accepter / Refuser).
    - Les mesures restent sur l'appareil (localStorage). L'envoi ouvre une page GitHub déjà remplie, que la
      personne valide elle-même : l'appli ne contient aucun jeton (le dépôt est public).
@@ -48,7 +48,7 @@ window.auraTrim = lvl => {
   dgTrims++; dgLog('mémoire demandée par Android', { niveau: lvl });
   if (document.hidden) { memo.clear(); for (const k in lists) if (!['rpq', 'home'].includes(k) && !document.querySelector(`[data-ctx="${CSS.escape(k)}"], [data-vk="${CSS.escape(k)}"]`)) delete lists[k]; }
 };
-/** Aura s'est-elle fermée pendant qu'un son jouait ? (marque posée pendant la lecture, retirée à la pause) */
+/** Nightloop s'est-elle fermée pendant qu'un son jouait ? (marque posée pendant la lecture, retirée à la pause) */
 function dgAlive() { try { if (P.track && !P.paused) localStorage.setItem('auraAlive', Date.now()); else localStorage.removeItem('auraAlive'); } catch { } }
 setInterval(dgAlive, 5000); addEventListener('pagehide', () => { try { localStorage.removeItem('auraAlive'); } catch { } });
 addEventListener('load', () => setTimeout(() => { let a = 0; try { a = +localStorage.getItem('auraAlive'); localStorage.removeItem('auraAlive'); } catch { } if (a) dgLog('fermée en pleine lecture', { il_y_a_min: Math.round((Date.now() - a) / 60000) }); }, 1500));
@@ -80,7 +80,7 @@ try {                                                                // délai e
   }).observe({ type: 'event', durationThreshold: 16, buffered: false });
 } catch { }
 try { new PerformanceObserver(l => { for (const e of l.getEntries()) dgTime('blocage', e.duration); }).observe({ type: 'longtask' }); } catch { }
-/** temps de réponse du moteur d'Aura, par famille d'adresse (sans identifiant ni recherche) */
+/** temps de réponse du moteur de Nightloop, par famille d'adresse (sans identifiant ni recherche) */
 const dgFetch = window.fetch.bind(window);
 window.fetch = (u, o) => {
   const m = diagOn() && /^\/api\/(search|playable|prepare|lyrics|radio|music|colors|library)(?=[/?]|$)/.exec(String(u?.url || u));
@@ -136,10 +136,10 @@ async function dgReport() {
     reglages: { rendu: st.perf || 'auto', effets: !!st.effects, calme: !!st.calm, visu: st.viz ? st.vizStyle || 'barres' : 'non', fond: st.bg || 'lumieres', fondu: st.crossfade, leger: document.body.classList.contains('lite') },
     mesures: m, boutons: top(d.btn, 25), lents: top(d.slow, 10), erreurs: top(d.err, 10), js: errList().slice(-5).map(e => `${e.w} : ${e.m}`.slice(0, 120)), journal: (d.j || []).slice(-20).map(dgLine) };
 }
-const DG_LAB = { app: 'Appli', modele: 'Modèle', os: 'Système', puce: 'Processeur', cpu_coeurs: 'Cœurs', ram_go: 'Mémoire (Go)', ram_libre_go: 'Mémoire libre (Go)', gpu: 'Carte graphique', ecran: 'Écran', hz: 'Écran (Hz)', sorties: 'Sorties audio', ram_juste: 'Mémoire presque pleine', appli_mo: 'Mémoire prise par Aura (Mo)', fermetures: 'Dernières fermetures', reseau: 'Réseau', moteur: 'Moteur web', economie: 'Économie d’énergie', chauffe: 'Chauffe', audio_hz: 'Audio (Hz)', audio_latence_ms: 'Latence audio (ms)' };
+const DG_LAB = { app: 'Appli', modele: 'Modèle', os: 'Système', puce: 'Processeur', cpu_coeurs: 'Cœurs', ram_go: 'Mémoire (Go)', ram_libre_go: 'Mémoire libre (Go)', gpu: 'Carte graphique', ecran: 'Écran', hz: 'Écran (Hz)', sorties: 'Sorties audio', ram_juste: 'Mémoire presque pleine', appli_mo: 'Mémoire prise par Nightloop (Mo)', fermetures: 'Dernières fermetures', reseau: 'Réseau', moteur: 'Moteur web', economie: 'Économie d’énergie', chauffe: 'Chauffe', audio_hz: 'Audio (Hz)', audio_latence_ms: 'Latence audio (ms)' };
 function dgText(r) {
   const val = x => Array.isArray(x) ? x.join(', ') : x === true ? 'oui' : x === false ? 'non' : String(x), u = k => /^fps/.test(k) ? 'images/s' : 'ms';
-  return [`Appareil #${r.id} · Aura 1.${r.v} · ${r.jours} jour${r.jours > 1 ? 's' : ''} de mesures`, '', '### Appareil', ...Object.entries(r.appareil).filter(([, x]) => x !== '' && x !== 0).map(([k, x]) => `- ${DG_LAB[k] || k} : ${val(x)}`),
+  return [`Appareil #${r.id} · Nightloop 1.${r.v} · ${r.jours} jour${r.jours > 1 ? 's' : ''} de mesures`, '', '### Appareil', ...Object.entries(r.appareil).filter(([, x]) => x !== '' && x !== 0).map(([k, x]) => `- ${DG_LAB[k] || k} : ${val(x)}`),
     '', '### Réglages', Object.entries(r.reglages).map(([k, x]) => `${k} : ${val(x)}`).join(', '),
     '', '### Vitesse (normal / pire cas)', ...(Object.keys(r.mesures).length ? Object.entries(r.mesures).map(([k, [n, a, b]]) => `- ${k} : ${a} / ${b} ${u(k)} (${n} fois)`) : ['- pas encore de mesure']),
     '', '### Boutons les plus utilisés', Object.entries(r.boutons).map(([k, n]) => `${k} ×${n}`).join(', ') || 'aucun',
@@ -157,7 +157,7 @@ function dgUrl(title, r) {
   return u;
 }
 async function diagModal() {
-  const r = await dgReport(), txt = dgText(r), on = diagOn(), url = dgUrl(`[Diagnostic] #${r.id} · ${r.appareil.modele || r.appareil.app} · Aura 1.${r.v}`, JSON.parse(JSON.stringify(r)));
+  const r = await dgReport(), txt = dgText(r), on = diagOn(), url = dgUrl(`[Diagnostic] #${r.id} · ${r.appareil.modele || r.appareil.app} · Nightloop 1.${r.v}`, JSON.parse(JSON.stringify(r)));
   modal(`<h2>Envoyer un diagnostic</h2>
     <p class="muted">Voici exactement ce qui sera envoyé. GitHub s’ouvre avec le texte déjà rempli : il reste à toucher « Create » (il faut un compte GitHub). La page est publique et ton pseudo GitHub y apparaît.${on ? '' : ' Les mesures sont coupées : seules les infos de l’appareil sont là.'}</p>
     <textarea class="err-rep" readonly aria-label="Diagnostic">${esc(txt)}</textarea>
@@ -171,13 +171,13 @@ async function diagModal() {
 const DG_KINDS = ['Idée', 'Amélioration', 'Ça ne marche pas'];
 function suggestModal() {
   let kind = DG_KINDS[0];
-  modal(`<h2>Une suggestion ?</h2><p class="muted">Dis ce qui te ferait plaisir dans Aura. GitHub s’ouvre avec ton texte : il reste à toucher « Create » (il faut un compte GitHub, et la page est publique).</p>
+  modal(`<h2>Une suggestion ?</h2><p class="muted">Dis ce qui te ferait plaisir dans Nightloop. GitHub s’ouvre avec ton texte : il reste à toucher « Create » (il faut un compte GitHub, et la page est publique).</p>
     <div class="seg dg-kind">${DG_KINDS.map((k, i) => `<button data-kind="${i}" class="${i ? '' : 'on'}">${k}</button>`).join('')}</div>
     <input class="dg-in" id="sg-t" maxlength="80" placeholder="En une phrase" aria-label="Titre">
     <textarea class="dg-in" id="sg-b" maxlength="1500" rows="5" placeholder="Détails (facultatif)" aria-label="Détails"></textarea>
     <div class="row"><a class="btn solid off" id="sg-send" target="_blank" rel="noopener">${icon('share')}Envoyer sur GitHub</a><button class="btn" id="sg-copy">Copier</button><button class="btn ghost" data-close>Fermer</button></div>`, m => {
     const t = $('#sg-t', m), b = $('#sg-b', m), a = $('#sg-send', m);
-    const body = () => `${b.value.trim() || t.value.trim()}\n\n_#${dgTag()} · ${kind} · Aura 1.${NEWS[0].v} · ${window.AuraNative ? 'Android' : 'PC'}_`;
+    const body = () => `${b.value.trim() || t.value.trim()}\n\n_#${dgTag()} · ${kind} · Nightloop 1.${NEWS[0].v} · ${window.AuraNative ? 'Android' : 'PC'}_`;
     const sync = () => { const ok = t.value.trim().length >= 3; a.classList.toggle('off', !ok); if (ok) a.href = `${DIAG_REPO}?title=${encodeURIComponent(`[Suggestion] #${dgTag()} · ${t.value.trim()}`)}&body=${encodeURIComponent(body())}`; else a.removeAttribute('href'); };
     t.oninput = b.oninput = sync;
     $$('[data-kind]', m).forEach(x => x.onclick = () => { kind = DG_KINDS[+x.dataset.kind]; $$('[data-kind]', m).forEach(y => y.classList.toggle('on', y === x)); sync(); });
@@ -194,16 +194,16 @@ function diagSet(on) {
 }
 function diagAsk() {
   diagSet(false);                                                    // fenêtre fermée sans répondre = refus, et on ne redemande pas
-  modal(`<div class="dg-ask"><div class="dg-orb" aria-hidden="true"></div><h2>Aide-nous à améliorer Aura</h2>
-    <p>Autorise Aura à mesurer ses performances sur cet appareil. Ça sert à trouver ce qui ralentit l’appli et à la faire avancer.</p>
+  modal(`<div class="dg-ask"><div class="dg-orb" aria-hidden="true"></div><h2>Aide-nous à améliorer Nightloop</h2>
+    <p>Autorise Nightloop à mesurer ses performances sur cet appareil. Ça sert à trouver ce qui ralentit l’appli et à la faire avancer.</p>
     <button class="btn solid" id="dg-yes">Accepter</button><button class="btn" id="dg-no">Refuser</button>
     <button class="dg-what" id="dg-what" aria-expanded="false">Qu’est-ce que je partage ?</button>
-    <div class="dg-more" hidden><b>Mesuré</b><p>Ton appareil (modèle, système, processeur, carte graphique, mémoire, écran, type de sortie audio), la vitesse et la fluidité d’Aura, les échecs, un journal technique (heure, type de réseau, mémoire, raison d’une fermeture), les boutons les plus utilisés et tes réglages d’affichage.</p>
+    <div class="dg-more" hidden><b>Mesuré</b><p>Ton appareil (modèle, système, processeur, carte graphique, mémoire, écran, type de sortie audio), la vitesse et la fluidité de Nightloop, les échecs, un journal technique (heure, type de réseau, mémoire, raison d’une fermeture), les boutons les plus utilisés et tes réglages d’affichage.</p>
       <b>Jamais</b><p>Ta musique, tes recherches, tes playlists, ton nom ou ta position.</p>
-      <b>Où ça va</b><p>Tout reste sur ton appareil. Rien ne part tant que tu n’envoies pas toi-même un diagnostic depuis les Réglages : il est alors publié sur la page GitHub publique d’Aura. Un code au hasard, comme #K7QX2M, sépare les appareils sans dire qui tu es ; seul ton pseudo GitHub est visible. Tu peux changer d’avis au même endroit.</p></div></div>`, m => {
+      <b>Où ça va</b><p>Tout reste sur ton appareil. Rien ne part tant que tu n’envoies pas toi-même un diagnostic depuis les Réglages : il est alors publié sur la page GitHub publique de Nightloop. Un code au hasard, comme #K7QX2M, sépare les appareils sans dire qui tu es ; seul ton pseudo GitHub est visible. Tu peux changer d’avis au même endroit.</p></div></div>`, m => {
     $('#dg-what', m).onclick = e => { const x = $('.dg-more', m); x.hidden = !x.hidden; e.currentTarget.setAttribute('aria-expanded', !x.hidden); };
     m.dataset.lock = '1';
-    $('#dg-yes', m).onclick = () => { diagSet(true); closeModal(); toast('Merci ! 💜 Envoi possible dans Réglages > Aider Aura', 'check'); if (route?.v === 'settings') rerender(); };
+    $('#dg-yes', m).onclick = () => { diagSet(true); closeModal(); toast('Merci ! 💜 Envoi possible dans Réglages > Aider Nightloop', 'check'); if (route?.v === 'settings') rerender(); };
     $('#dg-no', m).onclick = () => { diagSet(false); closeModal(); toast('C’est noté, rien n’est mesuré', 'check'); };
   });
 }

@@ -22,7 +22,7 @@ async function errReport() {
   const v = native?.versionCode ? native.versionCode() : srv?.v;
   const st = (typeof S !== 'undefined' && S.settings) || {};
   const lines = [
-    `Aura report — ${d(Date.now())}`,
+    `Nightloop report — ${d(Date.now())}`,
     `Version: ${v ? '1.' + v : 'inconnue'} · ${native ? "Android (app)" : typeof IS_LAN !== 'undefined' && IS_LAN ? "browser linked to the PC" : 'PC'}`,
     `Device: ${navigator.userAgent}`,
     `Screen: ${screen.width}×${screen.height} · network: ${navigator.onLine ? "online" : "offline"}${navigator.connection?.effectiveType ? ' (' + navigator.connection.effectiveType + ')' : ''}`,

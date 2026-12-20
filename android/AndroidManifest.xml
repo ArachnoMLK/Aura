@@ -22,7 +22,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
-        android:label="Aura"
+        android:label="Nightloop"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/AuraTheme"
@@ -82,7 +82,7 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <receiver android:name=".AuraWidget" android:exported="true" android:label="Aura">
+        <receiver android:name=".AuraWidget" android:exported="true" android:label="Nightloop">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

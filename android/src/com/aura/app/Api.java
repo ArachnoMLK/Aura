@@ -22,7 +22,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 /**
- * Le « serveur Aura » embarqué dans le téléphone : mêmes adresses que le serveur PC,
+ * Le « serveur Nightloop » embarqué dans le téléphone : mêmes adresses que le serveur PC,
  * pour que l'interface fonctionne à l'identique, en totale autonomie.
  */
 public final class Api implements Http.Handler {
@@ -191,7 +191,7 @@ public final class Api implements Http.Handler {
             try {
                 JsonObject o = Importer.read(nz(r.param("url")).trim());
                 if (o != null) { w.json(o); return; }
-                w.json(400, J.o("error", "Lien non reconnu. Aura lit les playlists Spotify, Deezer et YouTube."));
+                w.json(400, J.o("error", "Lien non reconnu. Nightloop lit les playlists Spotify, Deezer et YouTube."));
             } catch (Exception e) { pf.log("import " + e); w.json(502, J.o("error", "Playlist illisible. Vérifie qu'elle est publique.")); }
             return;
         }

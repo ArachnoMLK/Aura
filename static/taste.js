@@ -132,7 +132,7 @@ function rxMeta(t) {
 }
 
 /* ---------- le modèle ---------- */
-/* ---------- comptes liés : Aura apprend tes artistes depuis Deezer, Spotify ou YouTube, sans rien importer ---------- */
+/* ---------- comptes liés : Nightloop apprend tes artistes depuis Deezer, Spotify ou YouTube, sans rien importer ---------- */
 const rxFollows = () => [...S.follows.map(a => a.name), ...(RX.ext || []).flatMap(x => x.arts || [])];
 function rxJsonp(url) {
   return new Promise((ok, ko) => {
@@ -366,7 +366,7 @@ async function rxHomeFill(v, alive) {
     store.set('rxShown', { day, l: l.slice(0, 5).map(s => slim(s.t)) });
   }
 }
-const rxMenu = t => GUEST || t.ep ? [] : ['-', { ic: 'sparkle', t: 'Plus comme ça', fn: () => { rxFeel('more', t); RX.home = null; toast('Aura t\'en proposera plus', 'sparkle', t); } },
+const rxMenu = t => GUEST || t.ep ? [] : ['-', { ic: 'sparkle', t: 'Plus comme ça', fn: () => { rxFeel('more', t); RX.home = null; toast('Nightloop t\'en proposera plus', 'sparkle', t); } },
   { ic: 'close', t: 'Moins comme ça', fn: () => rxLess(t, 'less') }, { ic: 'close', t: `Moins de ${mainArtist(t.artist) || 'cet artiste'}`, fn: () => rxLess(t, 'lessA') }];
 function rxLess(t, f) {
   rxFeel(f, t, f === 'lessA' ? { art: Reco.main(t.artist) } : {}); if (RX.home) { const a = Reco.main(t.artist); RX.home.l = RX.home.l.filter(s => f === 'less' ? s.t.id !== t.id : Reco.main(s.t.artist) !== a); }
@@ -379,18 +379,18 @@ const RX_FAM = [['ecoute', 'Ce que tu écoutes et ce que tu passes', 'Titres fin
 function viewTaste(v) {
   const m = rxModel(), t = rxNowS(), ev = [...RX.ev.values()], pl = ev.filter(e => e.k === 'p'), W = m.weights(), mx = Math.max(.01, ...Object.values(W)), nm = k => esc(m.names(k) || k), tops = m.tops(t, 12);
   const mo = Reco.SLOTS.map((s, i) => [s, m.typical('time', i, t)]).filter(x => x[1].length), less = [...m.less.keys()], sh = Math.round(m.share().new * 100);
-  v.innerHTML = `<div class="settings view-anim"><h1>Mes goûts</h1><p class="rx-p">${pl.length ? `Aura a appris de ${pl.length.toLocaleString('fr-FR')} écoute${pl.length > 1 ? 's' : ''} et ${S.liked.length.toLocaleString('fr-FR')} titres likés. Tout reste sur tes appareils.` : 'Écoute quelques titres : Aura apprend tout seul. Tout reste sur tes appareils.'}</p>
+  v.innerHTML = `<div class="settings view-anim"><h1>Mes goûts</h1><p class="rx-p">${pl.length ? `Nightloop a appris de ${pl.length.toLocaleString('fr-FR')} écoute${pl.length > 1 ? 's' : ''} et ${S.liked.length.toLocaleString('fr-FR')} titres likés. Tout reste sur tes appareils.` : 'Écoute quelques titres : Nightloop apprend tout seul. Tout reste sur tes appareils.'}</p>
     ${tops.length ? `<div class="set-group"><h2>Tes artistes du moment</h2><div class="rx-chips">${tops.map(([k]) => `<span class="chip">${nm(k)}</span>`).join('')}</div></div>` : ''}
     ${mo.length ? `<div class="set-group"><h2>Selon l'heure</h2>${mo.map(([s, l]) => `<div class="set-row"><div class="lab"><b>${s[0].toUpperCase() + s.slice(1)}</b><small>${l.map(nm).join(', ')}</small></div></div>`).join('')}</div>` : ''}
     <div class="set-group"><h2>Découvertes</h2><div class="set-row"><div class="lab"><b>${sh} % de nouveautés</b><small>Monte quand tu écoutes les découvertes, baisse quand tu les passes.</small></div></div></div>
-    <div class="set-group"><h2>Ce qu'Aura utilise</h2>${RX_FAM.map(([k, n, d]) => `<div class="set-row"><div class="lab"><b>${n}</b><small>${d}</small><i class="rx-bar"><i style="width:${RX.off[k] ? 0 : Math.round((W[k] || 0) / mx * 100)}%"></i></i></div><button class="switch ${RX.off[k] ? '' : 'on'}" data-rxoff="${k}" aria-label="${n}"></button></div>`).join('')}
-      <div class="set-row"><div class="lab"><b>Ville pour la météo</b><small>${RX.city ? `${esc(RX.city.n)}. Position approximative, envoyée à open-meteo.com (gratuit).` : 'Facultatif. Aura enverra une position approximative à open-meteo.com.'}</small></div><input class="set-input" id="rx-city" placeholder="Ta ville" maxlength="50" value="${esc(RX.city?.n || '')}"></div></div>
+    <div class="set-group"><h2>Ce que Nightloop utilise</h2>${RX_FAM.map(([k, n, d]) => `<div class="set-row"><div class="lab"><b>${n}</b><small>${d}</small><i class="rx-bar"><i style="width:${RX.off[k] ? 0 : Math.round((W[k] || 0) / mx * 100)}%"></i></i></div><button class="switch ${RX.off[k] ? '' : 'on'}" data-rxoff="${k}" aria-label="${n}"></button></div>`).join('')}
+      <div class="set-row"><div class="lab"><b>Ville pour la météo</b><small>${RX.city ? `${esc(RX.city.n)}. Position approximative, envoyée à open-meteo.com (gratuit).` : 'Facultatif. Nightloop enverra une position approximative à open-meteo.com.'}</small></div><input class="set-input" id="rx-city" placeholder="Ta ville" maxlength="50" value="${esc(RX.city?.n || '')}"></div></div>
     <div class="set-group"><h2>Comptes liés</h2>
-      <div class="set-row"><div class="lab"><b>Apprendre de tes autres applis</b><small>Colle le lien de ton profil Deezer, ou d'une playlist Spotify, Deezer ou YouTube que tu écoutes beaucoup (par exemple « On Repeat » ou tes titres de l'année). Aura y apprend tes artistes, sans rien importer.</small></div></div>
+      <div class="set-row"><div class="lab"><b>Apprendre de tes autres applis</b><small>Colle le lien de ton profil Deezer, ou d'une playlist Spotify, Deezer ou YouTube que tu écoutes beaucoup (par exemple « On Repeat » ou tes titres de l'année). Nightloop y apprend tes artistes, sans rien importer.</small></div></div>
       <div class="set-row rx-link"><input class="set-input" id="rx-link" placeholder="https://www.deezer.com/fr/profile/… ou un lien de playlist" spellcheck="false"><button class="btn solid" id="rx-link-go">Lier</button></div>
       ${(RX.ext || []).map((x, i) => `<div class="set-row"><div class="lab"><b>${esc(x.src)} · ${esc(x.label)}</b><small>${x.arts.length} artistes appris, dont ${esc(x.arts.slice(0, 4).join(', '))}</small></div><button class="btn" data-rxunlink="${i}">Retirer</button></div>`).join('')}</div>
     ${less.length ? `<div class="set-group"><h2>Moins comme ça</h2>${less.slice(-30).map(k => { const a = k[0] === 'a', id = k.slice(2), x = m.meta.get(id); return `<div class="set-row"><div class="lab"><b>${a ? nm(id) : esc(x?.title || 'Titre')}</b><small>${a ? 'Artiste' : esc(x?.artist || '')}</small></div><button class="btn" data-rxback="${esc(k)}">Annuler</button></div>`; }).join('')}</div>` : ''}
-    <div class="set-group"><h2>Effacer</h2><div class="set-row"><div class="lab"><b>Tout oublier</b><small>Aura repart de zéro sur tous tes appareils. Tes likes et playlists restent.</small></div><button class="btn" id="rx-wipe">Tout effacer</button></div></div></div>`;
+    <div class="set-group"><h2>Effacer</h2><div class="set-row"><div class="lab"><b>Tout oublier</b><small>Nightloop repart de zéro sur tous tes appareils. Tes likes et playlists restent.</small></div><button class="btn" id="rx-wipe">Tout effacer</button></div></div></div>`;
   $$('[data-rxoff]', v).forEach(b => b.onclick = () => { const o = { ...RX.off }; if (o[b.dataset.rxoff]) delete o[b.dataset.rxoff]; else o[b.dataset.rxoff] = 1; rxSet({ off: o }); rerender(); });
   $$('[data-rxback]', v).forEach(b => b.onclick = () => { const k = b.dataset.rxback; if (k[0] === 't') rxFeel('more', { ...m.meta.get(k.slice(2)), id: k.slice(2) }); else { const x = [...m.meta.values()].find(y => y.art === k.slice(2) && y.id); if (x) rxFeel('more', x); } RX.dirty = true; RX.home = null; rerender(); });
   $('#rx-city', v).onchange = e => { const n = e.target.value.trim(); if (n) rxCity(n); else { rxSet({ city: null }); RX.wx = null; toast('Météo désactivée', 'check'); rerender(); } };
@@ -399,5 +399,5 @@ function viewTaste(v) {
     catch (e) { toast(typeof e === 'string' ? e : 'Lien illisible. Vérifie ta connexion.', 'close'); b.disabled = false; b.textContent = 'Lier'; } };
   $('#rx-link-go', v).onclick = lk; $('#rx-link', v).onkeydown = e => e.key === 'Enter' && lk();
   $$('[data-rxunlink]', v).forEach(b => b.onclick = () => { const l = [...(RX.ext || [])]; l.splice(+b.dataset.rxunlink, 1); rxSet({ ext: l }); RX.model = null; toast('Compte retiré', 'check'); rerender(); });
-  $('#rx-wipe', v).onclick = () => modal(`<h2>Tout effacer ?</h2><p style="color:var(--sub)">Aura oublie tout ce qu'elle a appris de tes écoutes, sur tous tes appareils. C'est définitif.</p><div class="row"><button class="btn ghost" data-close>Annuler</button><button class="btn solid" id="rx-ok">Tout effacer</button></div>`, d => { $('#rx-ok', d).onclick = () => { RX.cur = null; store.set('rxCur', null); rxLog({ i: rxId(), k: 'x', t: rxNowS() }); rxWipe(); closeModal(); rerender(); toast('Aura repart de zéro', 'check'); }; });
+  $('#rx-wipe', v).onclick = () => modal(`<h2>Tout effacer ?</h2><p style="color:var(--sub)">Nightloop oublie tout ce qu'elle a appris de tes écoutes, sur tous tes appareils. C'est définitif.</p><div class="row"><button class="btn ghost" data-close>Annuler</button><button class="btn solid" id="rx-ok">Tout effacer</button></div>`, d => { $('#rx-ok', d).onclick = () => { RX.cur = null; store.set('rxCur', null); rxLog({ i: rxId(), k: 'x', t: rxNowS() }); rxWipe(); closeModal(); rerender(); toast('Nightloop repart de zéro', 'check'); }; });
 }

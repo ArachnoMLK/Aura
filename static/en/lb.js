@@ -28,7 +28,7 @@ async function lbApi(path, { token, body } = {}) {
 
 /* ---------- envoi ---------- */
 function lbTrack(t, d, s) {
-  const info = { media_player: 'Aura', submission_client: 'Aura', submission_client_version: '1.' + NEWS[0].v };
+  const info = { media_player: 'Nightloop', submission_client: 'Nightloop', submission_client_version: '1.' + NEWS[0].v };
   if (d > 0) info.duration_ms = Math.round(d * 1000);
   if (s > 0) info.duration_played = Math.round(s);
   if (/^[\w-]{11}$/.test(t.id)) { info.music_service = 'music.youtube.com'; info.origin_url = 'https://music.youtube.com/watch?v=' + t.id; }
@@ -97,7 +97,7 @@ function lbForget() {
   const u = lbState().user; LB.s = {}; try { localStorage.removeItem('aura.lb.' + LB.pid); } catch { }
   if ((RX.ext || []).some(x => x.src === 'ListenBrainz' && x.label === u)) { rxSet({ ext: RX.ext.filter(x => !(x.src === 'ListenBrainz' && x.label === u)) }); RX.model = null; }
 }
-/** écoutes d'avant la connexion, retrouvées dans l'historique d'Aura */
+/** écoutes d'avant la connexion, retrouvées dans l'historique de Nightloop */
 function lbPast() {
   const s = lbState(); if (!s.at || s.past) return [];
   const m = store.get('histMeta', {}), l = [];
@@ -176,14 +176,14 @@ function lbSettingsHTML() {
     ? row(s.bad ? "Code refused" : "Keep a log of what you play", `${s.bad ? "Your code is no longer valid: enter a new one." : "Statistics and recommended songs, with a ListenBrainz account. Your plays will be publicly visible under your ListenBrainz username."}`, "<button class=\"btn\" id=\"lb-link\">Connect</button>")
     : row(`Connected: ${esc(s.user)}`, `${s.sent || 0} play${s.sent > 1 ? 's' : ''} sent from this device${n ? `, ${n} waiting` : ''}. A song counts once you've heard half of it, or 4 minutes.`, "<button class=\"btn\" id=\"lb-out\">Disconnect</button>")
       + row("Send my plays", "Turn off to listen without it showing on your profile.", `<button class="switch ${s.on !== false ? 'on' : ''}" id="lb-sw"></button>`)
-      + (past && s.on !== false ? row("Earlier plays", `${past} play${past > 1 ? 's' : ''} from your Aura history can be added, once only.`, "<button class=\"btn\" id=\"lb-past\">Add</button>") : '')}</div>`;
+      + (past && s.on !== false ? row("Earlier plays", `${past} play${past > 1 ? 's' : ''} from your Nightloop history can be added, once only.`, "<button class=\"btn\" id=\"lb-past\">Add</button>") : '')}</div>`;
 }
 function lbSettingsBind(v) {
   const again = () => { if (route.v === 'settings') rerender(); };
   $('#lb-link', v)?.addEventListener('click', () => lbModal(again));
   $('#lb-out', v)?.addEventListener('click', () => { lbForget(); toast("ListenBrainz disconnected, code erased", 'check'); again(); });
   $('#lb-sw', v)?.addEventListener('click', () => { const s = lbState(); s.on = s.on === false; if (!s.on) s.q = []; lbSave(); toast(s.on ? "Plays sent to ListenBrainz" : "Plays no longer sent", 'check'); again(); });
-  $('#lb-past', v)?.addEventListener('click', () => modal(`<h2>Add your earlier plays?</h2><p class="muted">${lbPast().length} plays from your Aura history will be published on your ListenBrainz profile, with their date. To remove them afterwards, you'll have to use their website.</p>
+  $('#lb-past', v)?.addEventListener('click', () => modal(`<h2>Add your earlier plays?</h2><p class="muted">${lbPast().length} plays from your Nightloop history will be published on your ListenBrainz profile, with their date. To remove them afterwards, you'll have to use their website.</p>
     <div class="row"><button class="btn solid" id="lb-go">Add</button><button class="btn ghost" data-close>Cancel</button></div>`, m => {
     $('#lb-go', m).onclick = async e => {
       const b = e.currentTarget; b.disabled = true;

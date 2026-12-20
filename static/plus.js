@@ -23,7 +23,7 @@ function tagId(txt) {
   if (n >> 64n || TAG_ABC[Number(n % 29n)] !== s[13]) return '';
   n <<= 2n; let id = ''; for (let i = 0; i < 11; i++) { id = B64U[Number(n % 64n)] + id; n /= 64n; } return id;
 }
-/** ce qu'on peut coller dans la recherche pour tomber pile sur un son : un tag, ou un lien YouTube / Aura */
+/** ce qu'on peut coller dans la recherche pour tomber pile sur un son : un tag, ou un lien YouTube / Nightloop */
 const exactId = q => tagId(q) || (/^https?:\/\//.test(q || '') ? (q.match(/(?:[?&][vs]=|youtu\.be\/|song\.link\/y\/)([\w-]{11})(?![\w-])/) || [])[1] || '' : '');
 /** fiche complète d'un son à partir de son identifiant */
 async function findTrack(id) {
@@ -65,13 +65,13 @@ function eqAuto(key, name) {
   toast(`Son réglé pour « ${name} » : ${EQ_DEVICES[k][0].toLowerCase()}`, 'vol', null, { label: 'Annuler', fn: () => { st.eq = was.eq; st.eqPreset = 'flat'; applyEq(); st.eqOut[key].auto = 1; save('settings'); if (route.v === 'settings') rerender(); } });
   return true;
 }
-const eqDevHTML = () => `<div class="set-row"><div class="lab"><b>Type d’appareil</b><small>Aura le devine au nom de l’appareil. Corrige-le ici s’il se trompe.</small></div><div class="seg" id="eq-dev">${Object.entries(EQ_DEVICES).map(([k, [n]]) => `<button data-eqd="${k}" class="${S.settings.eqPreset === 'dev-' + k ? 'on' : ''}">${n}</button>`).join('')}</div></div>`;
+const eqDevHTML = () => `<div class="set-row"><div class="lab"><b>Type d’appareil</b><small>Nightloop le devine au nom de l’appareil. Corrige-le ici s’il se trompe.</small></div><div class="seg" id="eq-dev">${Object.entries(EQ_DEVICES).map(([k, [n]]) => `<button data-eqd="${k}" class="${S.settings.eqPreset === 'dev-' + k ? 'on' : ''}">${n}</button>`).join('')}</div></div>`;
 function eqDevBind(v) {
   $$('[data-eqd]', v).forEach(b => b.onclick = () => { const st = S.settings, k = b.dataset.eqd; st.eq = [...EQ_DEVICES[k][1]]; st.eqPreset = 'dev-' + k; applyEq(); if (st.eqOut?.[OUT.key]) st.eqOut[OUT.key].auto = 1; save('settings'); rerender(); });
 }
 
 /* ---------- carrousel : le son voisin suit le doigt, puis prend la place ---------- */
-const calmUI = () => !!S.settings.calm;      // le réglage « calme » d'Aura décide : beaucoup de téléphones et de PC coupent les animations du système pour aller plus vite
+const calmUI = () => !!S.settings.calm;      // le réglage « calme » de Nightloop décide : beaucoup de téléphones et de PC coupent les animations du système pour aller plus vite
 const peekPrev = () => remoteDev() ? null : P.back.length ? P.back[P.back.length - 1].t : P.pos > 0 ? P.list[P.order[P.pos - 1]] : null;
 const peekSide = dir => dir > 0 ? (remoteDev() ? M?.up?.[0] : peekNext()) || null : peekPrev();
 /** el : ce qui glisse ; html(t) : contenu du voisin ; width() : distance entre les deux ; tilt : légère rotation */

@@ -1,5 +1,5 @@
 /* =====================================================================
-   AURA — aider Aura : mesures de l'appli, diagnostic de l'appareil, suggestions. (Chargé après errlog.js.)
+   AURA — aider Nightloop : mesures de l'appli, diagnostic de l'appareil, suggestions. (Chargé après errlog.js.)
    - Rien n'est mesuré sans accord. La question est posée UNE seule fois par appareil (Accepter / Refuser).
    - Les mesures restent sur l'appareil (localStorage). L'envoi ouvre une page GitHub déjà remplie, que la
      personne valide elle-même : l'appli ne contient aucun jeton (le dépôt est public).
@@ -48,7 +48,7 @@ window.auraTrim = lvl => {
   dgTrims++; dgLog("memory requested by Android", { niveau: lvl });
   if (document.hidden) { memo.clear(); for (const k in lists) if (!['rpq', 'home'].includes(k) && !document.querySelector(`[data-ctx="${CSS.escape(k)}"], [data-vk="${CSS.escape(k)}"]`)) delete lists[k]; }
 };
-/** Aura s'est-elle fermée pendant qu'un son jouait ? (marque posée pendant la lecture, retirée à la pause) */
+/** Nightloop s'est-elle fermée pendant qu'un son jouait ? (marque posée pendant la lecture, retirée à la pause) */
 function dgAlive() { try { if (P.track && !P.paused) localStorage.setItem('auraAlive', Date.now()); else localStorage.removeItem('auraAlive'); } catch { } }
 setInterval(dgAlive, 5000); addEventListener('pagehide', () => { try { localStorage.removeItem('auraAlive'); } catch { } });
 addEventListener('load', () => setTimeout(() => { let a = 0; try { a = +localStorage.getItem('auraAlive'); localStorage.removeItem('auraAlive'); } catch { } if (a) dgLog("closed while playing", { il_y_a_min: Math.round((Date.now() - a) / 60000) }); }, 1500));
@@ -80,7 +80,7 @@ try {                                                                // délai e
   }).observe({ type: 'event', durationThreshold: 16, buffered: false });
 } catch { }
 try { new PerformanceObserver(l => { for (const e of l.getEntries()) dgTime('blocage', e.duration); }).observe({ type: 'longtask' }); } catch { }
-/** temps de réponse du moteur d'Aura, par famille d'adresse (sans identifiant ni recherche) */
+/** temps de réponse du moteur de Nightloop, par famille d'adresse (sans identifiant ni recherche) */
 const dgFetch = window.fetch.bind(window);
 window.fetch = (u, o) => {
   const m = diagOn() && /^\/api\/(search|playable|prepare|lyrics|radio|music|colors|library)(?=[/?]|$)/.exec(String(u?.url || u));
@@ -136,10 +136,10 @@ async function dgReport() {
     reglages: { rendu: st.perf || 'auto', effets: !!st.effects, calme: !!st.calm, visu: st.viz ? st.vizStyle || 'barres' : 'non', fond: st.bg || 'lumieres', fondu: st.crossfade, leger: document.body.classList.contains('lite') },
     mesures: m, boutons: top(d.btn, 25), lents: top(d.slow, 10), erreurs: top(d.err, 10), js: errList().slice(-5).map(e => `${e.w} : ${e.m}`.slice(0, 120)), journal: (d.j || []).slice(-20).map(dgLine) };
 }
-const DG_LAB = { app: "App", modele: "Model", os: "System", puce: "Processor", cpu_coeurs: "Cores", ram_go: "Memory (GB)", ram_libre_go: "Free memory (GB)", gpu: "Graphics card", ecran: "Screen", hz: "Screen (Hz)", sorties: "Audio outputs", ram_juste: "Memory almost full", appli_mo: "Memory used by Aura (MB)", fermetures: "Last shutdowns", reseau: "Network", moteur: "Web engine", economie: "Power saving", chauffe: "Heat", audio_hz: 'Audio (Hz)', audio_latence_ms: "Audio latency (ms)" };
+const DG_LAB = { app: "App", modele: "Model", os: "System", puce: "Processor", cpu_coeurs: "Cores", ram_go: "Memory (GB)", ram_libre_go: "Free memory (GB)", gpu: "Graphics card", ecran: "Screen", hz: "Screen (Hz)", sorties: "Audio outputs", ram_juste: "Memory almost full", appli_mo: "Memory used by Nightloop (MB)", fermetures: "Last shutdowns", reseau: "Network", moteur: "Web engine", economie: "Power saving", chauffe: "Heat", audio_hz: 'Audio (Hz)', audio_latence_ms: "Audio latency (ms)" };
 function dgText(r) {
   const val = x => Array.isArray(x) ? x.join(', ') : x === true ? 'oui' : x === false ? 'non' : String(x), u = k => /^fps/.test(k) ? 'images/s' : 'ms';
-  return [`Device #${r.id} · Aura 1.${r.v} · ${r.jours} day${r.jours > 1 ? 's' : ''} of measurements`, '', "### Device", ...Object.entries(r.appareil).filter(([, x]) => x !== '' && x !== 0).map(([k, x]) => `- ${DG_LAB[k] || k} : ${val(x)}`),
+  return [`Device #${r.id} · Nightloop 1.${r.v} · ${r.jours} day${r.jours > 1 ? 's' : ''} of measurements`, '', "### Device", ...Object.entries(r.appareil).filter(([, x]) => x !== '' && x !== 0).map(([k, x]) => `- ${DG_LAB[k] || k} : ${val(x)}`),
     '', "### Settings", Object.entries(r.reglages).map(([k, x]) => `${k} : ${val(x)}`).join(', '),
     '', "### Speed (normal / worst case)", ...(Object.keys(r.mesures).length ? Object.entries(r.mesures).map(([k, [n, a, b]]) => `- ${k}: ${a} / ${b} ${u(k)} (${n} times)`) : ["- no measurements yet"]),
     '', "### Most used buttons", Object.entries(r.boutons).map(([k, n]) => `${k} ×${n}`).join(', ') || 'aucun',
@@ -157,7 +157,7 @@ function dgUrl(title, r) {
   return u;
 }
 async function diagModal() {
-  const r = await dgReport(), txt = dgText(r), on = diagOn(), url = dgUrl(`[Diagnostic] #${r.id} · ${r.appareil.modele || r.appareil.app} · Aura 1.${r.v}`, JSON.parse(JSON.stringify(r)));
+  const r = await dgReport(), txt = dgText(r), on = diagOn(), url = dgUrl(`[Diagnostic] #${r.id} · ${r.appareil.modele || r.appareil.app} · Nightloop 1.${r.v}`, JSON.parse(JSON.stringify(r)));
   modal(`<h2>Send a diagnostic</h2>
     <p class="muted">This is exactly what will be sent. GitHub opens with the text already filled in: just tap "Create" (you need a GitHub account). The page is public and shows your GitHub username.${on ? '' : " Measurements are off: only the device info is here."}</p>
     <textarea class="err-rep" readonly aria-label="Diagnostic">${esc(txt)}</textarea>
@@ -171,13 +171,13 @@ async function diagModal() {
 const DG_KINDS = ["Idea", "Improvement", "Something's broken"];
 function suggestModal() {
   let kind = DG_KINDS[0];
-  modal(`<h2>Any suggestion?</h2><p class="muted">Tell us what you'd like in Aura. GitHub opens with your text: just tap "Create" (you need a GitHub account, and the page is public).</p>
+  modal(`<h2>Any suggestion?</h2><p class="muted">Tell us what you'd like in Nightloop. GitHub opens with your text: just tap "Create" (you need a GitHub account, and the page is public).</p>
     <div class="seg dg-kind">${DG_KINDS.map((k, i) => `<button data-kind="${i}" class="${i ? '' : 'on'}">${k}</button>`).join('')}</div>
     <input class="dg-in" id="sg-t" maxlength="80" placeholder="In one sentence" aria-label="Title">
     <textarea class="dg-in" id="sg-b" maxlength="1500" rows="5" placeholder="Details (optional)" aria-label="Details"></textarea>
     <div class="row"><a class="btn solid off" id="sg-send" target="_blank" rel="noopener">${icon('share')}Send on GitHub</a><button class="btn" id="sg-copy">Copy</button><button class="btn ghost" data-close>Close</button></div>`, m => {
     const t = $('#sg-t', m), b = $('#sg-b', m), a = $('#sg-send', m);
-    const body = () => `${b.value.trim() || t.value.trim()}\n\n_#${dgTag()} · ${kind} · Aura 1.${NEWS[0].v} · ${window.AuraNative ? 'Android' : 'PC'}_`;
+    const body = () => `${b.value.trim() || t.value.trim()}\n\n_#${dgTag()} · ${kind} · Nightloop 1.${NEWS[0].v} · ${window.AuraNative ? 'Android' : 'PC'}_`;
     const sync = () => { const ok = t.value.trim().length >= 3; a.classList.toggle('off', !ok); if (ok) a.href = `${DIAG_REPO}?title=${encodeURIComponent(`[Suggestion] #${dgTag()} · ${t.value.trim()}`)}&body=${encodeURIComponent(body())}`; else a.removeAttribute('href'); };
     t.oninput = b.oninput = sync;
     $$('[data-kind]', m).forEach(x => x.onclick = () => { kind = DG_KINDS[+x.dataset.kind]; $$('[data-kind]', m).forEach(y => y.classList.toggle('on', y === x)); sync(); });
@@ -194,16 +194,16 @@ function diagSet(on) {
 }
 function diagAsk() {
   diagSet(false);                                                    // fenêtre fermée sans répondre = refus, et on ne redemande pas
-  modal(`<div class="dg-ask"><div class="dg-orb" aria-hidden="true"></div><h2>Help us improve Aura</h2>
-    <p>Let Aura measure how well it runs on this device. It helps find what slows the app down and make it better.</p>
+  modal(`<div class="dg-ask"><div class="dg-orb" aria-hidden="true"></div><h2>Help us improve Nightloop</h2>
+    <p>Let Nightloop measure how well it runs on this device. It helps find what slows the app down and make it better.</p>
     <button class="btn solid" id="dg-yes">Accept</button><button class="btn" id="dg-no">Decline</button>
     <button class="dg-what" id="dg-what" aria-expanded="false">What am I sharing?</button>
-    <div class="dg-more" hidden><b>Measured</b><p>Your device (model, system, processor, graphics card, memory, screen, type of audio output), how fast and smooth Aura is, failures, a technical log (time, network type, memory, reason for a shutdown), the most used buttons and your display settings.</p>
+    <div class="dg-more" hidden><b>Measured</b><p>Your device (model, system, processor, graphics card, memory, screen, type of audio output), how fast and smooth Nightloop is, failures, a technical log (time, network type, memory, reason for a shutdown), the most used buttons and your display settings.</p>
       <b>Never</b><p>Your music, your searches, your playlists, your name or your location.</p>
-      <b>Where it goes</b><p>Everything stays on your device. Nothing leaves unless you send a diagnostic yourself from Settings: it is then published on Aura's public GitHub page. A random code, like #K7QX2M, tells devices apart without saying who you are; only your GitHub username is visible. You can change your mind in the same place.</p></div></div>`, m => {
+      <b>Where it goes</b><p>Everything stays on your device. Nothing leaves unless you send a diagnostic yourself from Settings: it is then published on Nightloop's public GitHub page. A random code, like #K7QX2M, tells devices apart without saying who you are; only your GitHub username is visible. You can change your mind in the same place.</p></div></div>`, m => {
     $('#dg-what', m).onclick = e => { const x = $('.dg-more', m); x.hidden = !x.hidden; e.currentTarget.setAttribute('aria-expanded', !x.hidden); };
     m.dataset.lock = '1';
-    $('#dg-yes', m).onclick = () => { diagSet(true); closeModal(); toast("Thanks! 💜 You can send it from Settings > Help Aura", 'check'); if (route?.v === 'settings') rerender(); };
+    $('#dg-yes', m).onclick = () => { diagSet(true); closeModal(); toast("Thanks! 💜 You can send it from Settings > Help Nightloop", 'check'); if (route?.v === 'settings') rerender(); };
     $('#dg-no', m).onclick = () => { diagSet(false); closeModal(); toast("Got it, nothing is measured", 'check'); };
   });
 }

@@ -461,7 +461,7 @@ public final class Cast {
         if (!q.isEmpty()) { load = from; return; }          // une autre commande est arrivée pendant le chargement
         launch();
         JsonObject meta = J.o("metadataType", 3, "title", tr.getString("title", ""), "artist", tr.getString("artist", ""),
-                "albumName", tr.getString("album") != null && !tr.getString("album").isEmpty() ? tr.getString("album") : "Aura");
+                "albumName", tr.getString("album") != null && !tr.getString("album").isEmpty() ? tr.getString("album") : "Nightloop");
         if (md[2] != null && !md[2].isEmpty()) { JsonArray im = new JsonArray(); im.add(J.o("url", md[2])); meta.put("images", im); }
         JsonObject media = J.o("contentId", md[0], "contentUrl", md[0], "contentType", md[1], "streamType", "BUFFERED", "metadata", meta);
         if (dur > 0) media.put("duration", dur);

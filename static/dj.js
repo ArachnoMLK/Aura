@@ -26,7 +26,7 @@ function djLine(t, { first = false } = {}) {
   let top = null; try { const st = recapStats('month'); if (st.plays >= 15) top = st.topA[0]?.name; } catch { }
   if (first && !DJ.greeted) {
     DJ.greeted = true;
-    return djPick([`${hello}${name ? ' ' + name : ''} ! C’est ton DJ Aura. On commence avec ${ti}, de ${ar}.`,
+    return djPick([`${hello}${name ? ' ' + name : ''} ! C’est ton DJ Nightloop. On commence avec ${ti}, de ${ar}.`,
       `${hello}${name ? ' ' + name : ''}, ici ton DJ. Pour démarrer : ${ar}, avec ${ti}.`]);
   }
   if (P.cur === 'sugg' || (n === 0 && !liked)) return djPick([`Une découverte pour toi : ${ti}, de ${ar}. Dis-moi si ça te plaît.`,
@@ -91,5 +91,5 @@ function djStop() {
 /** Bouton « Écouter un exemple » des réglages. */
 function djDemo() {
   const t = P.track || S.liked[0] || S.recents[0];
-  djSay(t ? `Salut, c’est ton DJ Aura. Je présenterai tes sons de temps en temps, comme ${djTitle(t.title)}, de ${djArtist(t.artist)}.` : 'Salut, c’est ton DJ Aura. Je présenterai tes sons de temps en temps.');
+  djSay(t ? `Salut, c’est ton DJ Nightloop. Je présenterai tes sons de temps en temps, comme ${djTitle(t.title)}, de ${djArtist(t.artist)}.` : 'Salut, c’est ton DJ Nightloop. Je présenterai tes sons de temps en temps.');
 }

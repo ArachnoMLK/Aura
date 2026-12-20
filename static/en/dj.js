@@ -26,7 +26,7 @@ function djLine(t, { first = false } = {}) {
   let top = null; try { const st = recapStats('month'); if (st.plays >= 15) top = st.topA[0]?.name; } catch { }
   if (first && !DJ.greeted) {
     DJ.greeted = true;
-    return djPick([`${hello}${name ? ' ' + name : ''}! This is your Aura DJ. We start with ${ti}, by ${ar}.`,
+    return djPick([`${hello}${name ? ' ' + name : ''}! This is your Nightloop DJ. We start with ${ti}, by ${ar}.`,
       `${hello}${name ? ' ' + name : ''}, your DJ here. To kick things off: ${ar}, with ${ti}.`]);
   }
   if (P.cur === 'sugg' || (n === 0 && !liked)) return djPick([`A discovery for you: ${ti}, by ${ar}. Tell me if you like it.`,
@@ -91,5 +91,5 @@ function djStop() {
 /** Bouton « Écouter un exemple » des réglages. */
 function djDemo() {
   const t = P.track || S.liked[0] || S.recents[0];
-  djSay(t ? `Hi, I'm your Aura DJ. I'll introduce your songs now and then, like ${djTitle(t.title)}, by ${djArtist(t.artist)}.` : "Hi, I'm your Aura DJ. I'll introduce your songs now and then.");
+  djSay(t ? `Hi, I'm your Nightloop DJ. I'll introduce your songs now and then, like ${djTitle(t.title)}, by ${djArtist(t.artist)}.` : "Hi, I'm your Nightloop DJ. I'll introduce your songs now and then.");
 }

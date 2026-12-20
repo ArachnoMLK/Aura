@@ -9,7 +9,7 @@ const WR_AURAS = {
   night: { name: 'Noctambule', emo: '🌙', c: '#6366f1', txt: 'Ta musique vit la nuit : une bonne partie de tes écoutes tombe après 22 h.' },
   loyal: { name: 'Fidèle', emo: '💜', c: '#d946ef', txt: a => `Quand tu aimes, c’est pour de vrai : ${a} ne t’a jamais quitté.` },
   explore: { name: 'Explorateur', emo: '🧭', c: '#14b8a6', txt: n => `Toujours en quête du prochain son : ${n} artistes différents cette année.` },
-  streak: { name: 'Inséparable', emo: '🔁', c: '#f59e0b', txt: n => `${n} jours d’affilée avec Aura. La musique, c’est tous les jours.` },
+  streak: { name: 'Inséparable', emo: '🔁', c: '#f59e0b', txt: n => `${n} jours d’affilée avec Nightloop. La musique, c’est tous les jours.` },
   loop: { name: 'En boucle', emo: '🔂', c: '#ef4444', txt: t => `Un son te suffit quand c’est le bon : « ${t} » a tourné encore et encore.` },
   eclectic: { name: 'Éclectique', emo: '✨', c: '#8b5cf6', txt: 'Un peu de tout, beaucoup d’envies : ton année ne rentre dans aucune case.' },
 };
@@ -78,7 +78,7 @@ function wrSlides(st) {
   const hr = st.hour, moment = hr < 6 ? 'la nuit' : hr < 12 ? 'le matin' : hr < 18 ? 'l’après-midi' : 'le soir';
   const days = Math.round(st.minutes / 1440 * 10) / 10;
   const s = [];
-  s.push({ k: 'intro', c: '#8b5cf6', html: `<small class="wr-kick">Aura Wrapped</small><h1 class="wr-mega">${st.year}</h1><p class="wr-lead">Ton année en musique.<br>Prêt ?</p>` });
+  s.push({ k: 'intro', c: '#8b5cf6', html: `<small class="wr-kick">Nightloop Wrapped</small><h1 class="wr-mega">${st.year}</h1><p class="wr-lead">Ton année en musique.<br>Prêt ?</p>` });
   s.push({ k: 'min', c: '#ec4899', html: `<small class="wr-kick">Cette année, tu as écouté</small><div class="wr-num" data-count="${st.minutes}">0</div><b class="wr-unit">minutes de musique</b>
     <p class="wr-lead">${days >= 1 ? `Soit ${String(days).replace('.', ',')} jour${days >= 2 ? 's' : ''} entier${days >= 2 ? 's' : ''} sans pause.` : `${fr(st.plays)} écoutes, ${fr(st.distinct)} sons différents.`}</p>` });
   if (t1) s.push({ k: 'song', c: '#f59e0b', img: t1.t.thumb, t: t1.t, html: `<small class="wr-kick">Ton son de l’année</small>
@@ -90,12 +90,12 @@ function wrSlides(st) {
     <p class="wr-lead">${a1.s ? `${fr(Math.round(a1.s / 60))} minutes ensemble` : `${a1.n} écoutes`}${a1.top ? `, surtout « ${esc(a1.top.title || '')} »` : ''}.</p>` });
   if (st.topA.length > 1) s.push({ k: 'artists', c: '#6366f1', html: `<small class="wr-kick">Ton top artistes</small><ol class="wr-list">${st.topA.map((a, i) => `<li style="--i:${i}"><span class="wr-rk">${i + 1}</span>${a.top?.thumb ? `<img class="round" src="${esc(a.top.thumb)}" alt="">` : '<i></i>'}<div><b>${esc(a.name)}</b><small>${a.s ? fr(Math.round(a.s / 60)) + ' min' : a.n + ' écoutes'}</small></div></li>`).join('')}</ol>` });
   s.push({ k: 'when', c: '#0ea5e9', html: `<small class="wr-kick">Ton moment</small><div class="wr-num">${hr}h</div><b class="wr-unit">Tu écoutes surtout ${moment}</b>
-    <p class="wr-lead">Ton grand mois : <b>${MOIS[st.month]}</b>.${st.best > 1 ? `<br>Record : <b>${st.best} jours d’affilée</b> avec Aura.` : ''}</p>` });
+    <p class="wr-lead">Ton grand mois : <b>${MOIS[st.month]}</b>.${st.best > 1 ? `<br>Record : <b>${st.best} jours d’affilée</b> avec Nightloop.` : ''}</p>` });
   if (st.discovered > 0) s.push({ k: 'disc', c: '#14b8a6', html: `<small class="wr-kick">Tes découvertes</small><div class="wr-num" data-count="${st.discovered}">0</div><b class="wr-unit">artiste${st.discovered > 1 ? 's' : ''} découvert${st.discovered > 1 ? 's' : ''} cette année</b>
     <p class="wr-lead">Sur ${fr(st.nArtists)} artistes écoutés en tout.</p>` });
   s.push({ k: 'aura', c: st.aura.c, html: `<small class="wr-kick">Ton aura musicale</small><div class="wr-emo">${st.aura.emo}</div><h2 class="wr-title big">${esc(st.aura.name)}</h2><p class="wr-lead">${esc(st.aura.txt)}</p>` });
   s.push({ k: 'end', c: '#8b5cf6', img: (a1?.top || t1?.t)?.thumb, html: `<small class="wr-kick">Ton ${st.year} en résumé</small>
-    <div class="wr-sum"><div><small>Minutes</small><b>${fr(st.minutes)}</b></div><div><small>Aura</small><b>${st.aura.emo} ${esc(st.aura.name)}</b></div>
+    <div class="wr-sum"><div><small>Minutes</small><b>${fr(st.minutes)}</b></div><div><small>Nightloop</small><b>${st.aura.emo} ${esc(st.aura.name)}</b></div>
     <div><small>Artiste n°1</small><b>${esc(a1?.name || '—')}</b></div><div><small>Son n°1</small><b>${esc(t1?.t.title || '—')}</b></div></div>
     <div class="wr-actions"><button class="btn solid" data-wr-share>${icon('share')}Partager en story</button><button class="btn" data-wr-play>${icon('play')}Écouter mon top</button><button class="btn ghost" data-wr-again>Revoir</button></div>` });
   // le son de chaque page (comme la musique d'une story) : on évite de rejouer le même d'une page à l'autre
@@ -112,7 +112,7 @@ function openWrapped(year = wrYear()) {
   const slides = wrSlides(st), calm = document.body.classList.contains('calm') || matchMedia('(prefers-reduced-motion: reduce)').matches;
   document.getElementById('wrapped')?.remove();
   const root = document.createElement('div');
-  root.id = 'wrapped'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', `Aura Wrapped ${year}`);
+  root.id = 'wrapped'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', `Nightloop Wrapped ${year}`);
   root.innerHTML = `<div class="wr-bg"></div><div class="wr-orbs" aria-hidden="true"><i></i><i></i><i></i></div><div class="wr-flash" aria-hidden="true"></div><div class="wr-bars">${slides.map(() => '<i><b></b></i>').join('')}</div>
     <div class="wr-music" hidden><img alt=""><span class="wr-mt"><b></b><small></small></span><span class="wr-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
     <button class="wr-mute" aria-label="Couper le son">${icon('vol')}</button>
@@ -192,7 +192,7 @@ function openWrapped(year = wrYear()) {
   // photo de l'artiste n°1 (meilleure que la pochette d'un de ses sons)
   const art = slides.find(x => x.k === 'artist');
   if (art?.aid) mapi(`/api/music/artist/${art.aid}`).then(a => { const u = a?.thumb || a?.thumbnails?.slice(-1)[0]?.url; if (u) { const im = root.querySelector('[data-art] img'); if (im) im.src = u; else root.querySelector('[data-art]').innerHTML = `<img src="${esc(u)}" alt="">`; art.img = u; } }).catch(() => { });
-  root.querySelector('[data-wr-share]').onclick = () => shareStory(wrStory(st), `aura-wrapped-${st.year}`, `Mon Wrapped ${st.year} sur Aura`);
+  root.querySelector('[data-wr-share]').onclick = () => shareStory(wrStory(st), `aura-wrapped-${st.year}`, `Mon Wrapped ${st.year} sur Nightloop`);
   root.querySelector('[data-wr-play]').onclick = () => { const l = st.topT.map(t => t.t).filter(t => t.id); if (l.length) { playList(l, 0, `Wrapped ${st.year}`); close(); } };
   root.querySelector('[data-wr-again]').onclick = () => show(0);
   show(0);
@@ -238,7 +238,7 @@ async function wrStory(st) {
   let line = '', ly = 1575;
   for (const w of st.aura.txt.split(' ')) { if (x.measureText(line + w).width > SW - 280) { x.fillText(line.trim(), 130, ly); line = ''; ly += 42; if (ly > 1620) break; } line += w + ' '; }
   if (ly <= 1620) x.fillText(line.trim(), 130, ly);
-  x.fillStyle = 'rgba(255,255,255,.45)'; x.font = '600 30px "Plus Jakarta Sans", sans-serif'; x.fillText('mon année en son · Aura', 90, SH - 90);
+  x.fillStyle = 'rgba(255,255,255,.45)'; x.font = '600 30px "Plus Jakarta Sans", sans-serif'; x.fillText('mon année en son · Nightloop', 90, SH - 90);
   return cv;
 }
 

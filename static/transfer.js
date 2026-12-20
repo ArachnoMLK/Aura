@@ -1,11 +1,11 @@
 /* =====================================================================
    AURA — transfert de playlists : depuis Spotify, Deezer, YouTube, un
-   fichier ou une liste, et d'un Aura à un autre. (Chargé avant app.js.)
+   fichier ou une liste, et d'un Nightloop à un autre. (Chargé avant app.js.)
    ===================================================================== */
 'use strict';
 let TR = null;                                                // import en cours : { name, done, total, found, miss }
 
-/* ---------- code Aura : AURA1:<JSON compressé> ---------- */
+/* ---------- code Nightloop : AURA1:<JSON compressé> ---------- */
 const trStream = (bytes, s) => new Response(new Blob([bytes]).stream().pipeThrough(s));
 async function trEncode(pls) {
   const data = { v: 1, from: USER, pls: pls.map(p => ({ name: p.name, tracks: p.tracks.filter(t => TR_ID.test(t.id)).map(t => { const o = slim(t); for (const k of ['by', 'sugg', 'channel']) delete o[k]; return o; }) })) };
@@ -60,7 +60,7 @@ async function trParse(txt, fname = '') {
   const url = txt.match(/https?:\/\/\S+/);
   if (url && txt.split('\n').length < 4) {
     const r = await fetch('/api/import?url=' + encodeURIComponent(url[0])), d = await r.json().catch(() => ({}));
-    if (!r.ok) throw d.error || (r.status === 404 ? 'Mets Aura à jour (ou redémarre-la) pour lire les liens' : 'Playlist illisible. Elle est peut-être privée.');
+    if (!r.ok) throw d.error || (r.status === 404 ? 'Mets Nightloop à jour (ou redémarre-la) pour lire les liens' : 'Playlist illisible. Elle est peut-être privée.');
     return [d.tracks ? { name: d.name, tracks: d.tracks.map(trClean).filter(Boolean), note: d.note } : { name: d.name, items: d.items, note: d.note }];
   }
   if (/^#EXTM3U/i.test(txt) || /#EXTINF/i.test(txt)) {
@@ -79,7 +79,7 @@ async function trParse(txt, fname = '') {
     return [...by].map(([n, items]) => ({ name: n, items }));
   }
   const items = txt.split('\n').map(l => l.trim()).filter(l => l && l[0] !== '#' && l.length < 200).map(l => trLine(l));
-  if (!items.length) throw 'Colle un lien, un code Aura ou une liste de titres';
+  if (!items.length) throw 'Colle un lien, un code Nightloop ou une liste de titres';
   return [{ name, items }];
 }
 function trLine(l, duration = 0) {
@@ -88,7 +88,7 @@ function trLine(l, duration = 0) {
   return m ? { artist: m[1], title: m[2], duration, loose: true } : { artist: '', title: l, duration, loose: true };
 }
 
-/* ---------- retrouver un titre dans Aura ---------- */
+/* ---------- retrouver un titre dans Nightloop ---------- */
 const trWords = x => new Set(fold(x).split(' ').filter(Boolean));
 const TR_ALT = /\b(karaoke|instrumental|cover|remix|live|sped up|slowed|nightcore|8d|reprise|acoustic|acoustique)\b/;
 function trScore(it, t) {
@@ -140,7 +140,7 @@ async function trImport(pls) {
 function trShow() {
   const el = $('#tr-prog'); if (!el || !TR) return;
   if (!TR.end) {
-    if (!$('.tr-bar', el)) el.innerHTML = '<b></b><div class="tr-bar"><i></i></div><small>Tu peux fermer cette fenêtre, l\'import continue. Garde Aura ouverte.</small>';
+    if (!$('.tr-bar', el)) el.innerHTML = '<b></b><div class="tr-bar"><i></i></div><small>Tu peux fermer cette fenêtre, l\'import continue. Garde Nightloop ouverte.</small>';
     $('b', el).textContent = `${TR.name || 'Import'} · ${TR.done} / ${TR.total}`; $('i', el).style.width = TR.done / Math.max(1, TR.total) * 100 + '%';
     return;
   }
@@ -160,7 +160,7 @@ function transferModal(only = null) {
       <textarea id="tr-in" rows="3" spellcheck="false" placeholder="https://open.spotify.com/playlist/…"></textarea>
       <div class="tr-acts"><button class="btn solid" id="tr-go">Importer</button>${STANDALONE ? '' : `<button class="btn" id="tr-file">${icon('folder')}Choisir un fichier</button>`}</div>
       <div id="tr-prog"></div></section>
-    ${all.length ? `<section><h3>Envoyer à un ami</h3><p>Il colle le code dans son Aura, au même endroit.</p>
+    ${all.length ? `<section><h3>Envoyer à un ami</h3><p>Il colle le code dans son Nightloop, au même endroit.</p>
       <div class="tr-list">${all.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${p.id === id ? 'checked' : ''}><span>${esc(p.name)}</span><small>${p.tracks.length}</small></label>`).join('')}</div>
       <div class="tr-acts"><button class="btn solid" id="tr-copy">Copier le code</button>${STANDALONE ? '' : `<button class="btn" id="tr-save">${icon('download')}Enregistrer un fichier</button>`}</div>
       <h3 class="tr-h2">Vers Spotify, Deezer, Apple Music…</h3><p>Copie la liste ou ${STANDALONE ? 'colle-la' : 'enregistre le fichier'} sur <b>tunemymusic.com</b> (gratuit) : il recrée tes playlists cochées sur l'autre plateforme.</p>
@@ -193,12 +193,12 @@ function transferModal(only = null) {
       const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
       const csv = '\ufeffPlaylist,Track Name,Artist Name,Album\n' + l.flatMap(p => p.tracks.map(t => [p.name, t.title, t.artist, t.album || ''].map(q).join(','))).join('\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-      a.download = `${l.length === 1 ? l[0].name.replace(/[\\/:*?"<>|]+/g, '') : 'Playlists Aura'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      a.download = `${l.length === 1 ? l[0].name.replace(/[\\/:*?"<>|]+/g, '') : 'Playlists Nightloop'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     });
     $('#tr-save', m)?.addEventListener('click', async () => {
       const l = picked(); if (!l.length) return;
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await trEncode(l)], { type: 'text/plain' }));
-      a.download = `${l.length === 1 ? l[0].name.replace(/[\\/:*?"<>|]+/g, '') : 'Playlists Aura'}.aura.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      a.download = `${l.length === 1 ? l[0].name.replace(/[\\/:*?"<>|]+/g, '') : 'Playlists Nightloop'}.aura.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     });
     if (TR && !id) { trShow(); if (TR.end) TR = null; }
   });

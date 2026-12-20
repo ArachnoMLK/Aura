@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Mises à jour d'Aura (PC) depuis les releases GitHub."""
+"""Mises à jour de Nightloop (PC) depuis les releases GitHub."""
 import io, json, os, re, shutil, subprocess, time, urllib.request, zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -58,7 +58,7 @@ def install(beta=False):
     if st["dev"]:
         raise RuntimeError("ce dossier est une copie Git, mets-le à jour avec « git pull »")
     if not st["available"]:
-        raise RuntimeError("Aura est déjà à jour")
+        raise RuntimeError("Nightloop est déjà à jour")
     files = {}
     with zipfile.ZipFile(io.BytesIO(_get(ZIP.format(tag=_last["tag"]), 60))) as z:
         for e in z.infolist():
@@ -106,7 +106,7 @@ def install(beta=False):
 
 
 def restart():
-    """Relance Aura en arrière-plan quelques secondes après l'arrêt du serveur actuel."""
+    """Relance Nightloop en arrière-plan quelques secondes après l'arrêt du serveur actuel."""
     subprocess.Popen("ping -n 4 127.0.0.1 >nul & wscript Aura.vbs", shell=True, cwd=ROOT,
                      env=dict(os.environ, AURA_NO_BROWSER="1"), creationflags=subprocess.CREATE_NO_WINDOW,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

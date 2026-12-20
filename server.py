@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Aura — lecteur de musique perso (yt-dlp + Flask).
+Nightloop — lecteur de musique perso (yt-dlp + Flask).
 Lance : python server.py   puis ouvre http://127.0.0.1:5173
 """
 import os, re, json, time, threading, types, urllib.request, urllib.parse, glob, mimetypes, webbrowser
@@ -15,7 +15,7 @@ import taste
 import jamplus            # Jam : votes, sondages, jeux, récap
 import ytup               # yt-dlp mis à jour tout seul
 import backup             # sauvegarde quotidienne de la bibliothèque
-import discord_rpc        # activité Discord « Écoute Aura »
+import discord_rpc        # activité Discord « Écoute Nightloop »
 try:
     import music          # catalogue YouTube Music (artistes, albums…)
 except Exception as _ex:
@@ -23,8 +23,8 @@ except Exception as _ex:
     print("ytmusicapi indisponible :", _ex)
 import sys
 if os.name == "nt":
-    # Pas de fenêtre « L'application n'a pas réussi à démarrer » si un programme lancé par Aura plante au démarrage
-    # (deno.exe, que yt-dlp lance pour les calculs de YouTube) : yt-dlp échoue simplement et Aura réessaie.
+    # Pas de fenêtre « L'application n'a pas réussi à démarrer » si un programme lancé par Nightloop plante au démarrage
+    # (deno.exe, que yt-dlp lance pour les calculs de YouTube) : yt-dlp échoue simplement et Nightloop réessaie.
     # Le mode d'erreur est hérité par les programmes enfants.
     try:
         import ctypes
@@ -319,10 +319,10 @@ def page_lang(html, pairs):
 
 
 LOCKED_EN = [("Appareil non connecté", "Device not connected"), ("Cette Jam est terminée", "This Jam is over"), ("Tu as quitté la Jam", "You left the Jam"),
-             ("Sur ton PC, ouvre Aura → bouton <b>Appareils</b> (ou Réglages) → <b>Connecter un téléphone</b>, puis scanne le QR code avec l'appareil photo.",
-              "On your PC, open Aura → <b>Devices</b> button (or Settings) → <b>Connect a phone</b>, then scan the QR code with the camera.")]
-OPEN_EN = [("Jam de @@NAME@@", "@@NAME@@'s Jam"), ("Rejoins avec ton compte dans l'appli Aura,<br>ou directement ici.", "Join with your account in the Aura app,<br>or right here."),
-           ("Ouvrir dans Aura", "Open in Aura"), ("Continuer dans le navigateur", "Continue in the browser")]
+             ("Sur ton PC, ouvre Nightloop → bouton <b>Appareils</b> (ou Réglages) → <b>Connecter un téléphone</b>, puis scanne le QR code avec l'appareil photo.",
+              "On your PC, open Nightloop → <b>Devices</b> button (or Settings) → <b>Connect a phone</b>, then scan the QR code with the camera.")]
+OPEN_EN = [("Jam de @@NAME@@", "@@NAME@@'s Jam"), ("Rejoins avec ton compte dans l'appli Nightloop,<br>ou directement ici.", "Join with your account in the Nightloop app,<br>or right here."),
+           ("Ouvrir dans Nightloop", "Open in Nightloop"), ("Continuer dans le navigateur", "Continue in the browser")]
 
 
 def broadcast_jam():
@@ -330,10 +330,10 @@ def broadcast_jam():
 
 
 LOCKED_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Aura</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#060608;color:#f5f5f7;font-family:system-ui;text-align:center;padding:24px">
+<title>Nightloop</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#060608;color:#f5f5f7;font-family:system-ui;text-align:center;padding:24px">
 <div><div style="width:90px;height:90px;margin:0 auto 24px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#8b5cf6 45%,#ec4899);box-shadow:0 0 60px #8b5cf6"></div>
 <h1 style="font-weight:800;letter-spacing:-.03em">Appareil non connecté</h1>
-<p style="opacity:.7;max-width:340px;line-height:1.5">Sur ton PC, ouvre Aura → bouton <b>Appareils</b> (ou Réglages) → <b>Connecter un téléphone</b>, puis scanne le QR code avec l'appareil photo.</p></div>"""
+<p style="opacity:.7;max-width:340px;line-height:1.5">Sur ton PC, ouvre Nightloop → bouton <b>Appareils</b> (ou Réglages) → <b>Connecter un téléphone</b>, puis scanne le QR code avec l'appareil photo.</p></div>"""
 
 
 @app.before_request
@@ -357,7 +357,7 @@ LAN_ORIGIN = re.compile(r"^http://(localhost|127\.0\.0\.1|10\.[\d.]+|192\.168\.[
 
 @app.after_request
 def jam_cors(r):
-    """Une autre appli Aura du réseau peut parler à la Jam d'ici (seulement la Jam, et seulement en invité)."""
+    """Une autre appli Nightloop du réseau peut parler à la Jam d'ici (seulement la Jam, et seulement en invité)."""
     o = request.headers.get("Origin", "")
     if LAN_ORIGIN.match(o) and (request.path == "/api/jam/enter" or "jk" in request.args and request.path.startswith(("/api/jam", "/api/events"))):
         r.headers["Access-Control-Allow-Origin"] = o
@@ -739,7 +739,7 @@ def api_app_apk():
 
 @app.route("/api/update")
 def api_update():
-    """Une version plus récente d'Aura (PC) est-elle publiée sur GitHub ?"""
+    """Une version plus récente de Nightloop (PC) est-elle publiée sur GitHub ?"""
     if not is_local():
         abort(403)
     try:
@@ -750,7 +750,7 @@ def api_update():
 
 @app.route("/api/update/install", methods=["POST"])
 def api_update_install():
-    # seulement depuis la fenêtre d'Aura sur ce PC (pas depuis un autre site ouvert dans le navigateur)
+    # seulement depuis la fenêtre de Nightloop sur ce PC (pas depuis un autre site ouvert dans le navigateur)
     if not is_local() or request.headers.get("Origin") not in (None, request.host_url.rstrip("/")):
         abort(403)
     if not _maj_lock.acquire(blocking=False):
@@ -773,7 +773,7 @@ def api_ytdlp():
 
 @app.route("/api/ytdlp/restart", methods=["POST"])
 def api_ytdlp_restart():
-    """Redémarre Aura pour utiliser le yt-dlp tout juste mis à jour (seulement depuis la fenêtre d'Aura sur ce PC)."""
+    """Redémarre Nightloop pour utiliser le yt-dlp tout juste mis à jour (seulement depuis la fenêtre de Nightloop sur ce PC)."""
     if not is_local() or request.headers.get("Origin") not in (None, request.host_url.rstrip("/")):
         abort(403)
     maj.restart()
@@ -804,7 +804,7 @@ def api_backups_now():
 
 @app.route("/api/backups/restore", methods=["POST"])
 def api_backups_restore():
-    """Remet une sauvegarde puis redémarre Aura (la mémoire du serveur repart des fichiers restaurés)."""
+    """Remet une sauvegarde puis redémarre Nightloop (la mémoire du serveur repart des fichiers restaurés)."""
     if not _local_post():
         abort(403)
     try:
@@ -933,7 +933,7 @@ def api_events():
     broadcast_devices()
     if JAM["code"]:
         q.put({"type": "jam", "jam": jam_info()})
-    if is_local() and time.time() - JOINLINK["t"] < 90:      # lien de Jam ouvert dans le navigateur avant le lancement d'Aura
+    if is_local() and time.time() - JOINLINK["t"] < 90:      # lien de Jam ouvert dans le navigateur avant le lancement de Nightloop
         q.put({"type": "song-link", "id": JOINLINK["id"]} if JOINLINK["id"] else {"type": "jam-link", "url": JOINLINK["url"]})
         JOINLINK["t"] = 0
 
@@ -1047,7 +1047,7 @@ _search_cache = {}
 
 
 def purge_caches():
-    """Toutes les 10 minutes : oublie les résultats périmés, sinon ils restent en mémoire tant qu'Aura tourne."""
+    """Toutes les 10 minutes : oublie les résultats périmés, sinon ils restent en mémoire tant que Nightloop tourne."""
     while True:
         time.sleep(600)
         for c in (_info_cache, _search_cache, sources._cache, getattr(music, "_cache", {}) if music else {}):
@@ -1228,13 +1228,13 @@ def _qr(url):
 
 
 JOINLINK = {"url": "", "id": "", "t": 0}
-OPEN_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Jam · Aura</title>
+OPEN_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Jam · Nightloop</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#060608;color:#f5f5f7;font-family:system-ui;text-align:center;padding:24px;box-sizing:border-box}
 i{display:block;width:90px;height:90px;margin:0 auto 24px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#8b5cf6 45%,#ec4899);box-shadow:0 0 60px #8b5cf6}
 h1{font-weight:800;letter-spacing:-.03em;margin:0 0 8px}p{opacity:.7;margin:0 0 26px;line-height:1.5}
 a{display:block;max-width:320px;margin:0 auto 12px;padding:16px 22px;border-radius:99px;font-weight:700;text-decoration:none;color:#fff;background:rgba(255,255,255,.1)}a.p{background:#fff;color:#000}</style>
-<div><i></i><h1>Jam de @@NAME@@</h1><p>Rejoins avec ton compte dans l'appli Aura,<br>ou directement ici.</p>
-<a class=p href="@@APP@@">Ouvrir dans Aura</a><a href="@@WEB@@">Continuer dans le navigateur</a></div>
+<div><i></i><h1>Jam de @@NAME@@</h1><p>Rejoins avec ton compte dans l'appli Nightloop,<br>ou directement ici.</p>
+<a class=p href="@@APP@@">Ouvrir dans Nightloop</a><a href="@@WEB@@">Continuer dans le navigateur</a></div>
 <script>setTimeout(function(){location.href=document.querySelector('a.p').href},400);
 if(!/Android/.test(navigator.userAgent)){var t=setTimeout(function(){if(document.hasFocus())location.replace("@@WEB@@")},6000);addEventListener('blur',function(){clearTimeout(t)});addEventListener('click',function(){clearTimeout(t)})}</script>"""
 
@@ -1261,7 +1261,7 @@ JAM_LINK = re.compile(r"^http://[\d.]{7,15}:\d{2,5}/jam/[A-Z0-9]{6}$")
 
 @app.route("/api/jam/open", methods=["POST"])
 def api_jam_open():
-    """Lien aura:// cliqué sur ce PC : la fenêtre Aura ouverte propose de rejoindre."""
+    """Lien aura:// cliqué sur ce PC : la fenêtre Nightloop ouverte propose de rejoindre."""
     u = str((request.get_json(silent=True) or {}).get("url") or "")
     if not is_local() or not JAM_LINK.match(u):
         abort(403)
@@ -1276,7 +1276,7 @@ def api_jam_open():
 
 @app.route("/api/song/open", methods=["POST"])
 def api_song_open():
-    """Lien aura://s/<identifiant> cliqué sur ce PC : le son s'ouvre dans la fenêtre d'Aura."""
+    """Lien aura://s/<identifiant> cliqué sur ce PC : le son s'ouvre dans la fenêtre de Nightloop."""
     i = str((request.get_json(silent=True) or {}).get("id") or "")
     if not is_local() or not re.fullmatch(r"[\w-]{11}", i):
         abort(403)
@@ -1294,7 +1294,7 @@ TRIES = {}
 
 @app.route("/api/jam/enter", methods=["POST"])
 def api_jam_enter():
-    """Une autre appli Aura veut rejoindre : Jam publique, mot de passe, ou code (lien / QR)."""
+    """Une autre appli Nightloop veut rejoindre : Jam publique, mot de passe, ou code (lien / QR)."""
     if not JAM["code"]:
         abort(404)
     j, ip, now = request.get_json(silent=True) or {}, request.remote_addr, time.time()
@@ -1312,7 +1312,7 @@ def api_jam_enter():
 
 
 def near_info():
-    """Ce que les autres Aura du réseau voient de la Jam d'ici."""
+    """Ce que les autres Nightloop du réseau voient de la Jam d'ici."""
     return {"name": jam_host_label()[0], "n": len(JAM["guests"]) + 1, "lock": bool(JAM["pwd"])} if JAM["code"] else None
 
 
@@ -1532,7 +1532,7 @@ tv.init(app, types.SimpleNamespace(
 
 # ---------------------------------------------------------------- Aura.exe (icône près de l'horloge)
 def _tray_target():
-    """L'appareil à piloter : la fenêtre d'Aura de ce PC, de préférence celle qui joue."""
+    """L'appareil à piloter : la fenêtre de Nightloop de ce PC, de préférence celle qui joue."""
     with clients_lock:
         loc = [(k, v) for k, v in clients.items() if v.get("local") and v.get("kind") == "pc"]
     loc.sort(key=lambda kv: (bool((kv[1].get("state") or {}).get("track")), kv[0] in ACTIVE.values()), reverse=True)
@@ -1548,7 +1548,7 @@ def api_tray():
         cmd = request.args.get("cmd")
         if not dev or cmd not in ("toggle", "next", "prev"):
             abort(409)
-        push({"type": "cmd", "cmd": cmd, "data": {}, "from": None, "fromName": "Aura"}, only=dev)
+        push({"type": "cmd", "cmd": cmd, "data": {}, "from": None, "fromName": "Nightloop"}, only=dev)
     st = c.get("state") or {}
     t = st.get("track") or {}
     # une ligne par info : l'exe n'a pas besoin de lire du JSON
@@ -1557,7 +1557,7 @@ def api_tray():
 
 @app.route("/api/hotkeys", methods=["POST"])
 def api_hotkeys():
-    """Raccourcis globaux : seule la fenêtre d'Aura de ce PC peut les activer ou les couper."""
+    """Raccourcis globaux : seule la fenêtre de Nightloop de ce PC peut les activer ou les couper."""
     if not is_local() or request.headers.get("Origin") not in (None, request.host_url.rstrip("/")):
         abort(403)
     hotkeys.enable((request.get_json(silent=True) or {}).get("on"))
@@ -1567,7 +1567,7 @@ def api_hotkeys():
 
 @app.route("/api/discord", methods=["POST"])
 def api_discord():
-    """Activité Discord : seule la fenêtre d'Aura de ce PC peut l'activer ou la couper."""
+    """Activité Discord : seule la fenêtre de Nightloop de ce PC peut l'activer ou la couper."""
     if not is_local() or request.headers.get("Origin") not in (None, request.host_url.rstrip("/")):
         abort(403)
     discord_rpc.enable((request.get_json(silent=True) or {}).get("on"))
@@ -1576,7 +1576,7 @@ def api_discord():
 
 
 def _presence_state():
-    """Ce qu'écoute le propriétaire de ce PC (profil de la fenêtre d'Aura locale), sur n'importe lequel de ses
+    """Ce qu'écoute le propriétaire de ce PC (profil de la fenêtre de Nightloop locale), sur n'importe lequel de ses
     appareils : PC, téléphone relié, télé. Jamais les sons d'un autre profil."""
     with clients_lock:
         profs = {v.get("profile") for v in clients.values() if v.get("local") and v.get("kind") == "pc"}
@@ -1789,7 +1789,7 @@ def api_import():
         print("import", ex)
         return jsonify(error="Playlist illisible. Vérifie qu'elle est publique."), 502
     if not r:
-        return jsonify(error="Lien non reconnu. Aura lit les playlists Spotify, Deezer et YouTube."), 400
+        return jsonify(error="Lien non reconnu. Nightloop lit les playlists Spotify, Deezer et YouTube."), 400
     return jsonify(r)
 
 
@@ -2058,7 +2058,7 @@ def api_download_file(vid):
 
 @app.route("/api/quit", methods=["POST"])
 def api_quit():
-    """Arrête Aura sur ce PC (raccourci « Quitter Aura »)."""
+    """Arrête Nightloop sur ce PC (raccourci « Quitter Nightloop »)."""
     if not is_local():
         abort(403)
     threading.Timer(0.5, lambda: os._exit(0)).start()
@@ -2074,7 +2074,7 @@ def api_open_downloads():
 
 
 def open_app_window(url):
-    """Ouvre Aura dans sa propre fenêtre (mode appli d'Edge/Chrome, sans barre d'adresse)."""
+    """Ouvre Nightloop dans sa propre fenêtre (mode appli d'Edge/Chrome, sans barre d'adresse)."""
     import subprocess, shutil
     cands = [
         shutil.which("msedge"),
@@ -2091,7 +2091,7 @@ def open_app_window(url):
 
 
 def discovery_responder():
-    """Répond aux appareils Aura qui cherchent le PC sur le réseau local (UDP 5174)."""
+    """Répond aux appareils Nightloop qui cherchent le PC sur le réseau local (UDP 5174)."""
     try:
         sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sk.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -2116,7 +2116,7 @@ def register_links():
         import winreg
         py = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
         cmd = f'"{py if os.path.isfile(py) else sys.executable}" "{os.path.join(ROOT, "outils", "lien.py")}" "%1"'
-        for path, name, val in ((r"Software\Classes\aura", "", "URL:Aura"), (r"Software\Classes\aura", "URL Protocol", ""), (r"Software\Classes\aura\shell\open\command", "", cmd)):
+        for path, name, val in ((r"Software\Classes\aura", "", "URL:Nightloop"), (r"Software\Classes\aura", "URL Protocol", ""), (r"Software\Classes\aura\shell\open\command", "", cmd)):
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as k:
                 winreg.SetValueEx(k, name, 0, winreg.REG_SZ, val)
     except Exception as ex:
@@ -2133,8 +2133,8 @@ if __name__ == "__main__":
     hotkeys.start(_hotkey)
     discord_rpc.start(_presence_state)
     port = PORT
-    print(f"\n  ♪  Aura tourne sur http://127.0.0.1:{port}")
-    print(f"     Téléphone (même Wi-Fi) : appairage par QR code depuis Aura sur le PC")
+    print(f"\n  ♪  Nightloop tourne sur http://127.0.0.1:{port}")
+    print(f"     Téléphone (même Wi-Fi) : appairage par QR code depuis Nightloop sur le PC")
     print(f"     Adresse réseau : http://{lan_ip()}:{port}")
     print(f"     Téléchargements : {DL_DIR}\n")
     if os.environ.get("AURA_NO_BROWSER") != "1":

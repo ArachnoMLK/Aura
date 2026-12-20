@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""Activité Discord (« Écoute Aura ») : titre, artiste, pochette et barre de progression du son en cours.
+"""Activité Discord (« Écoute Nightloop ») : titre, artiste, pochette et barre de progression du son en cours.
 
 Parle au Discord ouvert sur ce PC par son tuyau local (Rich Presence, \\\\.\\pipe\\discord-ipc-N), sans aucune
-dépendance ni compte. Un fil vérifie toutes les 2 s ce que joue Aura (fonction donnée à start) et ne renvoie
+dépendance ni compte. Un fil vérifie toutes les 2 s ce que joue Nightloop (fonction donnée à start) et ne renvoie
 l'activité à Discord que si elle a changé. Discord fermé : on réessaie toutes les 20 s, sans bruit.
 Réglages > Lecture > « Afficher dans Discord »."""
 import json, os, struct, threading, time, uuid
 
-CLIENT_ID = "1580696518241820745"            # application Discord « Aura » (identifiant public, pas un secret)
+CLIENT_ID = "1580696518241820745"            # application Discord « Nightloop » (identifiant public, pas un secret)
 _on = True
 _get = None                                  # fonction () -> état du son en cours (dict) ou None
 _pipe = None
@@ -81,15 +81,15 @@ def _close():
 
 
 def activity(st):
-    """Construit l'activité Discord à partir de l'état d'Aura (None = rien à afficher)."""
+    """Construit l'activité Discord à partir de l'état de Nightloop (None = rien à afficher)."""
     if not st or not st.get("track") or st.get("paused"):
         return None
     t = st["track"]
     title = (t.get("title") or "Son sans titre").strip()
     artist = (t.get("artist") or "").strip()
-    # la ligne vue par tous (liste des membres) : « Écoute 🎵 Titre - Artiste - Aura » ; « Écoute » est imposé par Discord
+    # la ligne vue par tous (liste des membres) : « Écoute 🎵 Titre - Artiste - Nightloop » ; « Écoute » est imposé par Discord
     line = "🎵" + title + (" - " + artist if artist else "")
-    line = (line[:118].rstrip() + "…" if len(line) > 119 else line) + " - Aura"   # 128 max, 🎵 compte double
+    line = (line[:118].rstrip() + "…" if len(line) > 119 else line) + " - Nightloop"   # 128 max, 🎵 compte double
     a = {"type": 2, "details": line, "status_display_type": 2}
     if len((t.get("album") or "").strip()) >= 2:
         a["state"] = t["album"].strip()[:128]

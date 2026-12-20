@@ -2,7 +2,7 @@
    AURA — rejoindre la Jam de quelqu'un d'autre depuis l'appli, en gardant
    son compte (niveau, succès, statistiques). (Chargé avant app.js.)
    L'interface reste celle de cet appareil : seules les données de la Jam
-   viennent de l'autre Aura, et elles sont nettoyées avant d'être affichées.
+   viennent de l'autre Nightloop, et elles sont nettoyées avant d'être affichées.
    ===================================================================== */
 'use strict';
 let JR = null;                                             // Jam rejointe : { base, key, name }
@@ -33,7 +33,7 @@ async function jamEnter(base, body = {}) {
   if (r.ok && /^[A-Z0-9]{6}$/.test(j.key)) return jamGo({ base, key: j.key, name: jamClean(String(j.name || '')) });
   if (r.status === 429) throw "Too many tries: wait a minute";
   if (j.error === 'pwd') throw { pwd: true, again: !!body.pwd };
-  throw r.status === 404 || j.error === 'code' ? "This Jam is over" : "This version of Aura is too old: update the PC that hosts the Jam";
+  throw r.status === 404 || j.error === 'code' ? "This Jam is over" : "This version of Nightloop is too old: update the PC that hosts the Jam";
 }
 async function jamGo(jr, quiet = false) {
   if (JR) jamLeave(true);
@@ -82,7 +82,7 @@ function jamLeave(quiet = false) {
   P.track = null;
   onJam(null);
   try { restoreSession(); } catch { }
-  if (!P.track) { $('#pl-title').textContent = "Nothing playing"; $('#pl-artist').textContent = "Play a song to get started ✨"; $('#pl-cover').innerHTML = coverHTML(null); document.title = 'Aura'; closeNP(); }
+  if (!P.track) { $('#pl-title').textContent = "Nothing playing"; $('#pl-artist').textContent = "Play a song to get started ✨"; $('#pl-cover').innerHTML = coverHTML(null); document.title = 'Nightloop'; closeNP(); }
   updateRemoteUI(); syncModeButtons(); refreshRightPanel();
   api('/api/jam').then(j => { if (!JR && j) onJam(j); }).catch(() => { });
   connectEvents();
@@ -160,7 +160,7 @@ window.auraJoin = url => {
 async function scanQR() {
   let det = null;
   try { if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) det = new BarcodeDetector({ formats: ['qr_code'] }); } catch { }
-  const outside = () => { if (!window.AuraNative?.camera?.()) toast("Open the camera and aim at the QR code: Aura will open", 'phone'); };
+  const outside = () => { if (!window.AuraNative?.camera?.()) toast("Open the camera and aim at the QR code: Nightloop will open", 'phone'); };
   if (!det || !navigator.mediaDevices?.getUserMedia) return outside();        // l'appareil photo du téléphone sait aussi les lire
   let st; try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); } catch { return outside(); }
   modal("<h2>Aim at the QR code</h2><div class=\"jn-cam\"><video playsinline muted autoplay></video><i></i></div><div class=\"row\"><button class=\"btn ghost\" data-jjoin>Back</button></div>", async m => {
