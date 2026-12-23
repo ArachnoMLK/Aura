@@ -44,6 +44,9 @@ def main():
         shutil.copytree(os.path.join(AURA, "static"), os.path.join(copy, "static"))
         if set("c9") & set(" ".join(sys.argv[1:])) or not sys.argv[1:]:       # fondu enchaîné : sons fabriqués, au tempo connu
             subprocess.run([sys.executable, os.path.join(HERE, "sons_fondu.py"), os.path.join(copy, "cache")], check=True, stdout=subprocess.DEVNULL)
+        if "s" in " ".join(sys.argv[1:]) or not sys.argv[1:]:              # faux exports Spotify, Google, Apple
+            subprocess.run([sys.executable, os.path.join(HERE, "profils.py"), os.path.join(tmp, "exports")], check=True)
+            os.environ["AURA_EXPORTS"] = os.path.join(tmp, "exports")
         os.makedirs(os.path.join(copy, "android"))
         shutil.copy2(os.path.join(AURA, "android", "version.txt"), os.path.join(copy, "android"))
         env = dict(os.environ, AURA_DL_DIR=os.path.join(tmp, "musique"), AURA_NO_BROWSER="1", AURA_NO_YTUP="1", AURA_NO_RESTART="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")

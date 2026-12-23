@@ -1561,6 +1561,8 @@ body.guest #btn-games { display: none; }
 .tr-list { max-height: 190px; overflow-y: auto; border-radius: 12px; background: rgba(255,255,255,.04); padding: 4px; } .tr-list label { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 14px; } .tr-list label:hover { background: rgba(255,255,255,.06); }
 .tr-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tr-list small { color: var(--dim); } .tr-list input { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; }
 #tr-prog:not(:empty) { display: grid; gap: 8px; justify-items: start; margin-top: 14px; font-size: 14px; } #tr-prog small { color: var(--sub); line-height: 1.5; } #tr-prog summary { cursor: pointer; color: var(--sub); } #tr-prog details small { display: block; max-height: 130px; overflow-y: auto; margin-top: 6px; }
+.tr-help { margin-top: 14px; font-size: 13.5px; color: var(--sub); line-height: 1.5; } .tr-help summary { cursor: pointer; color: var(--txt); font-weight: 600; } .tr-help ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 7px; } .tr-help b { color: var(--txt); }
+.tr-list.tr-all { margin-bottom: 8px; } .tr-list.tr-pick { max-height: min(300px, 38vh); } .tr-box p.tr-note { margin: 10px 0 0; }
 .tr-bar { width: 100%; height: 6px; border-radius: 6px; background: rgba(255,255,255,.12); overflow: hidden; } .tr-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; } .tr-err { color: #ff8a8a; }
 @media (max-width: 768px) { .lib-tabs { flex-wrap: wrap; } }
 

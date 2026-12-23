@@ -284,6 +284,56 @@ if (!only || only.includes('l')) {
   await shot('t_export'); await js(`closeModal(); 1`);
 }
 
+if (!only || only.includes('s')) {
+  console.log('\n— Transférer un profil entier');
+  const b64 = f => readFileSync(process.env.AURA_EXPORTS + '/' + f).toString('base64');
+  const file = f => `new File([Uint8Array.from(atob('${b64(f)}'), c => c.charCodeAt(0))], '${f}')`;
+  const fini = (ms = 60000) => until(`!!TR?.end`, ms), reset = () => js(`closeModal(); for (const k of ['liked', 'playlists', 'follows', 'albums', 'podcasts']) { S[k] = []; save(k); } TR = null; localStorage.removeItem('aura.trjob'); 1`);
+  await reset(); await js(`S.liked = [slim(TT[0])]; S.playlists = [{ id: 'moi', name: 'À moi', tracks: TT.slice(0, 2).map(slim) }]; save('liked'); save('playlists'); 1`);
+  const pf = await js(`trFiles([${file('spotify.zip')}]).then(p => { window.PF = p; return { app: p.app, l: p.pls.map(x => x.name + ':' + trLen(x)), a: p.artists.length, al: p.albums.length }; })`);
+  check('ZIP Spotify : likés, playlists, artistes, albums lus', pf?.app === 'Spotify' && pf.l.includes('Titres likés:4') && pf.l.includes('Été 2025:2') && pf.a === 2 && pf.al === 1 && pf.l.length === 4, JSON.stringify(pf));
+  for (const [w, h, n] of [[390, 800, 'tr-tel'], [1280, 800, 'tr-pc']]) { await size(w, h); await js(`closeModal(); 1`); await sleep(400); await js(`transferModal(); 1`); await sleep(500); await js(`document.querySelector('.tr-help').open = true; 1`); await shot(n + '-aide'); await js(`trChoose(PF); 1`); await sleep(500); await shot(n); check(`choix du profil (${w} px) : rien ne dépasse`, await js(`(() => { const m = document.querySelector('.modal').getBoundingClientRect(); return m.right <= innerWidth && m.bottom <= innerHeight && m.top >= 0 && document.querySelectorAll('.tr-pick input').length === 5; })()`)); }
+  await js(`document.querySelector('#tr-ok').click(); 1`); await fini(); await sleep(300); await shot('tr-fin');
+  const f1 = await js(`({ l: S.liked.map(t => t.title), p: S.playlists.map(p => p.name + ':' + p.tracks.map(t => t.title).join('/')), a: S.follows.map(a => a.name), al: S.albums.map(a => a.title), miss: TR.miss.map(m => m.title), t: document.querySelector('#tr-prog b').textContent, job: store.get('trjob', null) })`);
+  check('titres likés ajoutés après les miens', f1.l.length === 4 && await js(`S.liked[0].id === TT[0].id`), f1.l.join(' | '));
+  check('titre japonais retrouvé', f1.l.some(t => /感電|KANDEN/i.test(t)), f1.miss.join(' | '));
+  check('playlists créées dans l’ordre, la mienne intacte', f1.p.length === 3 && /^Été 2025:.*\/.+/.test(f1.p[0]) && /^Route:./.test(f1.p[1]) && /^À moi/.test(f1.p[2]), f1.p.join(' | '));
+  check('artistes et album ajoutés', f1.a.length === 2 && f1.al.length === 1, f1.a.join(', ') + ' / ' + f1.al.join(', '));
+  check('le titre qui n’existe pas est signalé', f1.miss.includes('Qqqwxz Introuvable') && !f1.job, f1.t);
+  await js(`closeModal(); trChoose(PF); document.querySelector('#tr-ok').click(); 1`); await fini();
+  check('refaire le transfert n’ajoute aucun doublon', await js(`S.liked.length === 4 && S.playlists.length === 3 && S.follows.length === 2 && S.albums.length === 1 && TR.n === 0`), await js(`document.querySelector('#tr-prog b').textContent`));
+  check('et il le dit', await js(`document.querySelector('#tr-prog b').textContent`) === 'Tout y était déjà');
+  // Google Takeout et Apple Music
+  await reset(); const tk = await js(`trFiles([${file('takeout.zip')}]).then(p => { trChoose(p); document.querySelector('#tr-ok').click(); return p.pls.map(x => x.name + ':' + trLen(x)).join() + ' ' + p.artists.length; })`); await fini();
+  const f2 = await js(`({ p: S.playlists.map(p => p.name + ':' + p.tracks.map(t => t.artist + ' ' + t.title + ' ' + t.duration).join('/')), a: S.follows.map(a => a.name), m: TR.miss.length })`);
+  check('ZIP Google : titres retrouvés par leur identifiant', tk === 'Soirée:3 1' && /Rick Astley.*Daft Punk/.test(f2.p[0]) && f2.m === 1 && f2.a[0] === 'Daft Punk', tk + ' ' + JSON.stringify(f2));
+  const ap = await js(`trFiles([${file('apple.xml')}]).then(p => p.app + ' ' + p.pls.map(x => x.name + ':' + x.items.map(i => i.artist + ' - ' + i.title + ' ' + i.duration).join('/')).join(' | '))`);
+  check('fichier Apple Music lu', ap === 'Apple Music Titres likés:Stromae - Papaoutai 232 | Sport:Led Zeppelin - Rock & Roll 232 | Bibliothèque Apple Music:Stromae - Papaoutai 232/Led Zeppelin - Rock & Roll 232', ap);
+  // arrêt, fermeture de l'appli, reprise (recherche simulée : 150 faux titres)
+  await reset(); const faux = `window.trFind = async it => { await sleep(15); window.VU = (window.VU || 0) + 1; return { id: 'x' + it.title.padStart(10, '0'), title: it.title, artist: it.artist, duration: 1, thumb: '' }; }`;
+  await js(`${faux}; trRun({ full: true, app: 'Essai', steps: [{ k: 'pl', name: 'Longue', items: Array.from({ length: 150 }, (_, i) => ({ title: String(i), artist: 'A', duration: 1 })) }, { k: 'pl', name: 'Après', items: [{ title: '900', artist: 'A' }] }] }); 1`);
+  await until(`S.playlists[0]?.tracks.length >= 60`, 15000); await js(`TR.stop = 'user'; 1`); await fini();
+  const n1 = await js(`S.playlists[0].tracks.length + ' ' + trLeft(store.get('trjob', null))`);
+  check('pause : ce qui est fait est gardé, le reste est noté', /^(60 91|120 31)$/.test(n1), n1);
+  await js(`localStorage.setItem('TTsave', JSON.stringify(TT))`); await sleep(1200); await cmd('Page.reload'); await sleep(3000); await until(`!!document.querySelector('.section')`, 30000); await js(`window.TT = JSON.parse(localStorage.getItem('TTsave')); 1`); await clean();
+  await js(`${faux}; transferModal(); 1`); await sleep(500); await shot('tr-reprise'); await js(`document.querySelector('#tr-again').click(); 1`); await fini();
+  check('reprise après fermeture : complète, dans l’ordre, sans doublon', await js(`(() => { const p = S.playlists.find(x => x.name === 'Longue'); return S.playlists.length === 2 && p.tracks.length === 150 && p.tracks.every((t, i) => t.title === String(i)) && !store.get('trjob', null); })()`), await js(`S.playlists.map(p => p.name + ':' + p.tracks.length).join()`));
+  await reset(); await js(`window.trFind = () => trNet(() => Promise.reject('coupé')); window.SL = sleep; 1`);
+  await js(`trRun({ full: true, app: 'Essai', steps: [{ k: 'pl', name: 'Coupée', items: [{ title: 'a', artist: 'b' }] }] }); 1`); await fini(30000);
+  check('Internet coupé : mis en pause, pas « introuvable »', await js(`TR.stop === 'net' && !TR.miss.length && trLeft(store.get('trjob', null)) === 1`));
+  // vrais profils publics (comptes officiels)
+  await reset(); await cmd('Page.reload'); await sleep(3000); await until(`!!document.querySelector('.section')`, 30000); await js(`window.TT = JSON.parse(localStorage.getItem('TTsave')); 1`); await clean();
+  const lire = u => js(`trRead('${u}').then(p => ({ app: p.app, name: p.name, n: p.pls.length, l: p.pls.filter(x => x.liked).length, a: p.artists?.length, al: p.albums?.length, note: p.note || '' })).catch(e => ({ e: String(e) }))`);
+  const [dz, sp, yt, pr] = await Promise.all(['https://www.deezer.com/fr/profile/1687950', 'https://open.spotify.com/user/spotify', 'https://www.youtube.com/@YouTube', 'https://www.deezer.com/fr/profile/2'].map(lire));
+  check('profil Deezer : playlists, coups de cœur, artistes, albums', dz.app === 'Deezer' && dz.n > 20 && dz.l === 1 && dz.a > 5 && dz.al > 5, JSON.stringify(dz));
+  check('profil Spotify : 10 playlists et l’explication', sp.app === 'Spotify' && sp.n === 10 && /10 playlists/.test(sp.note), JSON.stringify(sp));
+  check('chaîne YouTube : ses playlists', yt.app === 'YouTube' && yt.n > 5, JSON.stringify(yt));
+  check('profil introuvable : message clair', /Vérifie que le profil/.test(pr.e || ''), pr.e);
+  await js(`trRead('https://open.spotify.com/user/spotify').then(p => trRun({ full: true, app: 'Spotify', steps: p.pls.slice(0, 2).map(x => ({ ...x, k: 'pl', name: x.name })) })); 1`); await until(`TR?.total > 60`, 20000); await until(`S.playlists.length > 0 && S.playlists[0].tracks.length > 20 || TR?.end`, 60000);
+  check('playlist d’un profil Spotify transférée pour de vrai', await js(`S.playlists[0]?.tracks.length > 20`), await js(`S.playlists.map(p => p.name + ':' + p.tracks.length).join() + ' ' + TR.miss.length + ' introuvable(s)'`));
+  await js(`TR.stop = 'user'; 1`); await fini(); await reset();
+}
+
 if (!only || only.includes('w')) {
   console.log('\n— Nouveautés 1.41 et affichage');
   await js(`closeModal?.(); 1`); await sleep(600); await js(`store.set('newsSeen', NEWS[0].v - 1); newsCheck(); 1`); await until(`!!document.querySelector('.nw-sleeve')`, 6000); await sleep(600);

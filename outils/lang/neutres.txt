@@ -219,3 +219,9 @@ scope
 taille inconnue
 trop gros
 découpe
+plist
+dict
+Apple Music
+spotify.com/account/privacy
+takeout.google.com
+.tr-list, .tr-note, .tr-acts, .tr-lead

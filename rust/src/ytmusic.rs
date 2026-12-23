@@ -45,7 +45,7 @@ fn txt(v: &Value) -> String {
     }
 }
 /// Tous les objets nommés `key`, dans l'ordre de la page.
-fn all<'a>(v: &'a Value, key: &str, max: usize) -> Vec<&'a Value> {
+pub fn all<'a>(v: &'a Value, key: &str, max: usize) -> Vec<&'a Value> {
     fn go<'a>(v: &'a Value, key: &str, max: usize, out: &mut Vec<&'a Value>) {
         if out.len() >= max { return }
         match v {
@@ -363,21 +363,36 @@ pub fn playlist_all(id: &str) -> Res<Value> {
 
 pub fn radio(id: &str) -> Res<Value> {
     cached(format!("radio/{id}"), 1800, || {
-        let r = call("next", json!({ "videoId": id, "playlistId": format!("RDAMVM{id}"), "isAudioOnly": true, "tunerSettingValue": "AUTOMIX_SETTING_NORMAL" }))?;
-        let mut out = vec![];
-        for x in all(&r, "playlistPanelVideoRenderer", 60) {
-            let v = x.s("videoId");
-            if v.is_empty() || v == id { continue }
-            let (mut who, mut album, mut album_id) = (vec![], String::new(), String::new());
-            for run in x["longBylineText"].list("runs") {
-                let nav = &run["navigationEndpoint"];
-                if page(nav).contains("ARTIST") { who.push((run.s("text").into(), bid(nav).into())) } else if page(nav).contains("ALBUM") { album = run.s("text").into(); album_id = bid(nav).into(); }
-            }
-            out.push(track(T { id: v, title: txt(&x["title"]), who, plain: txt(&x["shortBylineText"]), album, album_id, dur: seconds(&txt(&x["lengthText"])), thumb: last_thumb(&x["thumbnail"]), mvt: at(&x["navigationEndpoint"]["watchEndpoint"], MVT).as_str().unwrap_or("") }));
-            if out.len() >= 40 { break }
-        }
-        Ok(out.into())
+        let mut l = panel(&call("next", json!({ "videoId": id, "playlistId": format!("RDAMVM{id}"), "isAudioOnly": true, "tunerSettingValue": "AUTOMIX_SETTING_NORMAL" }))?, 60);
+        l.retain(|t| t.s("id") != id);
+        l.truncate(40);
+        Ok(l.into())
     })
+}
+/// Titres dont on n'a que les identifiants (export Google Takeout), 50 à la fois.
+/// Une seule vidéo supprimée fait refuser tout le paquet (404) : on le coupe alors en deux jusqu'à l'isoler.
+pub fn by_ids(ids: &[&str]) -> Res<Vec<Value>> {
+    if ids.is_empty() { return Ok(vec![]) }
+    match call("music/get_queue", json!({ "videoIds": ids })) {
+        Ok(r) => Ok(panel(&r, 60)),
+        Err(e) if !e.contains("404") && !e.contains("400") => Err(e),
+        Err(_) if ids.len() == 1 => Ok(vec![]),
+        Err(_) => { let (a, b) = ids.split_at(ids.len() / 2); let mut l = by_ids(a)?; l.extend(by_ids(b)?); Ok(l) }
+    }
+}
+fn panel(r: &Value, max: usize) -> Vec<Value> {
+    let mut out = vec![];
+    for x in all(r, "playlistPanelVideoRenderer", max) {
+        let v = x.s("videoId");
+        if v.is_empty() { continue }
+        let (mut who, mut album, mut album_id) = (vec![], String::new(), String::new());
+        for run in x["longBylineText"].list("runs") {
+            let nav = &run["navigationEndpoint"];
+            if page(nav).contains("ARTIST") { who.push((run.s("text").into(), bid(nav).into())) } else if page(nav).contains("ALBUM") { album = run.s("text").into(); album_id = bid(nav).into(); }
+        }
+        out.push(track(T { id: v, title: txt(&x["title"]), who, plain: txt(&x["shortBylineText"]), album, album_id, dur: seconds(&txt(&x["lengthText"])), thumb: last_thumb(&x["thumbnail"]), mvt: at(&x["navigationEndpoint"]["watchEndpoint"], MVT).as_str().unwrap_or("") }));
+    }
+    out
 }
 
 pub fn search_podcasts(q: &str) -> Res<Value> {

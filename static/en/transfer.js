@@ -1,9 +1,10 @@
 /* =====================================================================
-   AURA — transfert de playlists : depuis Spotify, Deezer, YouTube, un
-   fichier ou une liste, et d'un Nightloop à un autre. (Chargé avant app.js.)
+   NIGHTLOOP — transfert de playlists ou de profils entiers : depuis
+   Spotify, Deezer, YouTube, Apple Music, un fichier ou une liste, et
+   d'un Nightloop à un autre. (Chargé avant app.js.)
    ===================================================================== */
 'use strict';
-let TR = null;                                                // import en cours : { name, done, total, found, miss }
+let TR = null;                                                // import en cours : { name, done, total, n, miss, notes, made, stop, end }
 
 /* ---------- code Nightloop : AURA1:<JSON compressé> ---------- */
 const trStream = (bytes, s) => new Response(new Blob([bytes]).stream().pipeThrough(s));
@@ -61,6 +62,7 @@ async function trParse(txt, fname = '') {
   if (url && txt.split('\n').length < 4) {
     const r = await fetch('/api/import?url=' + encodeURIComponent(url[0])), d = await r.json().catch(() => ({}));
     if (!r.ok) throw d.error || (r.status === 404 ? "Update Nightloop (or restart it) to read links" : "Can't read this playlist. It may be private.");
+    if (d.profile) throw "This is a whole profile: paste it in \"Transfer\", in your library";
     return [d.tracks ? { name: d.name, tracks: d.tracks.map(trClean).filter(Boolean), note: d.note } : { name: d.name, items: d.items, note: d.note }];
   }
   if (/^#EXTM3U/i.test(txt) || /#EXTINF/i.test(txt)) {
@@ -89,76 +91,257 @@ function trLine(l, duration = 0) {
 }
 
 /* ---------- retrouver un titre dans Nightloop ---------- */
-const trWords = x => new Set(fold(x).split(' ').filter(Boolean));
+const trFold = x => String(x || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();      // comme fold, mais garde l'arabe, le japonais…
+const trWords = x => new Set(trFold(x).split(' ').filter(Boolean));
 const TR_ALT = /\b(karaoke|instrumental|cover|remix|live|sped up|slowed|nightcore|8d|reprise|acoustic|acoustique)\b/;
 function trScore(it, t) {
   const core = x => String(x || '').replace(/\s*[([](feat|ft|avec|with|prod|official|clip|remaster)[^)\]]*[)\]]/gi, '').replace(/\s+(feat|ft)\.? .*$/i, '').replace(/\s+-\s+.*(remaster|version|edit).*$/i, '');
   const sim = (a, b) => { a = trWords(a); b = trWords(b); if (!a.size || !b.size) return 0; let n = 0; a.forEach(w => b.has(w) && n++); return 2 * n / (a.size + b.size); };
-  const ta = fold(t.artist + ' ' + (t.channel || '') + ' ' + t.title), art = it.artist.split(/,|&|;|\bfeat\b|\bx\b/i).map(fold).filter(Boolean);
-  const ti = Math.max(sim(core(it.title), core(t.title)), it.loose && it.artist ? sim(core(it.artist), core(t.title)) * .95 : 0);   // « Titre - Artiste » marche aussi
-  const ar = !art.length || art.some(a => ta.includes(a)) || (it.loose && fold(it.title).split(' ').every(w => ta.includes(w)));
+  const ta = trFold(t.artist + ' ' + (t.channel || '') + ' ' + t.title), art = it.artist.split(/,|&|;|\bfeat\b|\bx\b/i).map(trFold).filter(Boolean);
+  const parts = String(t.title || '').split(/\s+-\s+/), autre = !/[a-z]/i.test(trFold(it.artist)) && /[a-z]/i.test(trFold(t.artist)) && !!it.artist;      // « 米津玄師 » s'appelle ici « Kenshi Yonezu »
+  const ti = Math.max(sim(core(it.title), core(t.title)), autre && parts.length > 1 ? Math.max(...parts.map(p => sim(it.title, p))) : 0, it.loose && it.artist ? sim(core(it.artist), core(t.title)) * .95 : 0);   // « Titre - Artiste » marche aussi
+  const ar = !art.length || (autre && ti > .95) || art.some(a => ta.includes(a)) || (it.loose && trFold(it.title).split(' ').every(w => ta.includes(w)));
   if (ti < (art.length ? .5 : .85) || !ar && ti < .95) return -1;             // sans artiste, mieux vaut « introuvable » qu'une parodie
   const dd = it.duration && t.duration ? Math.abs(it.duration - t.duration) : 15;
   let s = ti * 2 + (ar ? 1 : 0) + (dd <= 3 ? .6 : dd <= 10 ? .3 : dd > 60 ? -.8 : 0);
-  if (TR_ALT.test(fold(t.title)) && !TR_ALT.test(fold(it.title))) s -= .9;
+  if (TR_ALT.test(trFold(t.title)) && !TR_ALT.test(trFold(it.title))) s -= .9;
   return ar || dd <= 5 ? s : -1;
 }
 async function trFind(it) {
   const q = `${it.artist.split(/[,;]/)[0]} ${it.title}`.trim();
-  for (let k = 0; k < 2; k++) {
-    try {
-      const l = await api(`/api/search?q=${encodeURIComponent(q)}&n=10`);
-      const best = l.map((t, i) => [trScore(it, t) - i * .02, t]).sort((a, b) => b[0] - a[0])[0];
-      return best && best[0] > 0 ? best[1] : null;
-    } catch { await sleep(1500); }
+  const l = await trNet(() => api(`/api/search?q=${encodeURIComponent(q)}&n=10`));
+  const best = l.map((t, i) => [trScore(it, t) - i * .02, t]).sort((a, b) => b[0] - a[0])[0];
+  return best && best[0] > 0 ? best[1] : null;
+}
+/** Une coupure de réseau n'est pas un titre introuvable : on réessaie, puis on met en pause (le reste sera repris). */
+async function trNet(fn) {
+  for (const w of [1500, 5000, 12000, 0]) {
+    try { return await fn(); } catch (e) { if (TR?.stop) throw e; if (!w) { TR.stop = 'net'; throw e; } await sleep(w); }
   }
-  return null;
 }
 
-/* ---------- import ---------- */
-async function trImport(pls) {
-  if (TR && !TR.end) return toast("An import is already running", 'clock');
-  TR = { done: 0, total: pls.reduce((n, p) => n + (p.items || p.tracks).length, 0), miss: [], notes: pls.map(p => p.note).filter(Boolean), made: [] };
-  trShow();
-  for (const p of pls) {
-    TR.name = p.name;
-    let tracks = p.tracks;
-    if (!tracks) {
-      const res = new Array(p.items.length); let i = 0;
-      await Promise.all(Array.from({ length: 4 }, async () => {
-        while (i < p.items.length) { const k = i++, t = await trFind(p.items[k]); if (t) res[k] = t; else TR.miss.push(p.items[k]); TR.done++; trShow(); }
-      }));
-      tracks = res.filter(Boolean);
-    } else TR.done += tracks.length;
-    const seen = new Set(); tracks = tracks.filter(t => !seen.has(t.id) && seen.add(t.id));
-    if (tracks.length) { TR.made.push(createPlaylist(p.name, tracks)); TR.n = (TR.n || 0) + tracks.length; }
+/* ---------- profil entier : lien public, ou fichiers donnés par l'autre appli ---------- */
+const TR_LIKED = /^(liked songs|liked tracks|titres likes|loved tracks|favou?rite songs|favou?rites?|liked music|your likes|coups de c(oe)? ?ur)$/;
+/** Fichiers d'un ZIP -> [{ name, text }] (seulement ceux qu'on sait lire) */
+async function trUnzip(file) {
+  const b = new Uint8Array(await file.arrayBuffer()), v = new DataView(b.buffer), out = [];
+  let e = b.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw "This ZIP file is damaged. Download it again.";
+  for (let p = v.getUint32(e + 16, true), k = v.getUint16(e + 10, true); k-- && p + 46 <= b.length && v.getUint32(p, true) === 0x02014b50;) {
+    const how = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), full = v.getUint32(p + 24, true), nl = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nl)); p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    if (!trUseful(name) || full > 6e7 || at + 30 > b.length) continue;
+    const s = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), raw = b.subarray(s, s + size);
+    if (how === 0) out.push({ name, text: new TextDecoder().decode(raw) });
+    else if (how === 8) out.push({ name, text: await trStream(raw, new DecompressionStream('deflate-raw')).text() });
   }
-  TR.end = true;
-  if ($('#tr-prog')) trShow(); else toast(`Import finished: ${TR.n || 0} song${TR.n > 1 ? 's' : ''}`, 'check', null, { label: "View", fn: transferModal });
+  return out;
+}
+const trUseful = n => /\.(json|csv|xml|txt|m3u8?)$/i.test(n) && !/(^|\/)(__MACOSX|\.)|histor|streaming|read.?me|lisez|inference|marquee|payment|userdata|identi|searchquer/i.test(n);
+/** Bibliothèque d'Apple Music / iTunes (Fichier > Bibliothèque > Exporter) */
+function trApple(text) {
+  const x = new DOMParser().parseFromString(text, 'text/xml'), root = x.querySelector('plist > dict'); if (!root) return null;
+  const val = n => n.tagName === 'dict' ? dict(n) : n.tagName === 'array' ? [...n.children].map(val) : n.tagName === 'true' ? true : n.tagName === 'false' ? false : n.tagName === 'integer' ? +n.textContent : n.textContent;
+  const dict = n => { const o = {}, c = [...n.children]; for (let i = 0; i + 1 < c.length; i += 2) o[c[i].textContent] = val(c[i + 1]); return o; };
+  const d = dict(root), it = t => ({ title: t.Name, artist: t.Artist || '', duration: Math.round((t['Total Time'] || 0) / 1000) }), all = Object.values(d.Tracks || {}).filter(t => t.Name && !t.Podcast && !t.Movie);
+  const pls = (d.Playlists || []).filter(p => p.Name && !p.Master && !p['Distinguished Kind'] && !p.Folder).map(p => ({ name: p.Name, items: (p['Playlist Items'] || []).map(i => d.Tracks[i['Track ID']]).filter(t => t?.Name).map(it) }));
+  const love = all.filter(t => t.Loved || t.Favorited).map(it);
+  return { pls: [...(love.length ? [{ name: "Liked songs", liked: true, items: love }] : []), ...pls, { name: "Apple Music library", items: all.map(it) }] };
+}
+/** Fichiers choisis -> profil { app, name, pls, artists, albums, shows } */
+async function trFiles(files) {
+  const ent = [];
+  for (const f of files) {
+    const h = new Uint8Array(await f.slice(0, 2).arrayBuffer());
+    if (h[0] === 80 && h[1] === 75) ent.push(...await trUnzip(f)); else ent.push({ name: f.name, text: await f.text() });
+  }
+  const pf = { app: '', name: '', pls: [], artists: [], albums: [], shows: [] }; let err = '';
+  for (const { name, text } of ent) {
+    const base = name.split('/').pop(), t = text.replace(/^\ufeff/, '').trim(); if (!t) continue;
+    try {
+      if (t[0] === '{' || t[0] === '[') {
+        const d = JSON.parse(t);
+        if (Array.isArray(d.playlists) && d.playlists.some(p => Array.isArray(p?.items))) {                       // Spotify : Playlist1.json
+          pf.app = 'Spotify';
+          for (const p of d.playlists) pf.pls.push({ name: p.name, items: (p.items || []).map(i => i.track || i.localTrack).filter(k => k?.trackName).map(k => ({ title: k.trackName, artist: k.artistName || '', duration: 0 })) });
+        } else if (Array.isArray(d.tracks) && (d.artists || d.albums)) {                                          // Spotify : YourLibrary.json
+          pf.app = 'Spotify';
+          pf.pls.unshift({ name: "Liked songs", liked: true, items: d.tracks.filter(k => k?.track).map(k => ({ title: k.track, artist: k.artist || '', duration: 0 })) });
+          pf.artists.push(...(d.artists || []).map(a => ({ name: a.name }))); pf.albums.push(...(d.albums || []).map(a => ({ title: a.album, artist: a.artist || '' }))); pf.shows.push(...(d.shows || []).map(s => ({ name: s.name })));
+        } else if (d.pls || d.liked || d.playlists) pf.pls.push(...await trParse(t, base));
+        continue;
+      }
+      if (/<plist/.test(t.slice(0, 600))) { const a = trApple(t); if (a) { pf.app = 'Apple Music'; pf.pls.push(...a.pls); } continue; }
+      if (/\.csv$/i.test(base)) {
+        const rows = trCSV(t).filter(x => x.length > 1), body = rows.slice(1);
+        if (/youtube\.com\/channel\//.test(body[0]?.[1] || '')) { pf.app = 'YouTube'; pf.artists.push(...body.filter(x => x[2]).map(x => ({ name: x[2].replace(/ - Topic$/, '') }))); continue; }
+        if (body.length && body.every(x => /^[\w-]{11}$/.test(x[0].trim())) && !/track|titre/i.test(rows[0][0])) {        // Google Takeout : seulement des identifiants
+          pf.app = 'YouTube'; const n = base.replace(/\.csv$/i, '').replace(/[- _](videos?|vidéos?)$/i, '');
+          pf.pls.push({ name: rows[0].length > 2 ? "YouTube Music library" : n, ids: body.map(x => x[0].trim()) }); continue;
+        }
+        if (/^PL[\w-]{10,}$/.test(body[0]?.[0] || '')) continue;                                                   // Takeout : liste des playlists, sans titres
+        if (files.length + ent.length > 2 && !/(track|artist|artiste|titre|title)/i.test(rows[0]?.join(' ') || '')) continue;
+      }
+      pf.pls.push(...await trParse(t, base));
+    } catch (e) { err = typeof e === 'string' ? e : "This file can't be read. Download it again."; }
+  }
+  if (!trCount(pf)) throw err || "Nothing to import in this file";
+  return pf;
+}
+const trLen = p => (p.items || p.tracks || p.ids)?.length ?? p.n ?? 0;
+const trCount = pf => pf.pls.filter(p => p.url || trLen(p)).length + (pf.artists?.length || 0) + (pf.albums?.length || 0) + (pf.shows?.length || 0);
+/** Texte collé -> profil si c'est un lien de profil, sinon playlists */
+async function trRead(txt) {
+  const u = txt.trim().match(/^https?:\/\/\S+$/);
+  if (u && /\/(profile|user)\/|link\.deezer|deezer\.page|spotify\.(link|app)|youtube\.com\/(@|channel\/|c\/)/.test(u[0])) {
+    const res = await fetch('/api/import?url=' + encodeURIComponent(u[0])), d = await res.json().catch(() => ({}));
+    if (!res.ok) throw d.error || "This profile can't be read. It may be private.";
+    if (d.profile) {
+      const pf = { artists: [], albums: [], shows: [], ...d.profile }; if (!trCount(pf)) throw "Nothing public on this profile. Make it public, or import your data file.";
+      if (pf.all > pf.pls.length) pf.note = `${pf.app} only shows ${pf.pls.length} playlists per link. To get everything, import your data file.`;
+      return pf;
+    }
+    if (d.tracks || d.items) return { pls: [d.tracks ? { name: d.name, tracks: d.tracks.map(trClean).filter(Boolean), note: d.note } : { name: d.name, items: d.items, note: d.note }] };
+  }
+  return { pls: await trParse(txt) };
+}
+
+/* ---------- import : par paquets, enregistrés au fur et à mesure (on peut arrêter et reprendre) ---------- */
+const trKeep = job => { try { if (job?.steps.length) store.set('trjob', job); else localStorage.removeItem('aura.trjob'); } catch { try { localStorage.removeItem('aura.trjob'); } catch { } } };
+const trLeft = job => job.steps.reduce((n, s) => n + trLen(s), 0);
+const trImport = pls => trRun({ steps: pls.map(p => ({ k: 'pl', ...p })) });
+async function trRun(job) {
+  if (TR && !TR.end) return toast("An import is already running", 'clock');
+  const T = TR = { had: 0, done: 0, total: trLeft(job), n: 0, extra: {}, miss: [], notes: job.note ? [job.note] : [], made: [], full: !!job.full };
+  if (job.full) trKeep(job);
+  trShow();
+  while (job.steps.length && !T.stop) {
+    const s = job.steps[0]; T.name = s.name;
+    try {
+      if (s.url && !s.items && !s.tracks) {
+        const d = await trNet(async () => { const r = await fetch('/api/import?url=' + encodeURIComponent(s.url)); if (r.ok) return r.json(); if (r.status >= 500) await api('/api/search?n=1&q=' + uid()); return { bad: true }; });      // si même la recherche échoue, c'est Internet
+        if (d.bad) { T.notes.push(`"${s.name}" couldn't be read. It may be private.`); T.total -= s.n || 0; job.steps.shift(); continue; }
+        const was = s.n || 0; delete s.n; if (d.tracks) s.tracks = d.tracks.map(trClean).filter(Boolean); else s.items = d.items || [];
+        T.total += trLen(s) - was; if (d.note) T.notes.push(`${s.name} : ${d.note}`);
+      }
+      while (trLen(s) && !T.stop) {
+        const kind = s.tracks ? 'tracks' : s.ids ? 'ids' : 'items', part = s[kind].slice(0, s.tracks ? 1e5 : s.ids ? 50 : job.full ? 60 : 1e5), base = T.done;
+        const got = await trPart(s, kind, part);
+        if (!got) break;
+        trPut(job, s, got); T.done = base + part.length; s[kind] = s[kind].slice(part.length);
+        if (job.full) trKeep(job); trShow();
+      }
+    } catch (e) { if (!T.stop) { T.stop = 'bug'; logErr('transfert', e); } }
+    if (T.stop) break;
+    job.steps.shift(); if (job.full) trKeep(job);
+  }
+  T.end = true; renderSidebar();
+  if ($('#tr-prog')) trShow();
+  else toast(T.stop && T.stop !== 'user' ? "Transfer paused" : `Import finished: ${T.n} song${T.n > 1 ? 's' : ''}`, T.stop ? 'clock' : 'check', null, { label: "View", fn: transferModal });
   if (route.v === 'library') rerender();
+}
+/** Cherche un paquet. null = arrêté en route (le paquet sera refait à la reprise). */
+async function trPart(s, kind, part) {
+  if (kind === 'tracks') return part;
+  if (kind === 'ids') {
+    const l = (await trNet(() => api('/api/import?ids=' + part.join(',')))).map(trClean).filter(Boolean), by = new Map(l.map(t => [t.id, t]));
+    part.forEach(i => by.has(i) || TR.miss.push({ artist: '', title: `Deleted or private YouTube video (${i})` }));
+    return part.map(i => by.get(i)).filter(Boolean);
+  }
+  const find = { artists: trArtist, albums: trAlbum, shows: trPod }[s.k] || trFind, res = new Array(part.length), miss = [], base = TR.done; let i = 0, ok = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (i < part.length && !TR.stop) {
+      const k = i++; let t; try { t = await find(part[k]); } catch (e) { if (TR.stop) return; }
+      if (t) res[k] = t; else miss.push(part[k]);
+      TR.done = base + ++ok; trShow();
+    }
+  }));
+  if (TR.stop) { TR.done = base; return null; }
+  TR.miss.push(...miss); return res.filter(Boolean);
+}
+const trBare = x => trFold(String(x || '').replace(/\s*[([].*?[)\]]/g, '')) || trFold(x);
+const trArtist = async a => { const r = await trNet(() => mapi(`/api/music/search?q=${encodeURIComponent(a.name)}`)); return (r.artists || []).find(x => trFold(x.name) === trFold(a.name)); };
+const trAlbum = async a => { const r = await trNet(() => mapi(`/api/music/search?q=${encodeURIComponent(`${a.artist} ${a.title}`)}`)), l = (r.albums || []).filter(x => trBare(x.title) === trBare(a.title) && (!a.artist || trFold(x.artist).includes(trFold(a.artist)) || trFold(a.artist).includes(trFold(x.artist)))); return l.find(x => trFold(x.title) === trFold(a.title)) || l[0]; };
+const trPod = async p => { const r = await trNet(() => mapi(`/api/music/podcasts?q=${encodeURIComponent(p.name)}`)); return (r.podcasts || []).find(x => trFold(x.title) === trFold(p.name)); };
+/** Range ce qui a été trouvé, sans doublon et sans rien enlever de ce qui existe déjà. */
+function trPut(job, s, got) {
+  const key = { liked: 'liked', artists: 'follows', albums: 'albums', shows: 'podcasts' }[s.k] || 'playlists', add = (l, m) => { const seen = new Set(l.map(x => x.id)), n = got.filter(x => !seen.has(x.id) && seen.add(x.id)).map(m); l.push(...n); return n.length; };
+  let n = 0, pl = null, made = false; TR.had += got.length;
+  if (key === 'follows') n = add(S.follows, a => ({ id: a.id, name: a.name, thumb: a.thumb }));
+  else if (key === 'albums') n = add(S.albums, a => ({ id: a.id, title: a.title, artist: a.artist, artistId: a.artistId, thumb: a.thumb, year: a.year, type: a.type }));
+  else if (key === 'podcasts') n = add(S.podcasts, p => ({ id: p.id, title: p.title, author: p.author, thumb: p.thumb }));
+  else if (key === 'liked') n = add(S.liked, slim);
+  else {
+    pl = S.playlists.find(p => s.to ? p.id === s.to : job.full && p.name === s.name);
+    if (!pl) { if (!got.length) return; pl = { id: uid(), name: s.name, tracks: [], created: Date.now() }; S.playlists.unshift(pl); made = true; }
+    s.to = pl.id; n = add(pl.tracks, slim);
+  }
+  if (!n && !made) { if (pl && !TR.made.includes(pl)) TR.made.push(pl); return; }
+  try { save(key); } catch {                                    // mémoire du navigateur pleine : on retire ce paquet, le reste est intact
+    if (pl) { pl.tracks.length -= n; if (made) S.playlists.shift(); } else S[key].length -= n;
+    try { save(key); } catch { } TR.stop = 'full'; throw 'full';
+  }
+  if (pl && !TR.made.includes(pl)) TR.made.push(pl);
+  if (key === 'liked' || key === 'playlists') TR.n += n; else TR.extra[key] = (TR.extra[key] || 0) + n;
 }
 function trShow() {
   const el = $('#tr-prog'); if (!el || !TR) return;
   if (!TR.end) {
-    if (!$('.tr-bar', el)) el.innerHTML = "<b></b><div class=\"tr-bar\"><i></i></div><small>You can close this window, the import goes on. Keep Nightloop open.</small>";
-    $('b', el).textContent = `${TR.name || 'Import'} · ${TR.done} / ${TR.total}`; $('i', el).style.width = TR.done / Math.max(1, TR.total) * 100 + '%';
+    if (!$('.tr-bar', el)) {
+      el.innerHTML = `<b></b><div class="tr-bar"><i></i></div><small>You can close this window, the import goes on. Keep Nightloop open.</small>${TR.full ? "<button class=\"btn small\" id=\"tr-stop\">Pause</button>" : ''}`;
+      $('#tr-stop', el)?.addEventListener('click', e => { TR.stop = 'user'; e.target.disabled = true; });
+    }
+    $('b', el).textContent = `${TR.name || 'Import'} · ${TR.done} / ${TR.total}`; $('i', el).style.width = Math.min(100, TR.done / Math.max(1, TR.total) * 100) + '%';
     return;
   }
-  el.innerHTML = `<b>${TR.n ? `✅ ${TR.n} song${TR.n > 1 ? 's' : ''} added` : "No songs found"}</b>
+  const x = TR.extra, more = [[x.follows, 'artiste'], [x.albums, 'album'], [x.podcasts, 'podcast']].filter(e => e[0]).map(([n, w]) => `${n} ${w}${n > 1 ? 's' : ''}`), job = TR.stop && store.get('trjob', null);
+  const why = { net: "The connection dropped. Everything already transferred is kept.", full: "Nightloop has no room for more tracks. Everything already transferred is kept.", bug: "The transfer stopped. Everything already transferred is kept.", user: "Paused. Everything already transferred is kept." }[TR.stop];
+  el.innerHTML = `<b>${TR.n || more.length ? `✅ ${[TR.n ? `${TR.n} song${TR.n > 1 ? 's' : ''}` : '', ...more].filter(Boolean).join(', ')} added` : TR.stop ? "Transfer paused" : TR.had ? "Everything was already there" : "No songs found"}</b>
+    ${why ? `<small>${why}</small>` : ''}${job ? `<button class="btn solid small" id="tr-more">Resume</button>` : ''}
     ${TR.notes.map(n => `<small>${esc(n)}</small>`).join('')}
     ${TR.made.slice(0, 6).map(p => `<button class="btn small" data-tropen="${p.id}">${icon('play')}${esc(p.name)}</button>`).join('')}
-    ${TR.miss.length ? `<details><summary>${TR.miss.length} not found</summary><small>${TR.miss.map(m => esc(m.artist ? `${m.artist} - ${m.title}` : m.title)).join('<br>')}</small></details>` : ''}`;
+    ${TR.miss.length ? `<details><summary>${TR.miss.length} not found</summary><small>${TR.miss.slice(0, 500).map(m => esc(m.name || (m.artist ? `${m.artist} - ${m.title}` : m.title))).join('<br>')}</small></details>` : ''}`;
   $$('[data-tropen]', el).forEach(b => b.onclick = () => { closeModal(); go({ v: 'collection', kind: 'playlist', id: b.dataset.tropen }); });
+  $('#tr-more', el)?.addEventListener('click', () => trRun(job));
 }
+
+/* ---------- choisir ce qu'on transfère ---------- */
+function trChoose(pf) {
+  const pls = pf.pls.filter(p => p.url || trLen(p)).map(p => !p.liked && TR_LIKED.test(fold(p.name)) ? { ...p, liked: true } : p), like = pls.filter(p => p.liked), rest = pls.filter(p => !p.liked);
+  const st = [...like.map(p => ({ ...p, k: 'liked', name: "Liked songs" })), ...[['artists', "Followed artists"], ['albums', 'Albums'], ['shows', 'Podcasts']].filter(([k]) => pf[k]?.length).map(([k, name]) => ({ k, name, items: pf[k] })), ...rest.map(p => ({ ...p, k: 'pl', name: String(p.name || "Imported playlist").slice(0, 80) }))];
+  modal(`<h2>${esc(pf.name ? `Transfer ${pf.name}'s profile` : "Transfer the profile")}</h2><div class="tr-box"><section>
+    <p class="tr-lead">${pf.app ? `Found on ${esc(pf.app)}. ` : ''}Untick what you don't want. Nothing in your library is erased.</p>
+    <div class="tr-list tr-all"><label><input type="checkbox" id="tr-every" checked><span>All</span><small></small></label></div>
+    <div class="tr-list tr-pick">${st.map((s, i) => `<label><input type="checkbox" value="${i}" checked><span>${esc(s.name)}</span><small>${trLen(s) || ''}</small></label>`).join('')}</div>
+    ${pf.note ? `<p class="tr-note">${esc(pf.note)}</p>` : ''}
+    <div class="tr-acts"><button class="btn solid" id="tr-ok">Transfer</button></div><div id="tr-prog"></div></section></div>
+    <div class="row"><button class="btn ghost" data-close>Close</button></div>`, m => {
+    const box = $$('.tr-pick input', m), every = $('#tr-every', m), ok = $('#tr-ok', m), sync = () => { const n = box.filter(b => b.checked).length; every.checked = n === box.length; every.indeterminate = n > 0 && n < box.length; ok.disabled = !n; };
+    every.onchange = () => { box.forEach(b => b.checked = every.checked); sync(); }; box.forEach(b => b.onchange = sync);
+    ok.onclick = () => {
+      const l = box.filter(b => b.checked).map(b => st[b.value]), up = l.filter(s => s.k === 'pl').reverse();              // la dernière créée passe en tête : à l'envers, l'ordre d'origine est gardé
+      $$('.tr-list, .tr-note, .tr-acts, .tr-lead', m).forEach(e => e.remove());
+      trRun({ full: true, app: pf.app || '', steps: [...l.filter(s => s.k !== 'pl'), ...up] });
+    };
+  });
+}
+const TR_HELP = `<details class="tr-help"><summary>Transfer a whole profile</summary><ul>
+  <li><b>Deezer</b> : paste your profile link. It must be public.</li>
+  <li><b>Spotify</b> : the profile link gives 10 public playlists. To get everything, liked songs included, request your "account data" at <b>spotify.com/account/privacy</b>, then choose the ZIP file you get by email here.</li>
+  <li><b>YouTube Music</b> : paste your channel link, or choose the ZIP from <b>takeout.google.com</b> (tick only YouTube).</li>
+  <li><b>Apple Music</b> : on Mac, File, Library, Export Library, then choose that file here.</li></ul></details>`;
 
 /* ---------- fenêtre ---------- */
 function transferModal(only = null) {
   const id = typeof only === 'string' ? only : null;
   const all = [...(S.liked.length ? [{ id: '*', name: "Liked songs", tracks: S.liked }] : []), ...S.playlists.filter(p => p.tracks.length)];
-  modal(`<h2>Transfer playlists</h2><div class="tr-box">
-    <section><h3>Receive</h3><p>Paste a Spotify, Deezer or YouTube link, a friend's code, or an "Artist - Title" list.</p>
+  const job = !id && (!TR || TR.end) && store.get('trjob', null);
+  modal(`<h2>Transfer music</h2><div class="tr-box">
+    ${job && !TR ? `<section id="tr-wait"><h3>Transfer paused</h3><p>${trLeft(job)} item${trLeft(job) > 1 ? 's' : ''}${job.app ? ` from ${esc(job.app)}` : ''} left.</p><div class="tr-acts"><button class="btn solid" id="tr-again">Resume</button><button class="btn ghost" id="tr-drop">Discard</button></div></section>` : ''}
+    <section><h3>Receive</h3><p>Paste a profile or playlist link (Spotify, Deezer, YouTube), a friend's code, or an "Artist - Title" list.</p>
       <textarea id="tr-in" rows="3" spellcheck="false" placeholder="https://open.spotify.com/playlist/…"></textarea>
-      <div class="tr-acts"><button class="btn solid" id="tr-go">Import</button>${STANDALONE ? '' : `<button class="btn" id="tr-file">${icon('folder')}Choose a file</button>`}</div>
+      <div class="tr-acts"><button class="btn solid" id="tr-go">Import</button><button class="btn" id="tr-file">${icon('folder')}Choose a file</button></div>
+      ${TR_HELP}
       <div id="tr-prog"></div></section>
     ${all.length ? `<section><h3>Send to a friend</h3><p>They paste the code in their Nightloop, in the same place.</p>
       <div class="tr-list">${all.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${p.id === id ? 'checked' : ''}><span>${esc(p.name)}</span><small>${p.tracks.length}</small></label>`).join('')}</div>
@@ -166,13 +349,19 @@ function transferModal(only = null) {
       <h3 class="tr-h2">To Spotify, Deezer, Apple Music…</h3><p>Copy the list or ${STANDALONE ? 'colle-la' : "save the file"} to <b>tunemymusic.com</b> (free): it recreates your ticked playlists on the other platform.</p>
       <div class="tr-acts"><button class="btn" id="tr-list">Copy the list</button>${STANDALONE ? '' : `<button class="btn" id="tr-csv">${icon('download')}CSV file</button>`}</div></section>` : ''}
     </div><div class="row"><button class="btn ghost" data-close>Close</button></div>`, m => {
-    const inp = $('#tr-in', m), run = async (txt, f) => {
-      const b = $('#tr-go', m); if (b.disabled) return; b.disabled = true; $('#tr-prog', m).innerHTML = "<small>Reading the playlist…</small>";
-      try { const pls = await trParse(txt, f); inp.value = ''; trImport(pls); } catch (e) { $('#tr-prog', m).innerHTML = `<b class="tr-err">${esc(typeof e === 'string' ? e : "Couldn't read it. Check your connection.")}</b>`; }
+    const inp = $('#tr-in', m), run = async read => {
+      const b = $('#tr-go', m); if (b.disabled) return; if (TR && !TR.end) return toast("An import is already running", 'clock');
+      b.disabled = true; $('#tr-prog', m).innerHTML = "<small>Reading…</small>";
+      try {
+        const pf = await read(); if (!m.isConnected) return;
+        inp.value = ''; if (pf.app || trCount(pf) > 1 || pf.pls[0]?.liked) trChoose(pf); else trImport(pf.pls);
+      } catch (e) { $('#tr-prog', m).innerHTML = `<b class="tr-err">${esc(typeof e === 'string' ? e : "Couldn't read it. Check your connection.")}</b>`; }
       b.disabled = false;
     };
-    $('#tr-go', m).onclick = () => run(inp.value);
-    $('#tr-file', m)?.addEventListener('click', () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.txt,.csv,.json,.m3u,.m3u8,.aura,.nightloop'; i.onchange = async () => run(await i.files[0].text(), i.files[0].name); i.click(); });
+    $('#tr-go', m).onclick = () => run(() => trRead(inp.value));
+    $('#tr-again', m)?.addEventListener('click', () => { $('#tr-wait', m).remove(); trRun(job); });
+    $('#tr-drop', m)?.addEventListener('click', () => { trKeep(null); $('#tr-wait', m).remove(); });
+    $('#tr-file', m).onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; if (!STANDALONE) i.accept = '.zip,.txt,.csv,.json,.xml,.m3u,.m3u8,.aura,.nightloop'; i.onchange = () => i.files.length && run(() => trFiles([...i.files])); i.click(); };
     const picked = () => { const ids = $$('.tr-list input:checked', m).map(i => i.value), l = all.filter(p => ids.includes(p.id)); if (!l.length) toast("Tick at least one playlist", 'close'); return l.map(p => p.id === '*' ? { ...p, name: `${USER}'s liked songs` } : p); };
     $('#tr-copy', m)?.addEventListener('click', async () => {
       const l = picked(); if (!l.length) return;

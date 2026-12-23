@@ -95,11 +95,15 @@ fn answer(q: &Req) -> R {
             Ok(js(if q.arg("src") == "ia" { sources::ia_search(s, n) } else { sources::sc_search(s, n) }.unwrap_or_else(|e| { log!("recherche en plus : {e}"); json!([]) })))
         }
         ("GET", ["api", "import"]) => {
+            if !q.arg("ids").is_empty() {
+                let ids: Vec<&str> = q.arg("ids").split(',').filter(|i| sources::is_yt(i)).take(50).collect();
+                return found(ytmusic::by_ids(&ids).map(Value::from), "titres YouTube")
+            }
             let r = sources::import(q.arg("url").trim()).and_then(|r| if r.yes("yt") { ytmusic::playlist_all(r.s("yt")) } else { Ok(r) });
             match r {
-                Ok(Value::Null) => Err(js(json!({ "error": "Lien non reconnu. Nightloop lit les playlists Spotify, Deezer et YouTube." })).status(400)),
+                Ok(Value::Null) => Err(js(json!({ "error": "Lien non reconnu. Nightloop lit les profils et playlists Spotify, Deezer et YouTube." })).status(400)),
                 Ok(r) => Ok(js(r)),
-                Err(e) => { log!("import : {e}"); Err(js(json!({ "error": "Playlist illisible. Vérifie qu'elle est publique." })).status(502)) }
+                Err(e) => { log!("import : {e}"); Err(js(json!({ "error": "Lien illisible. Vérifie que le profil ou la playlist est public." })).status(502)) }
             }
         }
         ("POST", ["api", "translate"]) => {

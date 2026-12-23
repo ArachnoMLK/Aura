@@ -81,6 +81,14 @@ public class MainActivity extends Activity {
                 camAsk = r;
                 requestPermissions(new String[]{"android.permission.CAMERA"}, 2);
             }
+            /** Choisir des fichiers (export d'une autre appli, à importer). */
+            @Override public boolean onShowFileChooser(WebView v, android.webkit.ValueCallback<android.net.Uri[]> cb, FileChooserParams p) {
+                if (filesAsk != null) filesAsk.onReceiveValue(null);
+                filesAsk = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try { startActivityForResult(i, 7); } catch (Exception e) { filesAsk = null; return false; }
+                return true;
+            }
             @Override public boolean onConsoleMessage(ConsoleMessage m) { android.util.Log.d("AuraJS", m.message()); return true; }
         });
         web.setWebViewClient(new WebViewClient() {
@@ -116,6 +124,20 @@ public class MainActivity extends Activity {
     }
 
     private android.webkit.PermissionRequest camAsk;
+    private android.webkit.ValueCallback<android.net.Uri[]> filesAsk;
+
+    @Override protected void onActivityResult(int code, int res, Intent d) {
+        super.onActivityResult(code, res, d);
+        if (code != 7 || filesAsk == null) return;
+        android.net.Uri[] l = null;
+        if (res == RESULT_OK && d != null) {
+            android.content.ClipData c = d.getClipData();
+            if (c != null) { l = new android.net.Uri[c.getItemCount()]; for (int i = 0; i < l.length; i++) l[i] = c.getItemAt(i).getUri(); }
+            else if (d.getData() != null) l = new android.net.Uri[]{d.getData()};
+        }
+        filesAsk.onReceiveValue(l);
+        filesAsk = null;
+    }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
         if (code != 2 || camAsk == null) return;

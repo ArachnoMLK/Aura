@@ -143,13 +143,53 @@ fn page(url: &str) -> Res<(String, String)> {
     let r = get(url, &[("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0")], 20).map_err(|e| e.to_string())?;
     Ok((r.get_uri().to_string(), String::from_utf8_lossy(&bytes(r, 20 << 20)?).into_owned()))
 }
+/// Lien d'un profil public -> {profile: {app, name, pls: [{name, url, n}], artists, albums}} ; None si ce n'est pas un profil.
+fn profile(url: &str) -> Res<Option<Value>> {
+    if let Some(m) = re!(r"^https?://(?:www\.)?deezer\.com/(?:\w\w(?:-\w\w)?/)?profile/(\d+)").captures(url) {
+        let base = format!("https://api.deezer.com/user/{}", &m[1]);
+        let u = get_json(&base, 15)?;
+        if u.yes("error") { return Err("profil Deezer introuvable".into()) }
+        let list = |k: &str| -> Vec<Value> {
+            let mut l: Vec<Value> = vec![];
+            while l.len() < 2000 { let Ok(p) = get_json(&format!("{base}/{k}?limit=100&index={}", l.len()), 15) else { break }; let d = p.list("data"); l.extend(d.iter().cloned()); if d.is_empty() || !p.yes("next") { break } }
+            l
+        };
+        let mut pls: Vec<Value> = list("playlists").iter().filter(|p| !p.yes("is_loved_track")).map(|p| json!({ "name": p.s("title"), "url": format!("https://www.deezer.com/playlist/{}", p.f("id") as i64), "n": p.f("nb_tracks") as i64 })).collect();
+        let n = get_json(&format!("{base}/tracks?limit=1"), 15).map_or(0, |t| t.f("total") as i64);
+        if n > 0 { pls.insert(0, json!({ "name": "Coups de cœur", "liked": true, "url": format!("https://www.deezer.com/user/{}", &m[1]), "n": n })); }
+        let artists: Vec<Value> = list("artists").iter().map(|a| json!({ "name": a.s("name") })).collect();
+        let albums: Vec<Value> = list("albums").iter().map(|a| json!({ "title": a.s("title"), "artist": a["artist"].s("name") })).collect();
+        return Ok(Some(json!({ "profile": { "app": "Deezer", "name": u.s("name"), "pls": pls, "artists": artists, "albums": albums } })))
+    }
+    if let Some(m) = re!(r"^https?://open\.spotify\.com/(?:intl-\w+/)?user/([^/?#]+)").captures(url) {
+        let p = String::from_utf8_lossy(&bytes(get(&format!("https://open.spotify.com/user/{}", &m[1]), &[("user-agent", "Nightloop")], 20).map_err(|e| e.to_string())?, 20 << 20)?).into_owned();      // à un navigateur récent, Spotify envoie une page vide
+        let b = re!(r#"<script id="initialState" type="text/plain">([^<]*)"#).captures(&p).ok_or("profil Spotify illisible")?[1].to_string();
+        let d: Value = serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(b.trim()).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let u = d.pointer("/entities/items").and_then(|x| x.as_object()).and_then(|x| x.values().find(|v| v["__typename"] == "User")).ok_or("profil Spotify introuvable")?;
+        let l = &u["publicPlaylistsV2"];
+        let pls: Vec<Value> = l.list("items").iter().map(|x| &x["data"]).filter(|x| x.s("uri").starts_with("spotify:playlist:")).map(|x| json!({ "name": x.s("name"), "url": format!("https://open.spotify.com/playlist/{}", &x.s("uri")[17..]) })).collect();
+        return Ok(Some(json!({ "profile": { "app": "Spotify", "name": u.s("name"), "pls": pls, "all": l.f("totalCount") as i64 } })))
+    }
+    if let Some(m) = re!(r"^https?://(?:(?:www|music|m)\.)?youtube\.com/(@[^/?#]+|channel/UC[\w-]+|c/[^/?#]+|user/[^/?#]+)").captures(url) {
+        let r = get(&format!("https://www.youtube.com/{}/playlists", &m[1]), &[("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"), ("cookie", "SOCS=CAI")], 20).map_err(|e| e.to_string())?;
+        let p = String::from_utf8_lossy(&bytes(r, 20 << 20)?).into_owned();
+        let d: Value = serde_json::from_str(&re!(r"(?s)var ytInitialData = (\{.*?\});</script>").captures(&p).ok_or("chaîne YouTube illisible")?[1]).map_err(|e| e.to_string())?;
+        let mut seen = std::collections::HashSet::new();
+        let pls: Vec<Value> = crate::ytmusic::all(&d, "lockupViewModel", 200).into_iter().filter(|x| x.s("contentId").starts_with("PL") && seen.insert(x.s("contentId").to_string()))
+            .map(|x| json!({ "name": x.pointer("/metadata/lockupMetadataViewModel/title/content").and_then(|t| t.as_str()).unwrap_or("Playlist YouTube"), "url": format!("https://www.youtube.com/playlist?list={}", x.s("contentId")) })).collect();
+        let more = if pls.len() >= 30 { pls.len() + 1 } else { pls.len() };
+        return Ok(Some(json!({ "profile": { "app": "YouTube", "name": d.pointer("/metadata/channelMetadataRenderer/title").and_then(|t| t.as_str()).unwrap_or(""), "pls": pls, "all": more } })))
+    }
+    Ok(None)
+}
 /// Lien Spotify ou Deezer -> {name, items} ; lien YouTube -> {yt} ; Null si le lien n'est pas reconnu.
 pub fn import(url: &str) -> Res<Value> {
     let mut url = url.to_string();
     if re!(r"^https://(link\.deezer\.com|deezer\.page\.link|spotify\.link|spotify\.app\.link)/").is_match(&url) {          // liens courts de partage
         let (to, p) = page(&url)?;
-        url = re!(r"https://(?:open\.spotify\.com|www\.deezer\.com)/[\w/-]*(?:playlist|album)/\w+").find(&format!("{to} {p}")).map(|m| m.as_str().into()).unwrap_or_default();
+        url = re!(r"https://(?:open\.spotify\.com|www\.deezer\.com)/[\w/-]*(?:playlist|album|user|profile)/[\w.%-]+").find(&format!("{to} {p}")).map(|m| m.as_str().into()).unwrap_or_default();
     }
+    if let Some(p) = profile(&url)? { return Ok(p) }
     if let Some(m) = re!(r"^https?://open\.spotify\.com/(?:intl-\w+/)?(playlist|album)/(\w+)").captures(&url) {
         let p = page(&format!("https://open.spotify.com/embed/{}/{}", &m[1], &m[2]))?.1;
         let d: Value = serde_json::from_str(&re!(r#"(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>"#).captures(&p).ok_or("page Spotify illisible")?[1]).map_err(|e| e.to_string())?;
@@ -158,7 +198,7 @@ pub fn import(url: &str) -> Res<Value> {
         let note = (items.len() >= 100).then_some("Spotify ne montre que les 100 premiers titres. Pour tout récupérer, exporte la playlist en CSV (exportify.net) et choisis ce fichier ici.");
         return Ok(json!({ "name": if e.yes("name") { e.s("name") } else { "Playlist Spotify" }, "items": items, "note": note }))
     }
-    if let Some(m) = re!(r"^https?://(?:www\.)?deezer\.com/(?:\w\w/)?(playlist|album)/(\d+)").captures(&url) {
+    if let Some(m) = re!(r"^https?://(?:www\.)?deezer\.com/(?:\w\w/)?(playlist|album|user)/(\d+)").captures(&url) {          // user = ses coups de cœur
         let base = format!("https://api.deezer.com/{}/{}", &m[1], &m[2]);
         let d = get_json(&base, 15)?;
         if d.yes("error") { return Err("playlist Deezer illisible".into()) }

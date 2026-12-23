@@ -189,10 +189,16 @@ public final class Api implements Http.Handler {
         }
         if (p.equals("/api/import")) {
             try {
+                if (!nz(r.param("ids")).isEmpty()) {
+                    JsonArray ids = new JsonArray();
+                    for (String i : r.param("ids").split(",")) if (i.matches("[\\w-]{11}") && ids.size() < 50) ids.add(i);
+                    w.json(YtMusic.byIds(ids));
+                    return;
+                }
                 JsonObject o = Importer.read(nz(r.param("url")).trim());
                 if (o != null) { w.json(o); return; }
-                w.json(400, J.o("error", "Lien non reconnu. Nightloop lit les playlists Spotify, Deezer et YouTube."));
-            } catch (Exception e) { pf.log("import " + e); w.json(502, J.o("error", "Playlist illisible. Vérifie qu'elle est publique.")); }
+                w.json(400, J.o("error", "Lien non reconnu. Nightloop lit les profils et playlists Spotify, Deezer et YouTube."));
+            } catch (Exception e) { pf.log("import " + e); w.json(502, J.o("error", "Lien illisible. Vérifie que le profil ou la playlist est public.")); }
             return;
         }
         if (p.equals("/api/translate")) {

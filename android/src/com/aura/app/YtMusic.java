@@ -558,6 +558,26 @@ public final class YtMusic {
     /** Radio « à la YouTube Music » à partir d'un titre. */
     public static JsonArray radio(String vid) throws Exception {
         JsonObject res = call("next", J.o("videoId", vid, "playlistId", "RDAMVM" + vid, "isAudioOnly", true, "tunerSettingValue", "AUTOMIX_SETTING_NORMAL"));
+        return panel(res, vid, 40);
+    }
+
+    /** Titres dont on n'a que les identifiants (export Google Takeout), 50 à la fois. */
+    public static JsonArray byIds(java.util.List<Object> ids) throws Exception {
+        if (ids.isEmpty()) return new JsonArray();
+        JsonArray v = new JsonArray();
+        v.addAll(ids);
+        try { return panel(call("music/get_queue", J.o("videoIds", v)), "", 60); }
+        catch (java.io.IOException e) {                      // une seule vidéo supprimée fait refuser tout le paquet : on l'isole en coupant en deux
+            if (!String.valueOf(e.getMessage()).matches("HTTP 40[04] .*")) throw e;
+            JsonArray out = new JsonArray();
+            if (ids.size() == 1) return out;
+            out.addAll(byIds(ids.subList(0, ids.size() / 2)));
+            out.addAll(byIds(ids.subList(ids.size() / 2, ids.size())));
+            return out;
+        }
+    }
+
+    private static JsonArray panel(Object res, String vid, int max) {
         JsonArray out = new JsonArray();
         for (JsonObject r : J.findAll(res, "playlistPanelVideoRenderer", 60)) {
             String id = J.s(r, "videoId");
@@ -573,7 +593,7 @@ public final class YtMusic {
             String plain = J.text(J.nav(r, "shortBylineText"));
             String mvt = J.s(r, "navigationEndpoint", "watchEndpoint", "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig", "musicVideoType");
             out.add(track(id, J.text(J.nav(r, "title")), artists, plain, album, albumId, seconds(J.text(J.nav(r, "lengthText"))), lastThumb(J.nav(r, "thumbnail")), mvt));
-            if (out.size() >= 40) break;
+            if (out.size() >= max) break;
         }
         return out;
     }
