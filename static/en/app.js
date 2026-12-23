@@ -516,8 +516,6 @@ function upcoming() {
 function smartGaps(n = 1) { const g = P.gaps || (P.gaps = []); while (g.length < n) g.push(Reco.gap(S.settings.smartEvery || 3, !g.length && !P.smartN)); return g; }
 /** la suggestion k s'en va : les titres prévus avant elle passent avant la suivante */
 function smartDrop(k) { const [g] = smartGaps(k + 2).splice(k, 1); P.gaps[k] += g; }
-/** 0 = dans l'esprit de la liste … 1 = loin de ce que tu connais. Monte avec les titres écoutés, redescend quand tu passes une suggestion. */
-const smartFar = () => 1 - Math.exp(-Math.max(0, P.smartN || 0) / 25);
 const smartOn = () => S.settings.shuffle && S.settings.smart && P.list.length >= 4 && !P.list[0]?.ep;
 let smartBusy = false;
 async function loadSmart() {
@@ -528,30 +526,22 @@ async function loadSmart() {
     // graines : le titre en cours, les derniers gardés, et les titres de la liste qui vont le mieux avec le moment
     const yt = t => t && !/^(rs_|sc_|sp_)/.test(t.id), recentIn = (P.back || []).slice(-3).map(x => x.t).filter(t => t && inList.has(t.id)).reverse();
     const favs = rxRank(list.filter(yt), { n: 5, perArtist: 1, explore: .8 }).map(s => s.t);
-    const far = smartFar(), nb = far > .6 ? 2 : far > .3 ? 3 : 5;
-    const seeds = []; for (const t of [P.track, ...recentIn, ...favs]) if (yt(t) && inList.has(t.id) && !seeds.some(x => x.id === t.id) && seeds.length < nb) seeds.push(t);
-    const arts = new Set(list.map(t => Reco.main(t.artist))), known = rxKnown(), m = rxModel(), mine = a => { const y = m.ar.get(a); return !!y && (y.n >= 3 || y.lk > 0); }, listHasVariants = list.some(t => RX_VAR.test(t.title)), same = new Set((P.sugg || []).map(rxSong));
-    const cand = new Map(), step = {}, rel = {}, rest = [];
-    const put = (l, d) => (l || []).forEach((t, pos) => {
-      if (!t?.id || t.ep || inList.has(t.id) || same.has(rxSong(t)) || !listHasVariants && RX_VAR.test(t.title)) return;
-      if (known(t)) return rest.push(t);                                                      // déjà liké ou écouté : seulement s'il n'y a rien d'autre
-      cand.set(t.id, t); step[t.id] = Math.min(step[t.id] ?? 9, d); rel[t.id] = Math.min(.5, (rel[t.id] || 0) + .12 + Math.max(0, .15 - pos / 160));
-    });
-    const hop = (ls, ok, n) => Promise.all(rxDraw(ls.flatMap(x => x || []).filter(t => yt(t) && !t.ep && ok(Reco.main(t.artist))), n).map(t => rxWait(radio(t.id))));
-    const [near, finds] = await Promise.all([Promise.all(seeds.map(t => rxWait(radio(t.id)))), far < .7 ? rxWait(rxFinds(list, { albums: 1, feats: 2, deep: 1 }), 9000) : null]);
-    near.forEach(l => put(l, 0)); put(finds?.l, .3);
-    if (far > .15) {                                                                         // plus tu écoutes, plus on part de voisin en voisin, loin de la liste puis de tes artistes
-      const l2 = await hop(near, a => !arts.has(a), 2); l2.forEach(l => put(l, 1.2));
-      if (far > .5) { const l3 = await hop(l2, a => !arts.has(a) && !mine(a), 3); l3.forEach(l => put(l, 2.4)); }
-    }
+    const seeds = []; for (const t of [P.track, ...recentIn, ...favs]) if (yt(t) && !seeds.some(x => x.id === t.id) && seeds.length < 5) seeds.push(t);
+    const radios = await Promise.all(seeds.map(t => rxWait(radio(t.id))));
     if (P.list !== list) return;
-    const now = rxNowS();
-    for (const [id, t] of cand) {
-      const a = Reco.main(t.artist), fam = arts.has(a) ? 1 : mine(a) ? .6 : 0;       // artiste de la liste, artiste connu, inconnu
-      rel[id] += .5 - .5 * Math.abs(step[id] - far * 2.4) + (fam - .5) * (1 - 2 * far) - far * 1.8 * Math.max(0, m.artAff(a, now));
-    }
-    const pick = rxRank([...cand.values()].filter((t, i, l) => l.findIndex(x => rxSong(x) === rxSong(t)) === i), { n: 6, perArtist: far > .3 ? 1 : 2, rel });
-    const mix = (pick.length ? pick : rxRank(rest, { n: 6, perArtist: 2 })).map(s => ({ ...slim(s.t), sugg: true }));
+    const variantRe = /\b(remix|live|sped ?up|slowed|nightcore|karaok|instrumental|cover|8d|reverb)\b/i, listHasVariants = list.some(t => variantRe.test(t.title));
+    const cand = new Map(), rel = {}, had = new Set([...list, ...(P.sugg || []), P.track, ...P.back.slice(-40).map(b => b.t)].filter(Boolean).map(rxSong));   // déjà dans la liste, déjà prévu ou tout juste entendu
+    radios.forEach(res => (res || []).forEach((t, pos) => {
+      if (!t?.id || inList.has(t.id) || t.ep || had.has(rxSong(t))) return;
+      if (!listHasVariants && variantRe.test(t.title)) return;
+      cand.set(t.id, t); rel[t.id] = (rel[t.id] || 0) + .35 + Math.max(0, .3 - pos / 80);   // proche de plusieurs titres de la liste = dans l'esprit
+    }));
+    // et tes propres sons du moment qui vont avec cette liste (« Pour toi » ne montre plus que des découvertes : on part de ta bibliothèque)
+    const arts = new Set(list.map(t => Reco.main(t.artist)));
+    for (const s of rxRank([...libPool().values()], { n: 20, perArtist: 2 })) if (!had.has(rxSong(s.t)) && !cand.has(s.t.id) && !s.t.ep) { cand.set(s.t.id, s.t); rel[s.t.id] = (rel[s.t.id] || 0) + (arts.has(Reco.main(s.t.artist)) ? .3 : .12); }
+    const best = rxRank([...cand.values()].filter((t, i, l) => l.findIndex(x => rxSong(x) === rxSong(t)) === i), { n: 60, perArtist: 2, fresh: .7, rel }), known = rxKnown(), neufs = best.filter(s => !known(s.t)).slice(0, 14);
+    // au moins une suggestion sur deux est un son nouveau (s'il y en a assez), le reste vient de ce que tu aimes déjà
+    const mix = Reco.weave(neufs, best.filter(s => known(s.t)).slice(0, neufs.length ? Math.min(12, neufs.length) : 12)).map(s => ({ ...slim(s.t), sugg: true }));
     P.sugg = [...(P.sugg || []), ...mix].slice(0, 30);
     refreshRightPanel();
   } finally { smartBusy = false; if (P.list !== list) setTimeout(loadSmart, 0); }   // la liste a changé pendant la recherche : on recommence pour la nouvelle
@@ -603,8 +593,7 @@ function next({ auto = false } = {}) {
   RX.why = auto ? RX.why || 'a' : RX.why === 'c' ? 'c' : 'n';
   if (P.user.length) { pushBack(); P.cur = 'user'; return playTrack(P.user.shift(), { fade }); }
   if (smartOn()) {
-    const at = E.a.currentTime || 0;
-    if (auto || at > 35) P.smartN = (P.smartN || 0) + 1; else if (P.cur === 'sugg') P.smartN = Math.max(0, (P.smartN || 0) - 10);      // suggestion passée : on se rapproche de la liste
+    P.smartN = (P.smartN || 0) + 1; if (!P.sugg?.length) loadSmart();
     const g = smartGaps(), more = P.pos + 1 < P.order.length || S.settings.repeat === 'all';
     if (g[0] > 0) { if (more) g[0]--; }
     else if (P.sugg?.length && more) { g.shift(); const sg = P.sugg.shift(); if (P.sugg.length < 3) loadSmart(); pushBack(); P.cur = 'sugg'; return playTrack(sg, { fade }); }
@@ -868,7 +857,7 @@ function persistSession() {
   // on garde la suite réelle de lecture (50 avant, 150 après) dans l'ordre : l'ordre reste valable au redémarrage
   const from = Math.max(0, P.pos - 50), seq = P.order.slice(from, P.pos + 151).map(i => P.list[i]).filter(Boolean);
   store.set('session', { track: P.track, list: seq, order: seq.map((_, i) => i), pos: Math.min(P.pos - from, seq.length - 1), ctxName: P.ctxName, ctxRoute: P.ctxRoute || null, t: E.a.currentTime || 0,
-    user: P.user.slice(0, 200).map(slim), sugg: (P.sugg || []).slice(0, 30).map(slim), cur: P.cur, smartN: P.smartN || 0, gaps: (P.gaps || []).slice(0, 30), hand: !!P.hand });
+    user: P.user.slice(0, 200).map(slim), sugg: (P.sugg || []).slice(0, 30).map(slim), cur: P.cur, smartN: P.smartN || 0, gaps: (P.gaps || []).slice(0, 30), hand: !!P.hand, sv: 2 });
 }
 setInterval(() => P.track && !P.paused && !JR && !remoteDev() && persistSession(), 5000);
 addEventListener('pagehide', () => P.track && !JR && !remoteDev() && persistSession());   // un titre joué sur un autre appareil n'est pas sauvegardé ici
@@ -879,7 +868,7 @@ function restoreSession() {
   let order = (s.order || []).filter(i => list[i]);                 // anciennes sessions : indices hors de la liste
   if (!order.length) order = list.map((_, i) => i);
   let pos = order.findIndex(i => list[i]?.id === s.track.id); if (pos < 0) pos = 0;
-  Object.assign(P, { list, order, pos, ctxName: s.ctxName || '', ctxRoute: s.ctxRoute || null, track: s.track, user: (s.user || []).filter(t => t?.id && t.title), sugg: (s.sugg || []).filter(t => t?.id), cur: s.cur || 'list', smartN: s.smartN || 0, gaps: (s.gaps || []).filter(x => x >= 0), hand: !!s.hand });
+  Object.assign(P, { list, order, pos, ctxName: s.ctxName || '', ctxRoute: s.ctxRoute || null, track: s.track, user: (s.user || []).filter(t => t?.id && t.title), sugg: s.sv === 2 ? (s.sugg || []).filter(t => t?.id) : [], cur: s.cur || 'list', smartN: s.smartN || 0, gaps: (s.gaps || []).filter(x => x >= 0), hand: !!s.hand });
   S._resumeAt = s.t || 0;
   renderNowPlaying(true);
   getColors(s.track).then(applyColors);
@@ -1986,7 +1975,7 @@ function viewSettings(v) {
       <div class="set-row"><div class="lab"><b>Crossfade</b><small>Tracks flow into each other with no gap. This is the longest the mix can last.</small></div><div class="slider" id="set-xf"><div class="fill"></div><div class="knob"></div></div><span class="val" id="xf-val">${st.crossfade ? st.crossfade + ' s' : 'Off'}</span></div>
       ${st.crossfade ? `<div class="set-row"><div class="lab"><b>Crossfade style</b><small>Smart: Nightloop listens to the end of a track and the start of the next one, removes silences, lines up the beat when tempos are close and leaves albums untouched. Simple: always the same crossfade.</small></div><button class="btn small" id="xf-demo">Try it</button><div class="seg" id="xf-seg">${[['', "Smart"], ['simple', 'Simple']].map(([k, l]) => `<button data-xfs="${k}" class="${(st.xfStyle || '') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       <div class="set-row"><div class="lab"><b>Shuffle play</b><small>The shuffle button also switches between modes. Smart shuffle slips matching songs between yours, marked ${icon('sparkle')}.</small></div><div class="seg" id="shuf-seg">${[['off', "Off"], ['on', "Shuffle"], ['smart', "Smart"]].map(([k, l]) => `<button data-shuf="${k}" class="${(st.shuffle ? st.smart ? 'smart' : 'on' : 'off') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-      ${st.shuffle && st.smart ? `<div class="set-row"><div class="lab"><b>Suggestions</b><small>They come at unexpected moments. The longer you listen, the further they drift from your habits; skip one and they come closer again.</small></div><div class="seg" id="smart-seg">${[[2, "Often"], [3, "Sometimes"], [5, "Rarely"]].map(([k, l]) => `<button data-every="${k}" class="${(st.smartEvery || 3) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
+      ${st.shuffle && st.smart ? `<div class="set-row"><div class="lab"><b>Suggestions</b><small>Songs close to your list and your taste, arriving at unexpected moments.</small></div><div class="seg" id="smart-seg">${[[2, "Often"], [3, "Sometimes"], [5, "Rarely"]].map(([k, l]) => `<button data-every="${k}" class="${(st.smartEvery || 3) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}
       ${sw('autoplay', "Automatic radio", "When the queue ends, Nightloop carries on with similar songs.")}
       ${!IS_LAN && !STANDALONE ? `<div class="set-row"><div class="lab"><b>Show in Discord</b><small>Your friends see "Listening to Nightloop" with the song, artist, cover and progress (Discord open on this PC). Nothing is shown when paused.</small></div><button class="switch ${st.discord !== false ? 'on' : ''}" id="dc-sw"></button></div>` : ''}
       ${!IS_LAN && !STANDALONE ? `<div class="set-row"><div class="lab"><b>Global shortcuts</b><small>Anywhere in Windows, even with the window hidden: Ctrl+Alt+P (or Space) play/pause, Ctrl+Alt+→ / ← next/previous song, Ctrl+Alt+↑ / ↓ volume, Ctrl+Alt+L like.</small></div><button class="switch ${st.hotkeys !== false ? 'on' : ''}" id="hk-sw"></button></div>` : ''}

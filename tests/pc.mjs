@@ -182,7 +182,7 @@ if (!only || only.includes('a')) {
   await js(`S.liked = []; save('liked'); setShuffleMode('smart'); playList(TT.slice(0, 10), 0, 'Ma playlist'); 1`);
   check('des suggestions arrivent', await until(`P.sugg.length > 0`, 25000), await js(`P.sugg.length + ' suggestions | smartOn ' + smartOn() + ' busy ' + smartBusy + ' list ' + P.list.length + ' sh ' + S.settings.shuffle + S.settings.smart + ' off ' + OFFLINE`));
   check('elles sont glissées dans la file', await js(`upcoming().slice(0, 8).filter(t => t.sugg).length >= 1`), await js(`upcoming().slice(0, 12).map(t => t.sugg ? '✦' : '·').join('')`));
-  check('jamais un son liké ou déjà lancé', await js(`(() => { const k = rxKnown(); return P.sugg.every(t => !k(t)); })()`));
+  check('jamais un son déjà dans la liste, ni deux fois le même', await js(`(() => { const l = new Set(P.list.map(t => t.id)), s = P.sugg.map(rxSong); return P.sugg.every(t => !l.has(t.id)) && new Set(s).size === s.length; })()`));
   const gaps = await js(`(() => { const l = e => Array.from({ length: 4000 }, () => Reco.gap(e)), m = x => x.reduce((a, b) => a + b, 0) / x.length; return { m: [2, 3, 5].map(e => m(l(e))), d: new Set(l(3)).size, first: Array.from({ length: 500 }, () => Reco.gap(3, true)).every(x => x >= 1) }; })()`);
   check('moments imprévisibles, mais le bon rythme en moyenne', gaps.d >= 6 && gaps.first && [2, 3, 5].every((e, i) => Math.abs(gaps.m[i] - e) < .5), JSON.stringify(gaps));
   const ordre = []; const prevu = await js(`P.gaps = [1, 0, 2, 1, 3, 2]; upcoming().slice(0, 6).map(t => t.id)`);
@@ -190,10 +190,9 @@ if (!only || only.includes('a')) {
   check('la file affichée est bien celle qui se joue', JSON.stringify(ordre) === JSON.stringify(prevu), ordre.join() + ' / ' + prevu.join());
   const av = await js(`(() => { const n = P.track.id, u = upcoming().slice(0, 4).map(t => t.id); return { n, u }; })()`); await js(`prev({ force: true }); 1`); await sleep(500);
   check('retour en arrière : la suite prévue ne change pas', await js(`JSON.stringify(upcoming().slice(0, 4).map(t => t.id))`) === JSON.stringify([av.n, ...av.u.slice(0, 3)]));
-  const far = await js(`[0, 10, 25, 60].map(n => { P.smartN = n; return +smartFar().toFixed(2); })`); check('la distance monte avec l’écoute', far[0] === 0 && far[1] < far[2] && far[2] < far[3] && far[3] > .85, far.join());
-  const loin = {}; for (const n of [0, 60]) { await js(`P.smartN = ${n}; P.sugg = []; P.gaps = []; loadSmart(); 1`); await until(`!smartBusy && P.sugg.length > 0`, 30000); loin[n] = await js(`(() => { const a = new Set(P.list.map(t => Reco.main(t.artist))); return { l: P.sugg.map(t => t.artist), dans: P.sugg.filter(t => a.has(Reco.main(t.artist))).length / P.sugg.length }; })()`); }
-  check('longue écoute : on quitte les artistes de la liste', loin[60].dans === 0 && loin[60].l.length >= 3, `début : ${loin[0].l.join(' | ')}  → après 60 sons : ${loin[60].l.join(' | ')}`);
-  await js(`P.smartN = 30; P.cur = 'sugg'; E.a.currentTime = 0; next(); 1`); check('suggestion passée : on se rapproche', await js(`P.smartN === 20`)); await sleep(600);
+  const pres = {}; for (const n of [0, 60]) { await js(`playList(TT.slice(0, 10), 0, 'Ma playlist'); P.smartN = ${n}; P.sugg = []; P.gaps = []; loadSmart(); 1`); await until(`!smartBusy && P.sugg.length > 0`, 30000); pres[n] = await js(`(async () => { const v = new Set([...libPool().values()].map(rxSong)); for (const l of await Promise.all(P.list.map(t => radio(t.id).catch(() => [])))) l.forEach(t => v.add(rxSong(t))); return { n: P.sugg.length, ok: P.sugg.filter(t => v.has(rxSong(t))).length, l: P.sugg.map(t => t.artist) }; })()`); }
+  check('au début ou après 60 sons : chaque suggestion est voisine d’un titre de la liste', [0, 60].every(n => pres[n].n >= 3 && pres[n].ok === pres[n].n), [0, 60].map(n => `${pres[n].ok}/${pres[n].n} ${pres[n].l.join(' | ')}`).join('  → '));
+  await js(`P.sugg = []; next(); 1`); check('plus de suggestion : il en recherche', await until(`P.sugg.length > 0`, 25000));
   await js(`P.gaps = [1, 2, 2]; 1`);
   for (let i = 0; i < 4 && !(await js(`P.cur === 'sugg'`)); i++) { await js('next(); 1'); await sleep(900); }
   check('une suggestion se joue, marquée d\'une étoile', await js(`P.cur === 'sugg' && !!document.querySelector('#pl-title .sg-mark')`), await js(`P.track.title`));
