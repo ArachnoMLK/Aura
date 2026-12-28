@@ -1336,7 +1336,7 @@ function clearQueue() {
   toast('File d\'attente vidée', 'trash', null, { label: 'Annuler', fn: () => { Object.assign(P, snap); persistSession(); refreshRightPanel(); reportState(); } });
 }
 function refreshRightPanel(anim) {
-  if (qDrag) { qDrag.late = true; return; }                  // un son est en train d'être déplacé : on redessinera après
+  if (qDrag || qSwipe) { (qDrag || qSwipe).late = true; return; }                  // un son est en train d'être déplacé ou retiré : on redessinera après
   if (!document.body.classList.contains('rp-open')) return;
   const b = $('#rp-body'), t = P.track;
   if (b.scrollTop < 1500) rpN = 60;
@@ -1392,7 +1392,7 @@ async function queueCheck() {
       if (!r || !['ok', 'gone', 'filtered'].includes(r.state)) continue;   // réseau, YouTube qui limite, erreur passagère : on ne juge pas
       const st = r.state === 'ok' ? 'ok' : r.state, was = qBad(t.id);
       QCHK.set(t.id, { st, at: Date.now() });
-      if (qDrag) qDrag.late = true; else if (qBad(t.id) !== was) $$(`#rp-q .mini-row[data-id="${t.id}"]`).forEach(row => { const i = +row.dataset.q; row.outerHTML = miniRow(t, i); });
+      if (qDrag || qSwipe) (qDrag || qSwipe).late = true; else if (qBad(t.id) !== was) $$(`#rp-q .mini-row[data-id="${t.id}"]`).forEach(row => { const i = +row.dataset.q; row.outerHTML = miniRow(t, i); });
     }
   } finally { qChkBusy = false; }
 }
@@ -1436,13 +1436,28 @@ function moveInQueue(from, to) {
   P.user = user; P.hand = true;                                                                // ordre choisi à la main : l'appli ne le réarrange plus
   persistSession(); refreshRightPanel(); reportState(); if (window.AuraNative) nativePlan();
 }
+/** Retire un son à venir (croix, ou ligne glissée vers la gauche). « Annuler » le remet à sa place, même si la lecture a avancé entre-temps. */
+let rmToast = null;                                                                            // un seul message à la fois : empilés, ils couvriraient la file
 function removeFromQueue(i) {
-  if (viaRemote('queue-remove', { i })) { if (M?.up) { M.up.splice(i, 1); refreshRightPanel(); } return; }
-  reportState();
-  if (i < P.user.length) P.user.splice(i, 1);
-  else if (upcoming()[i]?.sugg) { const t = upcoming()[i], k = P.sugg.indexOf(t); if (k >= 0) { smartDrop(k); P.sugg = P.sugg.filter(x => x !== t); } }
-  else { const t = upcoming()[i]; const idx = P.list.indexOf(t); const op = P.order.indexOf(idx); if (op > P.pos) P.order.splice(op, 1); }
-  refreshRightPanel();
+  const said = back => { if (FORCE_LOCAL) return; rmToast?.(); rmToast = toast('Retiré de la file d\'attente', 'trash', null, back && { label: 'Annuler', fn: back }); };
+  const s = $('#rp-body')?.scrollTop || 0, show = () => { refreshRightPanel(); if (rpTab === 'queue' && $('#rp-body')) $('#rp-body').scrollTop = s; };
+  if (viaRemote('queue-remove', { i })) { if (M?.up) { M.up.splice(i, 1); show(); } return said(); }
+  const up = upcoming(), t = up[i]; if (!t) return;
+  const list = P.list, done = () => { persistSession(); show(); reportState(); if (window.AuraNative) nativePlan(); }; let back;
+  if (i < P.user.length) {
+    const nx = P.user[i + 1]; P.user.splice(i, 1);
+    back = () => { const k = P.user.indexOf(nx); P.user.splice(k >= 0 ? k : P.user.length, 0, t); };
+  } else if (t.sugg) {
+    const k = P.sugg.indexOf(t); if (k < 0) return; const g = smartGaps(k + 2)[k];
+    smartDrop(k); P.sugg = P.sugg.filter(x => x !== t);
+    back = () => { if (!smartOn()) return P.user.push({ ...t, sugg: undefined }); const n = Math.min(k, P.sugg.length), w = Math.min(g, smartGaps(n + 1)[n]); P.gaps[n] -= w; P.gaps.splice(n, 0, w); P.sugg.splice(n, 0, t); };
+  } else {
+    const x = P.list.indexOf(t), op = P.order.indexOf(x); if (op < 0 || op === P.pos) return;
+    const nx = P.order[op + 1], past = op < P.pos;                                           // « répéter la file » : la suite reprend au début de la liste
+    P.order.splice(op, 1); if (past) P.pos--;
+    back = () => { if (P.order.includes(x)) return; const n = P.order.indexOf(nx), at = n < 0 ? P.order.length : n; if (past && at <= P.pos) { P.order.splice(at, 0, x); P.pos++; } else P.order.splice(Math.max(at, P.pos + 1), 0, x); };
+  }
+  done(); said(() => { if (P.list === list) back(); else P.user.push({ ...t, sugg: undefined }); done(); });
 }
 
 /* ============================ ROUTEUR & VUES ============================ */

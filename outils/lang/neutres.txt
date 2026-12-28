@@ -225,3 +225,6 @@ Apple Music
 spotify.com/account/privacy
 takeout.google.com
 .tr-list, .tr-note, .tr-acts, .tr-lead
+transform .2s ease-out
+width .2s ease-out
+sw-tag rm

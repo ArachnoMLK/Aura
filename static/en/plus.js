@@ -114,36 +114,46 @@ function carousel(el, { html, width, cls, tilt = 0 }) {
 const coverGhost = t => `<div class="cover big">${t?.thumb ? `<img class="wide loaded" src="${esc(t.sq ? hiRes(t.thumb) : t.thumb)}" alt="">` : icon('music')}</div>`;
 const barGhost = t => t ? `${coverHTML(t)}<div class="pl-meta"><div class="pl-title">${esc(t.title)}</div><div class="pl-artist">${esc(t.artist)}</div></div>` : `<div class="pl-meta"><div class="pl-title">…</div></div>`;
 
-/* ---------- glisser une ligne vers la droite : ajouter à la file d'attente ---------- */
+/* ---------- glisser une ligne vers la droite : ajouter à la file d'attente ; dans la file, vers la gauche : l'en retirer ---------- */
+let qSwipe = null;
 function rowSwipe() {
   let r = null;
-  const track = el => el.dataset.h ? lastPlayed().find(x => x.id === el.dataset.id) : lists[el.dataset.ctx]?.tracks[+el.dataset.i];
+  const track = el => el.closest('#rp-q') ? lists.rpq?.tracks[+el.dataset.q] : el.dataset.h ? lastPlayed().find(x => x.id === el.dataset.id) : lists[el.dataset.ctx]?.tracks[+el.dataset.i];
   const end = ok => {
-    if (!r) return; const { el, box, tag, on, t } = r; r = null;
+    if (!r) return; const d = r, { el, box, tag, on, t } = r; r = null;
     if (!on) return;
     swipeEat = performance.now() + 400;
+    if (d.q) {                                                                          // file d'attente : la ligne sort par la gauche, puis les autres remontent
+      el.style.transition = 'transform .2s ease-out'; el.style.transform = ok ? 'translateX(-105%)' : ''; tag.style.transition = 'width .2s ease-out'; tag.style.width = ok ? '100%' : '0px';
+      return void setTimeout(() => {
+        box.remove(); el.classList.remove('swq'); el.style.transition = ''; qSwipe = null;
+        const up = remoteDev() ? M?.up || [] : upcoming(), k = up.indexOf(t), i = k >= 0 ? k : up.findIndex(x => x.id === t.id);      // la file a pu avancer pendant le geste
+        if (ok && i >= 0) removeFromQueue(i); else if (ok || d.late) refreshRightPanel();
+      }, 210);
+    }
     el.style.transition = 'transform .3s cubic-bezier(.3,1.4,.5,1)'; el.style.transform = ''; tag.style.transition = 'width .25s'; tag.style.width = ok ? '100%' : '0px'; box.classList.add('out');
     setTimeout(() => { box.remove(); el.style.transition = ''; el.classList.remove('swq'); }, 300);
     if (ok) swipeAct()[2]?.(t);
   };
   document.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse' || r || !swipeAct()[2] || e.target.closest('button, input, .slider')) return;
-    const el = e.target.closest('.trow[data-ctx], .ep-row[data-ctx], .mini-row[data-h]'); if (!el || el.closest('#ctx-menu')) return;
-    r = { el, id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
+    if (e.pointerType === 'mouse' || r || qSwipe || e.target.closest('button, input, .slider')) return;
+    const q = e.target.closest('#rp-q .mini-row'), el = q || swipeAct()[2] && e.target.closest('.trow[data-ctx], .ep-row[data-ctx], .mini-row[data-h]'); if (!el || el.closest('#ctx-menu')) return;
+    r = { el, q: !!q, t: q && track(q), id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
   }, { passive: true });
   document.addEventListener('pointermove', e => {
-    if (!r || e.pointerId !== r.id) return; const dx = e.clientX - r.x, dy = e.clientY - r.y;
+    if (!r || e.pointerId !== r.id) return; const dx = (e.clientX - r.x) * (r.q ? -1 : 1), dy = e.clientY - r.y;
     if (!r.on) {
       if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) || dx < -12) { r = null; return; }
       if (dx < 14 || dx < Math.abs(dy) * 1.5) return;
-      r.t = track(r.el); if (!r.t?.id) { r = null; return; }
-      const b = r.el.getBoundingClientRect(); r.on = true; r.w = b.width; r.el.classList.add('swq');
-      r.tag = document.createElement('div'); r.tag.className = 'sw-tag'; r.tag.innerHTML = `${icon(swipeAct()[1])}<span>${swipeAct()[0]}</span>`;
+      if (r.q && !r.el.isConnected) { const l = lists.rpq?.tracks || [], k = l.indexOf(r.t), n = k >= 0 ? k : l.findIndex(x => x.id === r.t?.id); r.el = $(`#rp-q .mini-row[data-q="${n}"]`); if (!r.el) { r = null; return; } }      // la file s'est redessinée sous le doigt
+      r.t = r.q ? r.t : track(r.el); if (!r.t?.id) { r = null; return; }
+      const b = r.el.getBoundingClientRect(); r.on = true; r.w = b.width; r.el.classList.add('swq'); if (r.q) qSwipe = r;
+      r.tag = document.createElement('div'); r.tag.className = r.q ? 'sw-tag rm' : 'sw-tag'; r.tag.innerHTML = r.q ? `<span>Remove</span>${icon('trash')}` : `${icon(swipeAct()[1])}<span>${swipeAct()[0]}</span>`;
       const box = document.createElement('div'); box.className = 'sw-box'; box.style.cssText = `left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px`; box.appendChild(r.tag); document.body.appendChild(box); r.box = box;
     }
     const x = Math.max(0, dx > 110 ? 110 + (dx - 110) * .35 : dx), far = dx > 90;
     if (far !== !!r.far) { r.far = far; r.tag.classList.toggle('go', far); if (far) navigator.vibrate?.(12); }
-    r.el.style.transition = 'none'; r.el.style.transform = `translateX(${x}px)`; r.tag.style.width = x + 'px';
+    r.el.style.transition = 'none'; r.el.style.transform = `translateX(${r.q ? -x : x}px)`; r.tag.style.width = x + 'px';
   }, { passive: true });
   document.addEventListener('pointerup', e => { if (r && e.pointerId === r.id) end(!!r.far); }, { passive: true });
   document.addEventListener('pointercancel', e => { if (r && e.pointerId === r.id) end(false); }, { passive: true });
