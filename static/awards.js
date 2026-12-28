@@ -29,7 +29,7 @@ const AWARDS = [
 ];
 const FRAMES = [['', 'Aucun', 0], ['neon', 'Néon', 2], ['gold', 'Or', 5], ['aurora', 'Aurore', 8], ['fire', 'Flammes', 12], ['diamond', 'Diamant', 16],
   ['galaxy', 'Galaxie', 20], ['rainbow', 'Arc-en-ciel', 25], ['holo', 'Hologramme', 30], ['legend', 'Légende', 40],
-  ['crown', 'Roi des jeux', 0, () => stat('gw') >= 20, '20 victoires en ligne'], ['pioneer', 'Pionnier', 0, () => pioneer(), 'Là avant la 1.60']];
+  ['crown', 'Roi des jeux', 0, () => stat('gw') >= 20, '20 victoires en ligne'], ['pioneer', 'Pionnier', 0, () => pioneer(), 'Là avant la 2.0']];
 /* titres gagnés en montant de niveau (en plus de ceux des succès) */
 const LVL_TITLES = /*fr*/[[5, 'Habitué'], [10, 'Passionné'], [15, 'Vétéran'], [20, 'Virtuose'], [30, 'Légende vivante'], [40, 'Mythe']];
 /* ---------- Pionnier : les profils qui utilisaient Nightloop avant la 1.60 ----------

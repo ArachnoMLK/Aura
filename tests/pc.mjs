@@ -119,8 +119,7 @@ if (!only || only.includes('j')) {
 }
 if (!only || only.includes('h')) {
   console.log('\n— Succès : récompenses de niveau et cadre Pionnier');
-  check('les profils d’avant la 1.60 sont Pionniers', await until(`pioneer()`, 15000), await js(`NEWS[0].v + ' xpio=' + stat('xpio')`));
-  check('un message de remerciement, une seule fois', await js(`store.get('pioSeen', false) === true`));
+  check('un profil neuf n’est plus Pionnier depuis la 2.0', await js(`!pioneer()`)); await js(`statBump('xpio', 1); 1`);
   await js(`go({ v: 'awards' }); 1`); await sleep(900);
   check('cadre « Pionnier » disponible', await js(`!!document.querySelector('[data-fr="pioneer"]:not([disabled])')`));
   check('titre « Pionnier » disponible', await js(`!!document.querySelector('[data-ti="Pionnier"]')`));
@@ -129,6 +128,10 @@ if (!only || only.includes('h')) {
   check('ce que débloque chaque niveau est connu', await js(`JSON.stringify([rewardsAt(12), rewardsAt(20), rewardsAt(40)])`) === JSON.stringify([[{ k: 'Cadre', n: 'Flammes' }, { k: 'Visualiseur plein écran', n: 'Ondes' }], [{ k: 'Cadre', n: 'Galaxie' }, { k: 'Titre', n: 'Virtuose' }], [{ k: 'Cadre', n: 'Légende' }, { k: 'Titre', n: 'Mythe' }]]), await js(`JSON.stringify([rewardsAt(12), rewardsAt(20), rewardsAt(40)])`));
   await js(`document.querySelector('[data-fr="pioneer"]').click(); 1`); await sleep(500);
   check('choisir le cadre Pionnier : il s’affiche sur l’avatar', await js(`S.stats.p.frame === 'pioneer' && !!document.querySelector('.aw-top .fr-pioneer')`));
+  for (const [nom, on, off] of [['Windows sans animations', () => cmd('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }), () => cmd('Emulation.setEmulatedMedia', { features: [] })], ['mode performance', () => js(`document.body.classList.add('perf'); 1`), () => js(`document.body.classList.remove('perf'); 1`)], ['mode calme', () => js(`document.body.classList.add('calm'); 1`), () => js(`document.body.classList.remove('calm'); 1`)]]) {
+    await on(); await sleep(400); const vus = await js(`[...document.querySelectorAll('.aw-fr [class*="fr-"]')].map(e => [/fr-\\w+/.exec(e.className)[0], getComputedStyle(e).boxShadow.split('rgb').length - 1])`);
+    check(`${nom} : tous les cadres ont leur anneau`, vus?.length >= 11 && vus.every(v => v[1] >= 3), JSON.stringify(vus)); await js(`document.querySelector('.aw-fr').scrollIntoView({ block: 'center' }); 1`); await sleep(200); await shot('cadres-' + nom.split(' ')[1]); await off();
+  }
   await js(`document.querySelector('[data-ti="Pionnier"]').click(); 1`); await sleep(500);
   check('choisir le titre Pionnier', await js(`S.stats.p.title === 'Pionnier' && /Pionnier · Niveau/.test(document.querySelector('.aw-id p').textContent)`));
   await js(`(() => { const c = S.stats.c[DEV.id]; c.sec = (c.sec || 0) + 6e6; })(); LOG = []; awardsCheck(); 1`); await sleep(1500);

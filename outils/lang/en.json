@@ -371,7 +371,7 @@
 "Légende": "Legend",
 "20 victoires en ligne": "20 online wins",
 "Pionnier": "Pioneer",
-"Là avant la 1.60": "Here before 1.60",
+"Là avant la 2.0": "Here before 2.0",
 "Habitué": "Regular",
 "Passionné": "Passionate",
 "Vétéran": "Veteran",
@@ -1980,5 +1980,6 @@
 "{0}Importer mes fichiers": "{0}Import my files",
 "Tes sons importés": "Your imported songs",
 "Importer des fichiers": "Import files",
-"Supprimer ce fichier importé": "Delete this imported file"
+"Supprimer ce fichier importé": "Delete this imported file",
+"Les cadres Pionnier, Arc-en-ciel, Hologramme et Légende s’affichent aussi quand les animations sont coupées.": "The Pioneer, Rainbow, Hologram and Legend frames now show even when animations are turned off."
 }
