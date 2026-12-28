@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 pub fn is_yt(id: &str) -> bool { re!(r"^[A-Za-z0-9_-]{11}$").is_match(id) }
 pub fn is_ext(id: &str) -> bool { re!(r"^(sc_\d{3,15}|sp_[A-Za-z0-9_-]{4,400}|rs_[A-Za-z0-9_-]{8,900})$").is_match(id) }
-pub fn valid(id: &str) -> bool { is_yt(id) || is_ext(id) }
+pub fn valid(id: &str) -> bool { is_yt(id) || is_ext(id) || crate::perso::is(id) }
 fn unb64(s: &str) -> String { B64.decode(s.trim_end_matches('=')).ok().and_then(|b| String::from_utf8(b).ok()).unwrap_or_default() }
 fn rs(url: &str) -> String { format!("rs_{}", B64.encode(url)) }
 

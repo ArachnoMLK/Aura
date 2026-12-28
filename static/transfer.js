@@ -361,7 +361,7 @@ function transferModal(only = null) {
     $('#tr-go', m).onclick = () => run(() => trRead(inp.value));
     $('#tr-again', m)?.addEventListener('click', () => { $('#tr-wait', m).remove(); trRun(job); });
     $('#tr-drop', m)?.addEventListener('click', () => { trKeep(null); $('#tr-wait', m).remove(); });
-    $('#tr-file', m).onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; if (!STANDALONE) i.accept = '.zip,.txt,.csv,.json,.xml,.m3u,.m3u8,.aura,.nightloop'; i.onchange = () => i.files.length && run(() => trFiles([...i.files])); i.click(); };
+    $('#tr-file', m).onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; if (!STANDALONE) i.accept = '.zip,.txt,.csv,.json,.xml,.m3u,.m3u8,.aura,.nightloop,audio/*,video/*'; i.onchange = () => { const l = [...i.files]; if (l.some(owIs)) return ownReview(l); if (l.length) run(() => trFiles(l)); }; i.click(); };
     const picked = () => { const ids = $$('.tr-list input:checked', m).map(i => i.value), l = all.filter(p => ids.includes(p.id)); if (!l.length) toast('Coche au moins une playlist', 'close'); return l.map(p => p.id === '*' ? { ...p, name: `Titres likés de ${USER}` } : p); };
     $('#tr-copy', m)?.addEventListener('click', async () => {
       const l = picked(); if (!l.length) return;

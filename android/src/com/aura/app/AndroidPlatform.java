@@ -72,6 +72,61 @@ final class AndroidPlatform implements Platform {
         return uri.toString();
     }
 
+    @Override public File extractAudio(File src, double[] dur) throws IOException {
+        android.media.MediaExtractor ex = new android.media.MediaExtractor();
+        android.media.MediaMuxer mx = null;
+        File out = null;
+        boolean ok = false;
+        try {
+            try { ex.setDataSource(src.getAbsolutePath()); } catch (IOException e) { throw new IOException("illisible"); }
+            android.media.MediaFormat f = null;
+            for (int i = 0; i < ex.getTrackCount() && f == null; i++) {
+                android.media.MediaFormat x = ex.getTrackFormat(i);
+                String m = x.getString(android.media.MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("audio/")) { f = x; ex.selectTrack(i); }
+            }
+            if (f == null) throw new IOException(ex.getTrackCount() > 0 ? "muet" : "illisible");
+            String m = f.getString(android.media.MediaFormat.KEY_MIME);
+            if (f.containsKey(android.media.MediaFormat.KEY_DURATION)) dur[0] = f.getLong(android.media.MediaFormat.KEY_DURATION) / 1e6;
+            boolean mp3 = "audio/mpeg".equals(m), web = "audio/opus".equals(m) || "audio/vorbis".equals(m);
+            if (!mp3 && !web && !"audio/mp4a-latm".equals(m)) { log("son non pris en charge : " + m); throw new IOException("illisible"); }
+            out = new File(src.getParentFile(), src.getName() + (mp3 ? ".mp3" : web ? ".webm" : ".m4a"));
+            java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocateDirect(1 << 20);
+            java.io.FileOutputStream raw = mp3 ? new java.io.FileOutputStream(out) : null;
+            try {
+                int track = 0;
+                if (!mp3) {
+                    mx = new android.media.MediaMuxer(out.getAbsolutePath(), web ? android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM : android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+                    track = mx.addTrack(f);
+                    mx.start();
+                }
+                android.media.MediaCodec.BufferInfo bi = new android.media.MediaCodec.BufferInfo();
+                long first = -1, n = 0;
+                int k;
+                while ((k = ex.readSampleData(buf, 0)) >= 0) {
+                    if (first < 0) first = ex.getSampleTime();
+                    buf.position(0); buf.limit(k);
+                    if (mp3) raw.getChannel().write(buf);
+                    else { bi.set(0, k, Math.max(0, ex.getSampleTime() - first), android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME); mx.writeSampleData(track, buf, bi); }
+                    n++;
+                    buf.clear();
+                    ex.advance();
+                }
+                if (n == 0) throw new IOException("muet");
+                if (mx != null) mx.stop();
+            } finally { if (raw != null) raw.close(); }
+            ok = true;
+            return out;
+        } catch (RuntimeException e) {
+            log("extraction du son " + e);
+            throw new IOException("illisible");
+        } finally {
+            ex.release();
+            if (mx != null) try { mx.release(); } catch (Exception ignored) {}
+            if (!ok && out != null) out.delete();
+        }
+    }
+
     @Override public InputStream openSaved(String ref) throws IOException {
         if (ref.startsWith("/")) return new java.io.FileInputStream(ref);        // fichier envoyé par câble / cache
         InputStream in = ctx.getContentResolver().openInputStream(Uri.parse(ref));

@@ -1,7 +1,7 @@
 //! Les sons : adresses YouTube (yt-dlp), lecture, préchargement, téléchargements MP3, mise à jour de yt-dlp.
 use crate::http::*;
 use crate::outils::*;
-use crate::{log, re, sources, win};
+use crate::{log, perso, re, sources, win};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
@@ -85,6 +85,7 @@ const AUDIO: &str = "bestaudio[ext=m4a]/bestaudio";
 pub fn info(id: &str) -> Res<Info> {
     let hit = || lock(infos()).get(id).filter(|c| c.0 > now()).map(|c| c.1.clone());
     if let Some(i) = hit() { return Ok(i) }
+    if perso::is(id) { return Err("not available : fichier personnel absent de ce PC".into()) }
     let a = alone(id);
     let _g = lock(&a);
     if let Some(i) = hit() { return Ok(i) }
@@ -132,7 +133,7 @@ pub fn cached_audio(id: &str) -> Option<PathBuf> {
 }
 /// Garde le son complet sur le disque, pour qu'il parte tout de suite.
 pub fn prefetch(id: &str) {
-    if !sources::valid(id) || direct(id) { return }
+    if !sources::valid(id) || direct(id) || perso::is(id) { return }
     let a = alone(&format!("fichier {id}"));
     let _g = lock(&a);
     if cached_audio(id).is_some() || downloaded(id).is_some() { return }
@@ -149,6 +150,7 @@ pub fn prefetch(id: &str) {
 }
 /// Fichier complet d'un son (téléchargé s'il le faut), pour l'envoi USB.
 pub fn fetch(id: &str) -> Option<PathBuf> {
+    if perso::is(id) { return downloaded(id) }
     if let Some(p) = cached_audio(id) { return Some(p) }
     if !direct(id) { prefetch(id); return cached_audio(id) }
     let url = sources::page_url(id);
@@ -175,6 +177,7 @@ fn pass(q: &Req, i: &Info) -> Result<Resp, ureq::Error> {
     Ok(out)
 }
 fn from_net(q: &Req, id: &str) -> R {
+    need(!perso::is(id), 404)?;
     if sc(id) && cached_audio(id).is_none() { prefetch(id); }               // SoundCloud : flux découpé, il faut d'abord le fichier complet
     if let Some(p) = cached_audio(id) { return file(q, &p, mime(&p)) }
     for again in [true, false] {
@@ -193,7 +196,7 @@ pub fn stream(q: &Req, id: &str) -> R {
     let Some(p) = downloaded(id) else { return from_net(q, id) };
     // net=1 : la lecture a commencé avant le téléchargement. On ne change pas de fichier en route (pas le même format),
     // sauf si Internet ne répond pas au tout début.
-    if q.query.contains_key("net") {
+    if q.query.contains_key("net") && !perso::is(id) {
         let r = from_net(q, id);
         if r.is_ok() || !(q.header("range").is_empty() || q.header("range").starts_with("bytes=0-")) { return r }
     }
@@ -213,9 +216,11 @@ pub fn playable(id: &str, fresh: bool) -> Value {
 }
 
 // ---------------------------------------------------------------- téléchargements MP3
-fn safe_name(s: &str) -> String { let t = cut(re!(r#"[\\/:*?"<>|\x00-\x1f]+"#).replace_all(s, "").trim(), 120); let t = t.trim_end_matches(['.', ' ']); if t.is_empty() { "piste".into() } else { t.into() } }
-pub fn status(id: &str) -> Value { lock(jobs()).get(id).cloned().unwrap_or(json!({ "state": "none" })) }
+pub fn safe_name(s: &str) -> String { let t = cut(re!(r#"[\\/:*?"<>|\x00-\x1f]+"#).replace_all(s, "").trim(), 120); let t = t.trim_end_matches(['.', ' ']); if t.is_empty() { "piste".into() } else { t.into() } }
+pub fn register(id: &str, p: &Path) { let mut d = lock(dlmap()); d[id] = p.to_string_lossy().as_ref().into(); save(&data().join("downloads.json"), &d); }
+pub fn status(id: &str) -> Value { if perso::is(id) { return if downloaded(id).is_some() { json!({ "state": "done", "progress": 100 }) } else { json!({ "state": "error", "error": "fichier absent" }) } } lock(jobs()).get(id).cloned().unwrap_or(json!({ "state": "none" })) }
 pub fn download(id: &str, artist: &str, title: &str) -> Value {
+    if perso::is(id) { return status(id) }
     {
         let mut j = lock(jobs());
         if let Some(s) = j.get(id) && s.s("state") != "error" { return s.clone() }
@@ -272,7 +277,7 @@ pub fn remove(id: &str) {
     let path = downloaded(id);
     lock(jobs()).remove(id);
     { let mut d = lock(dlmap()); if d.as_object_mut().and_then(|o| o.shift_remove(id)).is_some() { save(&data().join("downloads.json"), &d); } }
-    let Some(p) = path.filter(|p| p.parent() == Some(&dl_dir())) else { return };
+    let Some(p) = path.filter(|p| p.parent() == Some(&dl_dir()) || p.parent() == Some(&perso::dir())) else { return };
     spawn(move || for _ in 0..60 {                                        // en cours de lecture : Windows refuse, on réessaie un peu plus tard
         if lock(dlmap()).as_object().is_some_and(|o| o.values().any(|v| v.as_str() == p.to_str())) { return }
         match std::fs::remove_file(&p) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => sleep(5.), _ => return }

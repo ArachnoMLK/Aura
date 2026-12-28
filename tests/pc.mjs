@@ -1,6 +1,6 @@
 // Tests automatiques d'Aura PC (lancés par tests/pc.py, sur une copie neuve d'Aura). Chaque partie a une lettre :
 // h succès et récompenses · i activité Discord · j file d'attente vérifiée à l'avance · z sons filtrés par le réseau mobile · u tous les boutons, page par page (PC et format téléphone)
-// q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · y wrapped · b blend · d dj et sorties · c fondu · w nouveautés · k raccourcis · g chromecast · v voix et historique
+// q qualité · n réseau faible · s swipe · p partage · a aléatoire intelligent · f file d'attente · r radios · l comptes liés et export · e stabilité · y wrapped · b blend · d dj et sorties · c fondu · w nouveautés · k raccourcis · g chromecast · v voix et historique · 0 tes propres fichiers
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 const prof = process.argv[2], only = (process.argv[3] || '').replace(/\s/g, ''), CHROME = process.argv[4] || 'C:/Program Files/Google/Chrome/Application/chrome.exe', PORT = process.argv[5] || '5199';
@@ -1087,6 +1087,55 @@ if (!only || only.includes('6')) {
   check('aucune erreur en anglais', ERR.length === e0, ERR.slice(e0).join(' | ').slice(0, 300));
   await js(`document.cookie = 'aura_lang=fr; path=/'; 1`); await cmd('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(4000);
   check('retour au français', await js(`LANG === 'fr' && /Accueil/.test(document.body.textContent)`));
+}
+if (!only || only.includes('0')) {
+  console.log('\n— Tes propres fichiers : sons et vidéos');
+  await js(`window.owF = async n => new File([await (await fetch('/static/essai/' + encodeURIComponent(n))).blob()], n);
+    window.owDo = async (l, pl) => { ownReview(await Promise.all(l.map(owF))); for (let i = 0; i < 200 && document.querySelector('#own-go')?.disabled !== false; i++) await new Promise(r => setTimeout(r, 100)); if (pl) document.querySelector('#own-pl').value = pl; window.owSeen = [...document.querySelectorAll('.own-it')].map(d => [...d.querySelectorAll('input')].map(i => i.value).concat(!!d.querySelector('img'))); };
+    window.owGo = async () => { document.querySelector('#own-go').click(); await new Promise(r => setTimeout(r, 100)); for (let i = 0; i < 400 && OW; i++) await new Promise(r => setTimeout(r, 100)); };
+    window.owAll = () => Object.values(S.downloads).filter(isOwn);
+    S.playlists.push({ id: 'pown', name: 'Perso', tracks: [], created: Date.now() }); save('playlists'); 1`);
+  const e0 = ERR.length;
+  await js(`owDo(['tags3.mp3', 'tags4.mp3', 'tags.flac', 'tags.m4a', 'tags.ogg', 'tags.opus', '03 - Nina X - Sans infos (Official Video).wav', 'long.wav'], 'pown')`); await shot('own-fenetre');
+  const s = await js('owSeen');
+  check('titre et artiste lus dans MP3 (2 versions), FLAC, M4A, OGG et Opus', s?.slice(0, 6).every(x => x[0] === 'Été à Dakar' && x[1] === 'Zoé Ñ'), JSON.stringify(s));
+  check('la pochette du fichier est reprise', s?.[0][2] && s[2][2] && s[3][2]);
+  check('sans infos : le nom du fichier sert de titre', s?.[6]?.[0] === 'Sans infos' && s[6][1] === 'Nina X', JSON.stringify(s?.[6]));
+  await js(`(() => { const i = document.querySelectorAll('.own-it')[7].querySelectorAll('input'); i[0].value = 'Long <b>son</b>'; i[0].oninput(); return owGo(); })()`);
+  const l = await js(`owAll().map(t => ({ id: t.id, t: t.title, a: t.artist, d: t.duration, al: t.album }))`);
+  check('les 8 sons sont importés, dans la playlist choisie', l?.length === 8 && await js(`S.playlists.find(p => p.id === 'pown').tracks.length`) === 8, JSON.stringify(l?.map(x => x.d)));
+  check('durées et album justes', l?.filter(x => x.t === 'Été à Dakar').every(x => Math.abs(x.d - 12) <= 1 && x.al === 'Mes démos') && l.some(x => x.d === 90));
+  check('le gros fichier est arrivé entier', await js(`(async () => { const t = owAll().find(t => /^Long/.test(t.title)), a = await (await fetch('/api/stream/' + t.id)).arrayBuffer(), b = await (await owF('long.wav')).arrayBuffer(); return a.byteLength === b.byteLength && a.byteLength > 5e6 && new Uint8Array(a).every((x, i) => x === new Uint8Array(b, i, 1)[0] || i % 997); })()`));
+  await js(`owDo(['tags3.mp3']).then(owGo)`);
+  check('le même fichier n’est pas importé deux fois', await js('owAll().length') === 8);
+  await js(`owDo(['Lou - Clip.mp4', 'film.mkv', 'web.webm', 'vieux.avi', 'vieux.wma', 'studio.aiff', 'muet.mp4', 'casse.mp3'])`);
+  const v = await js('owSeen'); check('une image de la vidéo sert de pochette', v?.[0]?.[2] && v[2][2] && v[0][0] === 'Clip' && v[0][1] === 'Lou', JSON.stringify(v));
+  await js('owGo()'); await sleep(400); await shot('own-refus');
+  const bad = await js(`[...document.querySelectorAll('.own-bad li')].map(x => x.textContent)`);
+  check('vidéo muette et fichier abîmé refusés, avec la raison', bad?.length === 2 && bad.some(x => /muet.mp4 : pas de son/.test(x)) && bad.some(x => /casse.mp3 : format non pris/.test(x)), JSON.stringify(bad));
+  await js('closeModal(); 1');
+  const kinds = await js(`Promise.all(owAll().map(async t => { const r = await fetch('/api/stream/' + t.id, { headers: { Range: 'bytes=0-99' } }); return t.title + '=' + r.status + ' ' + r.headers.get('content-type'); }))`);
+  check('des vidéos, il ne reste que le son', await js('owAll().length') === 14 && !kinds.some(k => /video|octet/.test(k)) && kinds.every(k => /=206/.test(k)), kinds?.join(' · '));
+  const lus = await js(`(async () => { const bad = []; for (const t of owAll()) { const a = new Audio('/api/stream/' + t.id); a.muted = true; const ok = await owWait(a, 'loadedmetadata', 6000) && a.duration > 11 && (await a.play().then(() => true, () => false)); a.currentTime = 6; if (!ok || !await owWait(a, 'seeked', 5000) || Math.abs(t.duration - a.duration) > 1.5) bad.push(t.title + ' ' + a.duration + '/' + t.duration); a.pause(); a.src = ''; } return bad; })()`);
+  check('tous se lisent, avec avance rapide', lus?.length === 0, JSON.stringify(lus));
+  await js(`go({ v: 'collection', kind: 'own' }); 1`); await sleep(900); await shot('own-page');
+  check('la page « Mes fichiers » les montre', await js(`document.querySelectorAll('#col-rows .trow').length`) === 14 && await js(`[...document.querySelectorAll('#col-rows img')].every(i => i.naturalWidth > 0 || i.loading === 'lazy')`) && await js(`!document.querySelector('#col-rows b')?.closest('.trow')?.innerHTML.includes('<b>son</b>')`));
+  await js(`document.querySelector('#hero-play').click(); 1`);
+  check('la lecture démarre dans le vrai lecteur', await until(`!E.a.paused && E.a.currentTime > .5 && isOwn(P.track)`, 12000));
+  check('les couleurs viennent de la pochette', !!(await js(`getColors(owAll().find(t => t.title === 'Clip')).then(c => c?.accent)`)));
+  await js(`P.sugg = []; next(); 1`); check('le suivant aussi', await until(`!E.a.paused && E.a.currentTime > .3 && isOwn(P.track)`, 12000));
+  check('la recherche les trouve', await js(`librarySearch('dakar').length`) >= 6);
+  const g = await js(`(async () => { const r = [await fetch('/api/own/part?t=../../x&at=0', { method: 'POST', body: 'x' }), await fetch('/api/own/part?t=0123456789abcdef&at=5', { method: 'POST', body: 'x' }), await fetch('/api/cover/..%2f..%2fdata'), await fetch('/api/stream/up_00000000000000001')]; return r.map(x => x.status).join(); })()`);
+  check('adresses piégées refusées', /^(400|404),409,(400|404),404$/.test(g || ''), g);
+  check('un autre site ne peut rien déposer', await (async () => { const r = await fetch(`http://127.0.0.1:${PORT}/api/own/part?t=0123456789abcdef&at=0`, { method: 'POST', headers: { Origin: 'https://site-piege.com' }, body: 'x' }); return r.status; })() === 403);
+  await js(`window.owT = owAll().find(t => t.title === 'Clip'); toggleLike(owT); addToPlaylist('pown', [owT]); download(owT); 1`); await sleep(400);
+  check('supprimer demande confirmation', await js(`!!document.querySelector('#own-rm')`)); await js(`document.querySelector('#own-rm').click(); 1`); await sleep(900);
+  check('supprimé partout : fichier, likés, playlist', await js(`!S.downloads[owT.id] && !isLiked(owT.id) && !S.playlists.find(p => p.id === 'pown').tracks.some(x => x.id === owT.id)`) && await js(`fetch('/api/stream/' + owT.id).then(r => r.status)`) === 404);
+  await js(`delete S.downloads[owAll()[0].id]; ownMerge()`); check('un son arrivé du téléphone apparaît sur le PC', await js('owAll().length') === 13);
+  await size(390, 844); await js(`go({ v: 'library' }); 1`); await sleep(700); await shot('own-tel');
+  check('sur téléphone, le bouton tient dans l’écran', await js(`(() => { const r = document.querySelector('#lib-own')?.getBoundingClientRect(); return r && r.left >= 0 && r.right <= innerWidth; })()`));
+  await cmd('Emulation.clearDeviceMetricsOverride');
+  check('aucune erreur JavaScript', !ERR.slice(e0).filter(x => !/400|404|409|422/.test(x)).length, ERR.slice(e0).join(' | ').slice(0, 300));
 }
 console.log(`\n${ok} réussis, ${ko} échoués`);
 console.log('Erreurs JavaScript pendant les tests :', ERR.length ? '\n  ' + [...new Set(ERR)].slice(0, 15).join('\n  ') : 'aucune');

@@ -2003,3 +2003,13 @@ body[data-lyralign="center"] .lyrics .ln { text-align: center; transform-origin:
 .sy-dir { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; background: rgba(255,255,255,.08); } .sy-dir svg { width: 16px; height: 16px; } .sy-dir.in { color: var(--accent); }
 .sy-row p { display: flex; gap: 8px; margin: 5px 0 0; font-size: 14px; color: var(--sub); } .sy-row p svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
 #topbar .search-box { min-width: 0; flex-shrink: 1; } #topbar .search-box input { min-width: 0; } .top-actions, #topbar .hist { flex: none; }
+
+/* ---------- tes fichiers importés ---------- */
+.own-cover { background: linear-gradient(135deg, #38bdf8, #1e3a8a); }
+.own-p { color: var(--sub); line-height: 1.6; margin: 0 0 12px; } .own-bad { margin: 0 0 8px; padding-left: 18px; color: var(--sub); line-height: 1.7; max-height: 40vh; overflow-y: auto; overflow-wrap: anywhere; }
+.own-list { display: grid; gap: 10px; max-height: min(46vh, 420px); overflow-y: auto; margin: 0 -6px; padding: 4px 6px; }
+.own-it { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: center; } .own-it > img, .own-it > .cover { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; }
+.own-it > div:not(.cover) { display: grid; gap: 6px; } .modal .own-it input[type=text] { height: 36px; padding: 0 12px; font-size: 14px; border-radius: 9px; margin: 0; }
+.own-pl { display: flex; align-items: center; gap: 12px; margin-top: 14px; color: var(--sub); font-size: 14px; } .own-pl select { flex: 1; min-width: 0; }
+body.own-drop::after { content: ""; position: fixed; inset: 10px; z-index: 9999; border: 3px dashed var(--accent); border-radius: 22px; background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
+@media (max-width: 820px) { .lib-tabs { margin-bottom: 12px; } }

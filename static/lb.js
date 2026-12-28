@@ -50,7 +50,7 @@ function lbTrack(t, d, s) {
 /** assez entendu pour compter : la moitié du son ou 4 minutes ; jamais moins de 30 s (extraits, sons très courts) */
 const lbEnough = (s, d) => s >= 30 && s >= (d > 0 ? Math.min(d / 2, 240) : 240);
 function lbListen(c) {
-  if (!c || c.lb || !lbOn() || !c.tr?.title || !c.tr.artist || c.tr.ep) return;
+  if (!c || c.lb || !lbOn() || !c.tr?.title || !c.tr.artist || owNobody(c.tr) || c.tr.ep) return;
   const d = c.dur || c.tr.duration || 0; if (!lbEnough(c.s, d)) return;
   c.lb = 1;
   const s = lbState(); s.q = [...(s.q || []), { listened_at: c.t, track_metadata: lbTrack(c.tr, d) }].slice(-1000); lbSave();

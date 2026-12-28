@@ -74,6 +74,7 @@ async function search(q, n = 24) {
   return memo.get(k);
 }
 async function radio(id) {
+  if (/^up_/.test(id)) return ownRadio(id);
   const k = 'radio|' + id;
   if (!memo.has(k)) memo.set(k, api(`/api/radio/${id}`).then(l => { rxSee(id, l); return l; }).catch(e => { memo.delete(k); throw e; }));
   return memo.get(k);
@@ -169,6 +170,7 @@ const specialCover = (kind, cls = '') => ({
   liked: `<div class="cover grad liked-cover ${cls}">${icon('heart-f')}</div>`,
   downloads: `<div class="cover grad dl-cover ${cls}">${icon('download')}</div>`,
   history: `<div class="cover grad hist-cover ${cls}">${icon('clock')}</div>`,
+  own: `<div class="cover grad own-cover ${cls}">${icon('folder')}</div>`,
 }[kind]);
 const mixCover = (m, cls = '') => `<div class="cover grad mix-cover ${cls}" style="--mc:${m.c}"><span>${m.emoji}</span><b>${esc(m.name)}</b></div>`;
 
@@ -732,6 +734,7 @@ function filteredSkip(t, still = () => P.track === t) {
 }
 function unreadable(t, still = () => P.track === t) {
   setLoading(false); QCHK.set(t.id, { st: 'gone', at: Date.now() });
+  if (isOwn(t) && STANDALONE) toast('Ce son est sur ton PC : allume-le, ou télécharge le son sur ton téléphone', 'laptop', t);
   P.errors++; P.bad = t.id; RX.cur = null; P.retry = null;      // titre illisible : ce n'est pas un titre passé
   if (P.errors < 3) { toast("Ce titre n'est pas disponible — on passe au suivant", 'close'); setTimeout(() => still() && next(), 900); }
   else { setPaused(true); toast("Plusieurs titres d'affilée ne sont pas disponibles : lecture arrêtée.", 'close'); }
@@ -1046,6 +1049,7 @@ function deletePlaylist(pl) {
 /* ============================ TÉLÉCHARGEMENTS ============================ */
 const dlActive = {};
 async function download(t) {
+  if (isOwn(t) && S.downloads[t.id] && !IS_LAN) return removeOwn(t);
   if (OFFLINE) return offlineToast();
   t = slim(t);
   const toPhone = () => { const a = document.createElement('a'); a.href = `/api/download/${t.id}/file`; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); };
@@ -1665,12 +1669,13 @@ function rememberSearch(q) {
 
 /* ---------- BIBLIOTHÈQUE ---------- */
 function viewLibrary(v) {
-  const dls = Object.values(S.downloads);
+  const dls = Object.values(S.downloads), own = dls.filter(isOwn).length;
   const has = { pl: 1, al: S.albums.length, ar: S.follows.length, po: S.podcasts.length }; if (libKind && !has[libKind]) libKind = '';
   const of = (k, l) => !libKind || libKind === k ? l : [], pls = plSorted();
   const cards = [...of('pl', [
     linkCard(specialCover('liked'), 'Titres likés', `${S.liked.length} titre${S.liked.length > 1 ? 's' : ''}`, { v: 'collection', kind: 'liked' }, 0),
     linkCard(specialCover('downloads'), 'Téléchargés', STANDALONE ? `${dls.length} MP3 sur ton téléphone` : `${dls.length} MP3 sur ton PC`, { v: 'collection', kind: 'downloads' }, 1),
+    ...(own ? [linkCard(specialCover('own'), 'Mes fichiers', `${own} son${own > 1 ? 's' : ''} importé${own > 1 ? 's' : ''}`, { v: 'collection', kind: 'own' }, 2)] : []),
     linkCard(specialCover('history'), 'Historique', `${S.recents.length} écoutes récentes`, { v: 'collection', kind: 'history' }, 2),
     ...pls.map((p, i) => linkCard(plCover(p), p.name, `${p.pin ? '📌 ' : ''}Playlist · ${p.tracks.length} titre${p.tracks.length > 1 ? 's' : ''}`, { v: 'collection', kind: 'playlist', id: p.id }, i + 3)),
     ]),
@@ -1685,11 +1690,11 @@ function viewLibrary(v) {
     return `<div class="inbox-it" style="--i:${i}">${th ? sqCover(th, it.kind === 'artist' ? 'round' : '') : `<div class="cover empty">${icon('music')}</div>`}<div class="ib-txt"><b>${esc(title)}</b><span>${esc(what)} · de ${esc(it.emoji || '')} ${esc(it.from)}</span>${it.note ? `<em>« ${esc(it.note)} »</em>` : ''}</div>
       <button class="icon-btn" data-ib="open" data-k="${it.id}" data-tip="Écouter / voir">${icon('play')}</button><button class="btn small" data-ib="keep" data-k="${it.id}">${it.kind === 'playlist' ? 'Ajouter' : it.kind === 'artist' ? 'Suivre' : 'Garder'}</button><button class="icon-btn sm" data-ib="drop" data-k="${it.id}" data-tip="Retirer">${icon('close')}</button></div>`;
   }).join('')}</div></section>` : '';
-  v.innerHTML = `<div class="lib-tabs view-anim"><h1>Ta bibliothèque</h1><button class="btn" id="lib-new">${icon('plus')}Nouvelle playlist</button><button class="btn" id="lib-tr">${icon('share')}Transférer</button>${GUEST ? '' : `<button class="btn" id="lib-blend">${icon('users')}Blend</button>`}</div>${libChips(has)}${libKind ? '' : inboxHTML}
+  v.innerHTML = `<div class="lib-tabs view-anim"><h1>Ta bibliothèque</h1><button class="btn" id="lib-new">${icon('plus')}Nouvelle playlist</button><button class="btn" id="lib-tr">${icon('share')}Transférer</button>${GUEST ? '' : `<button class="btn" id="lib-own">${icon('folder')}Importer mes fichiers</button><button class="btn" id="lib-blend">${icon('users')}Blend</button>`}</div>${libChips(has)}${libKind ? '' : inboxHTML}
     <section class="section"><div class="grid stagger">${cards.join('')}</div></section>
     ${!S.playlists.length ? `<div class="empty-state" style="padding-top:30px"><p>Crée ta première playlist, ou glisse un titre sur la barre de gauche ✨</p></div>` : ''}`;
   $$('[data-lk]', v).forEach(b => b.onclick = () => { libKind = b.dataset.lk; rerender(); });
-  $('#lib-new', v).onclick = () => newPlaylistModal(); $('#lib-tr', v).onclick = () => transferModal(); $('#lib-blend', v)?.addEventListener('click', openBlend);
+  $('#lib-new', v).onclick = () => newPlaylistModal(); $('#lib-tr', v).onclick = () => transferModal(); $('#lib-blend', v)?.addEventListener('click', openBlend); $('#lib-own', v)?.addEventListener('click', ownPick);
   $$('[data-ib]', v).forEach(b => b.onclick = () => { const it = S.inbox.find(x => x.id === b.dataset.k); if (!it) return; ({ open: inboxOpen, keep: inboxKeep, drop: inboxDrop })[b.dataset.ib](it); });
 }
 
@@ -1697,6 +1702,7 @@ function viewLibrary(v) {
 function collectionData(r) {
   if (r.kind === 'liked') return { title: 'Titres likés', eyebrow: 'Playlist', cover: specialCover('liked', 'xl'), tracks: S.liked, color: { accent: '#8b5cf6', deep: '#2e1065' } };
   if (r.kind === 'downloads') return { title: 'Téléchargés', eyebrow: STANDALONE ? 'Sur ton téléphone · écoute hors connexion' : 'Sur ton PC · dossier Musique', cover: specialCover('downloads', 'xl'), tracks: Object.values(S.downloads).sort((a, b) => b.at - a.at), color: { accent: '#10b981', deep: '#052e16' } };
+  if (r.kind === 'own') return { title: 'Mes fichiers', eyebrow: 'Tes sons importés', cover: specialCover('own', 'xl'), tracks: Object.values(S.downloads).filter(isOwn).sort((a, b) => b.at - a.at), color: { accent: '#38bdf8', deep: '#082f49' } };
   if (r.kind === 'history') return { title: 'Historique', eyebrow: 'Tes écoutes récentes', cover: specialCover('history', 'xl'), tracks: S.recents, color: { accent: '#f97316', deep: '#431407' } };
   if (r.kind === 'playlist') { const p = S.playlists.find(x => x.id === r.id); if (!p) return null; return { title: p.name, eyebrow: 'Playlist', cover: plCover(p, 'xl'), tracks: p.tracks, pl: p }; }
   if (r.kind === 'daily') { const m = dailyMixes().find(x => x.id === r.id); if (!m) return null; return { title: m.name, eyebrow: 'Mix du jour · ' + m.artists.join(', '), cover: dailyCover(m, 'xl'), load: () => dailyTracks(m), color: { accent: m.c, deep: `color-mix(in srgb, ${m.c} 30%, #000)` } }; }
@@ -1717,6 +1723,7 @@ function viewCollection(v, alive) {
         <button class="play-btn accent xl" id="hero-play" data-route='${esc(rkey)}'>${icon('play', 'ic-play')}${icon('pause', 'ic-pause')}</button>
         <button class="icon-btn lg ${S.settings.shuffle ? 'on' : ''}" id="col-shuffle" data-tip="Lecture aléatoire">${icon('shuffle')}</button>
         <button class="icon-btn lg" id="col-dl" data-tip="Tout télécharger">${icon('download')}</button>
+        ${route.kind === 'own' ? `<button class="icon-btn lg" id="col-own" data-tip="Importer des fichiers">${icon('plus')}</button>` : ''}
         ${d.mix ? `<button class="icon-btn lg" id="col-refresh" data-tip="Nouvelle sélection">${icon('sparkle')}</button>` : ''}
         ${d.pl ? `<button class="icon-btn lg" id="col-more" data-tip="Plus d'options">${icon('more')}</button>` : ''}
       </div>
@@ -1734,6 +1741,7 @@ function viewCollection(v, alive) {
     colTools(v, tracks, ctx, { playlist: d.pl?.id });
     $('#col-shuffle', v).onclick = e => { toggleShuffle(); e.currentTarget.classList.toggle('on', S.settings.shuffle); };
     $('#col-dl', v).onclick = () => downloadAll(tracks);
+    $('#col-own', v)?.addEventListener('click', ownPick);
     $('#col-refresh', v)?.addEventListener('click', () => { memo.delete(d.mix.q + '|40'); d.mix.seed = (d.mix.seed || 0) + 1; rerender(); });
     $('#col-more', v)?.addEventListener('click', e => openMenu(e, [
       { ic: 'check', t: d.pl.pin ? 'Désépingler' : 'Épingler en haut', fn: () => togglePin(d.pl) },
@@ -2160,6 +2168,7 @@ function renderSidebar() {
   const items = [
     { cover: specialCover('liked'), t: 'Titres likés', s: `Playlist · ${S.liked.length} titres`, r: { v: 'collection', kind: 'liked' } },
     { cover: specialCover('downloads'), t: 'Téléchargés', s: `${Object.keys(S.downloads).length} titres`, r: { v: 'collection', kind: 'downloads' } },
+    ...(Object.values(S.downloads).some(isOwn) ? [{ cover: specialCover('own'), t: 'Mes fichiers', s: `${Object.values(S.downloads).filter(isOwn).length} titres`, r: { v: 'collection', kind: 'own' } }] : []),
     ...plSorted().map(p => ({ cover: plCover(p), t: p.name, s: `${p.pin ? '📌 ' : ''}Playlist · ${p.tracks.length} titres`, r: { v: 'collection', kind: 'playlist', id: p.id }, pl: p.id })),
     ...S.albums.map(a => ({ cover: sqCover(a.thumb), t: a.title, s: `${a.type || 'Album'} · ${a.artist || ''}`, r: { v: 'album', id: a.id } })),
     ...S.follows.map(a => ({ cover: sqCover(a.thumb, 'round'), t: a.name, s: 'Artiste', r: { v: 'artist', id: a.id } })),
@@ -2238,7 +2247,7 @@ function trackMenu(e, t, { pl } = {}) {
     ...(t.albumId ? [{ ic: 'disc', t: 'Voir l\'album', fn: () => { closeNP(); go({ v: 'album', id: t.albumId }); } }] : []),
     '-',
     { ic: isLiked(t.id) ? 'heart-f' : 'heart', t: isLiked(t.id) ? 'Retirer des Titres likés' : 'Ajouter aux Titres likés', fn: () => toggleLike(t) },
-    { ic: S.downloads[t.id] && !IS_LAN ? 'trash' : 'download', t: S.downloads[t.id] && !IS_LAN ? 'Retirer le téléchargement' : 'Télécharger en MP3', fn: () => download(t) },
+    { ic: S.downloads[t.id] && !IS_LAN ? 'trash' : 'download', t: S.downloads[t.id] && !IS_LAN ? isOwn(t) ? 'Supprimer ce fichier importé' : 'Retirer le téléchargement' : 'Télécharger en MP3', fn: () => download(t) },
     '-', { title: 'Ajouter à une playlist' },
     { ic: 'plus', t: 'Nouvelle playlist…', fn: () => newPlaylistModal([t]) },
     ...plSorted().slice(0, 8).map(p => ({ ic: 'music', t: p.name, fn: () => addToPlaylist(p.id, [t]) })),
@@ -3944,7 +3953,7 @@ async function boot() {
     await syncInit();
   }
   $('.avatar').onclick = e => GUEST ? null : profileMenu(e);
-  updateInboxBadge();
+  updateInboxBadge(); ownInit();
   connectEvents();
   if (GUEST) setTimeout(guestJoin, 900); else { if (JAMS) onJam(JAMS); setTimeout(jamResume, 1500); }
   if (STANDALONE) {

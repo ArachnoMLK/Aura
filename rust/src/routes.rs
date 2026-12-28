@@ -2,13 +2,13 @@
 use crate::etat::{self, ALL, To, admin, core, dev_id, guest};
 use crate::http::*;
 use crate::outils::*;
-use crate::{PORT, discord, jam, media, raccourcis, services, sources, tele, win, ytmusic};
+use crate::{PORT, discord, jam, media, perso, raccourcis, services, sources, tele, win, ytmusic};
 use serde_json::{Value, json};
 use std::path::{Component, Path};
 use std::sync::atomic::Ordering::SeqCst;
 
 const SYNC: [&str; 14] = ["liked", "playlists", "downloads", "recents", "plays", "searches", "follows", "albums", "inbox", "podcasts", "epPos", "hist", "offline", "stats"];
-const GUEST: [&str; 10] = ["/api/music/", "/api/search", "/api/img", "/api/stream/", "/api/lyrics", "/api/prepare/", "/api/radio/", "/api/events", "/api/jam", "/api/whoami"];
+const GUEST: [&str; 11] = ["/api/music/", "/api/search", "/api/img", "/api/cover/", "/api/stream/", "/api/lyrics", "/api/prepare/", "/api/radio/", "/api/events", "/api/jam", "/api/whoami"];
 
 // ---------------------------------------------------------------- petites pages
 fn english(q: &Req) -> bool {
@@ -40,6 +40,7 @@ fn statics(q: &Req, p: &str) -> R {
 /// Pochettes : passent par ici pour que la page puisse lire leurs couleurs.
 pub fn image(q: &Req) -> R {
     let u = q.arg("u");
+    if let Some(id) = u.strip_prefix("/api/cover/") { return perso::cover(q, id) }
     need(re!(r"^https://(i\d?\.ytimg\.com|yt\d\.ggpht\.com|(lh|yt)\d\.googleusercontent\.com)/").is_match(u), 400)?;
     let r = get(u, &[], 12).map_err(|_| abort(404))?;
     let k = r.headers().get("content-type").and_then(|v| v.to_str().ok()).filter(|k| k.starts_with("image/")).unwrap_or("image/jpeg").to_string();
@@ -116,6 +117,10 @@ fn answer(q: &Req) -> R {
         ("GET", ["api", "lyrics"]) => Ok(js(sources::lyrics(q.arg("artist"), q.arg("title"), q.arg("duration")))),
         ("GET", ["api", "img"]) => image(q),
 
+        // ---- fichiers de l'utilisateur
+        (_, ["api", "own", rest @ ..]) => perso::route(q, rest),
+        ("GET", ["api", "cover", id]) => perso::cover(q, id),
+
         // ---- lecture
         ("GET", ["api", "stream", id]) => media::stream(q, id),
         ("GET", ["api", "playable", id]) => { media::check(id)?; Ok(js(media::playable(id, q.arg("fresh") == "1"))) }
@@ -132,6 +137,7 @@ fn answer(q: &Req) -> R {
             media::check(id)?; local()?;
             let mut c = core();
             let me = c.who(q);
+            if perso::is(id) { drop(c); if perso::leave(id, &me) { media::remove(id); } return ok() }
             let others: Vec<String> = c.prof.list("profiles").iter().map(|p| p.s("id").to_string()).filter(|p| *p != me).collect();
             let kept = others.iter().any(|p| c.lib(p)["data"]["downloads"].yes(id));          // le fichier reste si un autre profil l'a aussi
             drop(c);

@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  * pour que l'interface fonctionne à l'identique, en totale autonomie.
  */
 public final class Api implements Http.Handler {
-    private static final Pattern VID = Pattern.compile("^([A-Za-z0-9_-]{11}|sc_\\d{3,15}|sp_[A-Za-z0-9_-]{4,400}|rs_[A-Za-z0-9_-]{8,900})$");
+    private static final Pattern VID = Pattern.compile("^([A-Za-z0-9_-]{11}|sc_\\d{3,15}|sp_[A-Za-z0-9_-]{4,400}|rs_[A-Za-z0-9_-]{8,900}|up_[0-9a-f]{17,28})$");
     private static final Pattern BID = Pattern.compile("^[\\w-]{6,90}$");
     private static final String[] SYNC = {"liked", "playlists", "downloads", "recents", "plays", "searches", "follows", "albums", "inbox", "podcasts", "epPos", "hist", "offline", "stats"};
 
@@ -41,11 +41,20 @@ public final class Api implements Http.Handler {
     private final Map<String, JsonObject> dl = new ConcurrentHashMap<>();
     /** Chromecast et Google Home pilotés par le téléphone seul (sans PC). */
     private final CastHub casts;
+    private final Perso perso;
 
     public Api(Platform pf) {
         this.pf = pf;
         this.store = new Store(pf.dataDir());
         this.pc = new PcLink(store, pf);
+        this.perso = new Perso(pf, pc, new Perso.Env() {
+            public JsonObject downloads() { synchronized (dlLock) { return store.load("downloads"); } }
+            public void put(String id, JsonObject e) {
+                synchronized (dlLock) { JsonObject all = store.load("downloads"); all.put(id, e); store.save("downloads", all); }
+                synchronized (Api.this) { dlCache = null; }
+            }
+            public String device() { return lastDev; }
+        });
         this.casts = new CastHub(new CastHub.Env() {
             public String mime(String id) {
                 try {
@@ -67,13 +76,13 @@ public final class Api implements Http.Handler {
                 return out;
             }
             public void prefetch(final String id) {
-                if (!VID.matcher(id).matches() || id.startsWith("rs_") || localRef(id) != null) return;
+                if (!VID.matcher(id).matches() || id.startsWith("rs_") || Perso.is(id) || localRef(id) != null) return;
                 pool.execute(new Runnable() { public void run() { try { if (Engine.isExt(id)) Engine.extStreams(id); else { Engine.streams(id); Prefetch.fetch(id); } } catch (Exception ignored) {} } });
             }
             public void multicast(boolean on) { pf.multicast(on); }
             public void log(String m) { pf.log(m); }
         });
-        pc.setOnOnline(new Runnable() { public void run() { pool.execute(new Runnable() { public void run() { pushDirty(null); } }); } });
+        pc.setOnOnline(new Runnable() { public void run() { pool.execute(new Runnable() { public void run() { pushDirty(null); perso.push(); } }); } });
         pc.startWatch();
         pool.execute(new Runnable() { public void run() { try { Engine.init(); } catch (Exception ignored) {} } });
         Engine.cacheDir = new File(pf.cacheDir(), "sc");
@@ -211,7 +220,7 @@ public final class Api implements Http.Handler {
         if (p.startsWith("/api/radio/")) {
             final String id = p.substring(11);
             if (!VID.matcher(id).matches()) { w.error(400); return; }
-            if (Engine.isExt(id)) { w.json(new JsonArray()); return; }
+            if (Engine.isExt(id) || Perso.is(id)) { w.json(new JsonArray()); return; }
             w.json(cached("rd|" + id, 1800000, new Supplier() { public Object get() throws Exception {
                 try { JsonArray a = YtMusic.radio(id); if (!a.isEmpty()) return a; } catch (Exception e) { pf.log("radio " + e); }
                 return Engine.mix(id);
@@ -230,7 +239,13 @@ public final class Api implements Http.Handler {
             } catch (Exception e) { w.json(503, J.o("error", "PC injoignable")); }
             return;
         }
-        if (p.equals("/api/img")) { img(r, w); return; }
+        if (p.startsWith("/api/own/")) { if (dev != null) lastDev = dev; perso.handle(r, w, p.substring(9)); return; }
+        if (p.startsWith("/api/cover/")) { perso.cover(w, p.substring(11)); return; }
+        if (p.equals("/api/img")) {
+            String u = r.param("u");
+            if (u != null && u.startsWith("/api/cover/")) { perso.cover(w, u.substring(11)); return; }
+            img(r, w); return;
+        }
 
         // ---- lecture
         if (p.startsWith("/api/stream/")) { stream(r, w, p.substring(12), false); return; }
@@ -241,7 +256,7 @@ public final class Api implements Http.Handler {
             // déjà téléchargé dans le téléphone : rien à préparer, aucune requête Internet
             // son suivant (sans « light ») : on l'enregistre en entier dans le cache, pour enchaîner même en 4G faible
             final boolean whole = !"1".equals(r.param("light"));
-            if (VID.matcher(id).matches() && !id.startsWith("rs_") && localRef(id) == null) pool.execute(new Runnable() { public void run() { try { if (Engine.isExt(id)) Engine.extStreams(id); else { Engine.streams(id); if (whole) Prefetch.fetch(id); } } catch (Exception ignored) {} } });
+            if (VID.matcher(id).matches() && !id.startsWith("rs_") && !Perso.is(id) && localRef(id) == null) pool.execute(new Runnable() { public void run() { try { if (Engine.isExt(id)) Engine.extStreams(id); else { Engine.streams(id); if (whole) Prefetch.fetch(id); } } catch (Exception ignored) {} } });
             w.json(J.o("ok", true));
             return;
         }
@@ -250,7 +265,7 @@ public final class Api implements Http.Handler {
         if (p.startsWith("/api/download/")) { download(r, w, p.substring(14), dev); return; }
         if (p.startsWith("/api/dlqueue")) { if (dev != null) lastDev = dev; dlQueue(r, w, p.substring(12), dev); return; }
         if (p.equals("/api/native/net")) { w.json(J.o("unmetered", pf.unmetered())); return; }
-        if (p.equals("/api/native/have")) { if (dev != null) lastDev = dev; pool.execute(new Runnable() { public void run() { reportHave(); } }); w.json(J.o("ok", true)); return; }
+        if (p.equals("/api/native/have")) { if (dev != null) lastDev = dev; pool.execute(new Runnable() { public void run() { reportHave(); perso.push(); } }); w.json(J.o("ok", true)); return; }
         if (p.equals("/api/open-downloads")) { w.json(J.o("ok", true)); return; }
 
         // ---- appli : liaison avec le PC
@@ -434,9 +449,10 @@ public final class Api implements Http.Handler {
         String ref = localRef(id);
         if (ref != null) {
             String mime = J.s(J.obj(downloadsIndex(), id), "mime");
-            w.json(J.o("state", "ok", "q", J.o("src", "download", "codec", mime != null && mime.contains("mpeg") ? "mp3" : mime != null && mime.contains("webm") ? "opus" : "aac", "bytes", pf.savedSize(ref))));
+            w.json(J.o("state", "ok", "q", J.o("src", "download", "codec", mime != null && mime.contains("mpeg") ? "mp3" : mime != null && mime.contains("webm") ? "opus" : mime != null && mime.contains("flac") ? "flac" : mime != null && mime.contains("wav") ? "wav" : mime != null && mime.contains("ogg") ? "ogg" : "aac", "bytes", pf.savedSize(ref))));
             return;
         }
+        if (Perso.is(id)) { w.json(perso.playable(id)); return; }
         if ("1".equals(r.param("fresh"))) Engine.forget(id);
         try {
             Engine.Streams s = Engine.isExt(id) ? Engine.extStreams(id) : Engine.streams(id);
@@ -464,7 +480,7 @@ public final class Api implements Http.Handler {
         if (!video) {
             // net=1 : la lecture a commencé avant le téléchargement. On ne change pas de fichier en route : pas le même
             // format, la fin du son se bloquerait. Le fichier téléchargé ne sert alors que si Internet ne répond pas (plus bas).
-            String ref = r.param("net") == null ? localRef(id) : null;
+            String ref = r.param("net") == null || Perso.is(id) ? localRef(id) : null;
             if (ref != null) try {
                 serveLocal(r, w, ref, pf.savedSize(ref), J.s(J.obj(store.load("downloads"), id), "mime"));
                 return;
@@ -473,6 +489,7 @@ public final class Api implements Http.Handler {
             if (pre != null) try { serveLocal(r, w, pre.getAbsolutePath(), pre.length(), Prefetch.mime(pre)); return; }
             catch (Exception e) { if (w.sent) return; pre.delete(); }
         }
+        if (Perso.is(id)) { if (!w.sent) perso.fromPc(r, w, id); return; }
         if (Engine.isExt(id) && !video) {
             Engine.Streams es = Engine.extStreams(id);
             if (es.local != null) { serveLocal(r, w, es.local, new File(es.local).length(), es.audioType); return; }
@@ -573,17 +590,20 @@ public final class Api implements Http.Handler {
         }
         if (r.method.equals("DELETE")) {
             String ref;
+            boolean kept = false;                          // une copie est sur le PC
             synchronized (dlLock) {
                 JsonObject all = store.load("downloads");
                 JsonObject e = J.obj(all, id);
                 ref = e == null ? null : J.s(e, "ref");
+                kept = Perso.is(id) && e != null && pc.linked() && !Boolean.TRUE.equals(e.get("topc"));
                 all.remove(id);
                 store.save("downloads", all);
             }
             synchronized (this) { dlCache = null; }
             dl.remove(id);
             if (ref != null) try { pf.deleteSaved(ref); } catch (Exception e) { pf.log("suppression " + e); }
-            w.json(J.o("ok", true));
+            if (Perso.is(id) && !kept) perso.forget(id);
+            w.json(J.o("ok", true, "kept", kept));
             return;
         }
         if (!r.method.equals("POST")) { w.error(404); return; }
@@ -605,11 +625,16 @@ public final class Api implements Http.Handler {
             for (int essai = 1; ; essai++) try {      // lien expiré (403), réseau qui change ou qui traîne : on redemande un lien neuf, 3 essais en tout
             InputStream in; long len; String ext, urlDl = null, localDl = null;
             HttpURLConnection c = null;
-            if (pc.online && essai == 1) {     // MP3 déjà sur le PC (avec pochette et tags) ? on le récupère
+            if (Perso.is(id) && !pc.online) throw new IOException("PC injoignable");
+            if (pc.online && (essai == 1 || Perso.is(id))) {     // MP3 déjà sur le PC (avec pochette et tags) ? on le récupère
                 c = Net.open(pc.base() + "/api/download/" + id + "/file", "GET", pc.headers(dev), 6000);
                 if (c.getResponseCode() != 200) { c.disconnect(); c = null; }
             }
-            if (c != null) { mime = "audio/mpeg"; ext = ".mp3"; }
+            if (c == null && Perso.is(id)) throw new IOException("absent du PC");
+            if (c != null) {
+                mime = Perso.is(id) && c.getContentType() != null ? c.getContentType().split(";")[0].trim() : "audio/mpeg";
+                ext = Perso.is(id) ? Perso.ext(mime) : ".mp3";
+            }
             else {
                 Engine.Streams s = Engine.isExt(id) ? Engine.extStreams(id) : Engine.streams(id);
                 String url = s.m4a != null ? s.m4a : s.audio;
@@ -633,6 +658,7 @@ public final class Api implements Http.Handler {
                 Thread.sleep(1500L * essai);
             }
             JsonObject e = J.o("ref", ref, "mime", mime, "title", title, "artist", artist, "at", now());
+            if (Perso.is(id)) { e.put("sq", true); e.put("src", "up"); e.put("thumb", "/api/cover/" + id); perso.keepCover(id); }
             if (meta != null) for (String k : new String[]{"thumb", "duration", "channel", "album", "albumId", "artistId", "sq", "vt"})
                 if (meta.get(k) != null) e.put(k, meta.get(k));
             synchronized (dlLock) {
@@ -732,7 +758,7 @@ public final class Api implements Http.Handler {
                 for (Object o : items) seen.add(J.s(o, "id"));
                 if (add != null) for (Object o : add) {
                     String id = J.s(o, "id");
-                    if (id != null && VID.matcher(id).matches() && !seen.contains(id) && have.get(id) == null) { items.add(o); seen.add(id); }
+                    if (id != null && VID.matcher(id).matches() && !seen.contains(id) && have.get(id) == null && (!Perso.is(id) || pc.online)) { items.add(o); seen.add(id); }
                 }
                 q.put("items", items);
                 store.save("dlq", q);

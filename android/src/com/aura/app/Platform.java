@@ -16,6 +16,9 @@ public interface Platform {
     /** Enregistre un morceau téléchargé (dossier Musique/Aura). Renvoie un identifiant (URI ou chemin). */
     String saveAudio(String fileName, String title, String artist, String mime, InputStream in, long len, Progress p) throws IOException;
 
+    /** Garde seulement le son d'une vidéo (ou d'un fichier que la page ne sait pas lire), sans le réencoder. dur[0] : durée en secondes. */
+    File extractAudio(File src, double[] dur) throws IOException;
+
     InputStream openSaved(String ref) throws IOException;
 
     long savedSize(String ref);

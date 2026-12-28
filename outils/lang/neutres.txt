@@ -228,3 +228,14 @@ takeout.google.com
 transform .2s ease-out
 width .2s ease-out
 sw-tag rm
+APIC
+PIC
+©nam
+©ART
+©alb
+fLaC
+OggS
+vorbis
+infos du fichier
+800 190px system-ui
+Files

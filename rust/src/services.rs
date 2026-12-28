@@ -94,7 +94,7 @@ pub fn backup(tag: &str) -> Res<String> {
     let mut z = zip::ZipWriter::new(std::fs::File::create(&tmp).map_err(|e| er(&e))?);
     let mut files: Vec<(String, PathBuf)> = vec![];
     for d in ["lib", "taste"] { for e in std::fs::read_dir(data().join(d)).into_iter().flatten().flatten() { let n = e.file_name().to_string_lossy().into_owned(); if (n.ends_with(".json") || n.ends_with(".jsonl")) && !n.contains(".backup") { files.push((format!("{d}/{n}"), e.path())); } } }
-    for n in ["profiles.json", "downloads.json"] { files.push((n.into(), data().join(n))); }
+    for n in ["profiles.json", "downloads.json", "perso.json"] { files.push((n.into(), data().join(n))); }
     for (n, p) in files {
         let Ok(b) = std::fs::read(&p) else { continue };
         if n.ends_with(".json") && serde_json::from_slice::<Value>(&b).is_err() { continue }       // un fichier abîmé n'écrase pas une bonne sauvegarde

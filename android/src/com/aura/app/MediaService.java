@@ -243,7 +243,7 @@ public class MediaService extends android.service.media.MediaBrowserService {
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    byte[] b = Net.fetch(url, "GET", null, null, 10000).body;
+                    byte[] b = Net.fetch(url.startsWith("/") ? "http://127.0.0.1:" + MainActivity.port + url : url, "GET", null, null, 10000).body;
                     final Bitmap bm = BitmapFactory.decodeByteArray(b, 0, b.length);
                     h.post(new Runnable() { public void run() { if (url.equals(artUrl)) { art = bm; refresh(); } } });
                 } catch (Exception ignored) {}

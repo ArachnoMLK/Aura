@@ -9,6 +9,7 @@ mod jam;
 mod media;
 #[macro_use]
 mod outils;
+mod perso;
 mod raccourcis;
 mod routes;
 mod serveur;
