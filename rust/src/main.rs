@@ -30,7 +30,7 @@ use tao::platform::windows::{IconExtWindows, WindowExtWindows};
 use tao::window::{Icon, Theme, WindowBuilder};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use wry::{NewWindowResponse, WebContext, WebViewBuilder, WebViewBuilderExtWindows};
+use wry::{NewWindowResponse, WebContext, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
 pub static PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(5173);
 static LOOP: std::sync::OnceLock<tao::event_loop::EventLoopProxy<Msg>> = std::sync::OnceLock::new();
@@ -40,7 +40,7 @@ pub fn quit() {
     std::process::exit(0)
 }
 
-enum Msg { Show, Cmd(&'static str), Hide, Quit, Page(String), Title(String) }
+enum Msg { Show, Cmd(&'static str), Hide, Quit, Page(String), Title(String), Seen(bool) }
 
 pub fn dir() -> PathBuf {
     std::env::var_os("NIGHTLOOP_DIR").map(PathBuf::from).or_else(|| std::env::current_exe().ok()?.parent().map(PathBuf::from)).unwrap_or_default()
@@ -166,6 +166,10 @@ fn main() {
         let _ = std::fs::write(&state_file, s.to_string());
     };
     let mut told = data.join("fenetre").join("masquee").exists();
+    // fenêtre recouverte (un jeu, une autre appli), réduite ou masquée : l'affichage s'arrête, la musique continue
+    let p = proxy.clone();
+    let (mut seen, mut wait, mut drawn) = (true, false, true);
+    win::watch(window.hwnd(), move |seen| p.send_event(Msg::Seen(seen)).is_ok());
 
     events.run_return(|e, _, flow| {
         *flow = ControlFlow::Wait;
@@ -176,10 +180,12 @@ fn main() {
             }
             Event::UserEvent(Msg::Show) => show(),
             Event::UserEvent(Msg::Cmd(c)) => { let _ = view.evaluate_script(&format!("window.auraWin && auraWin('{c}')")); }
+            Event::UserEvent(Msg::Seen(s)) => seen = s,
             Event::UserEvent(Msg::Title(t)) => window.set_title(if t.is_empty() { "Nightloop" } else { &t }),
             Event::UserEvent(Msg::Page(m)) => {
                 let v: Value = serde_json::from_str(&m).unwrap_or(Value::Null);
                 let playing = v["playing"] == true;
+                wait = v["wait"] == true;                                    // premier son pas encore parti : il ne se chargerait pas dans une page cachée
                 let t = v["title"].as_str().filter(|t| !t.is_empty()).map(|t| format!("{t} · {}", v["artist"].as_str().unwrap_or("")));
                 bar.set_playing(playing);
                 play.set_text(if playing { "Pause" } else { win::t("Lecture", "Play") });
@@ -188,6 +194,11 @@ fn main() {
             }
             Event::UserEvent(Msg::Quit) => { save(); *flow = ControlFlow::Exit; }
             _ => {}
+        }
+        if drawn != (seen || wait) {
+            drawn = !drawn;
+            let _ = unsafe { view.controller().SetIsVisible(drawn) };
+            if seen && window.is_focused() { let _ = view.focus(); }         // le clavier revient dans la page
         }
     });
     drop(view);

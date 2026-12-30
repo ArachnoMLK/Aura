@@ -9,6 +9,7 @@
 /* Nom d'une version : 1.0 à 1.59, puis 2.0 à partir du numéro 60 (le numéro interne continue de monter de 1 en 1). */
 const vName = n => n < 60 ? `1.${n}` : `2.${n - 60}`;
 const NEWS = [
+  { v: 71, items: [], fix: ['Sur PC, une fenêtre cachée ne consomme presque plus rien : derrière un jeu, réduite ou masquée, l’affichage s’arrête et la musique continue.'] },
   { v: 70, items: [], fix: ['Les cadres Pionnier, Arc-en-ciel, Hologramme et Légende s’affichent aussi quand les animations sont coupées.'] },
   { v: 69, items: [['folder', 'Importe tes propres sons', 'Bibliothèque, « Importer mes fichiers » : MP3, FLAC, M4A, WAV… Titre, artiste et pochette sont lus tout seuls. Sur PC, tu peux aussi glisser les fichiers dans la fenêtre.'], ['video', 'Même les vidéos', 'Choisis une vidéo : Nightloop ne garde que le son.'], ['devices', 'Du téléphone au PC', 'Un son importé sur ton téléphone est copié sur ton PC quand ils sont reliés. Un son importé sur le PC se lit et se télécharge depuis le téléphone.']], fix: [] },
   { v: 68, items: [['queue', 'Retire un son de la file', 'Dans la file d’attente, glisse un son vers la gauche pour le retirer. « Annuler » le remet à sa place.']], fix: ['Un son retiré de la file ne revient plus après un redémarrage, ni écran éteint sur téléphone.', 'Avec « Répéter la file », tous les sons à venir peuvent être retirés.'] },

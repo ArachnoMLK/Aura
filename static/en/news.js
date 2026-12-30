@@ -9,6 +9,7 @@
 /* Nom d'une version : 1.0 à 1.59, puis 2.0 à partir du numéro 60 (le numéro interne continue de monter de 1 en 1). */
 const vName = n => n < 60 ? `1.${n}` : `2.${n - 60}`;
 const NEWS = [
+  { v: 71, items: [], fix: ["On PC, a hidden window now uses almost no power: behind a game, minimized or hidden, the display stops and the music keeps playing."] },
   { v: 70, items: [], fix: ["The Pioneer, Rainbow, Hologram and Legend frames now show even when animations are turned off."] },
   { v: 69, items: [['folder', "Import your own songs", "Library, “Import my files”: MP3, FLAC, M4A, WAV… Title, artist and cover are read automatically. On PC, you can also drop files onto the window."], ['video', "Even videos", "Choose a video: Nightloop only keeps the sound."], ['devices', "From phone to PC", "A song imported on your phone is copied to your PC when they are linked. A song imported on the PC can be played and downloaded from the phone."]], fix: [] },
   { v: 68, items: [['queue', "Remove a song from the queue", "In the queue, swipe a song left to remove it. “Undo” puts it back in place."]], fix: ["A song removed from the queue no longer comes back after a restart, or with the phone screen off.", "With “Repeat queue”, every upcoming song can now be removed."] },

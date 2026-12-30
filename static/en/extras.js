@@ -144,5 +144,12 @@ function extrasBind(v) {
 }
 
 /* ---------- fenêtre Windows (programme en Rust) : icône près de l'horloge et boutons de la barre des tâches ---------- */
-function winState() { window.ipc?.postMessage(JSON.stringify({ title: P.track?.title || '', artist: P.track?.artist || '', playing: !P.paused })); }
+/* une page jamais vue ni entendue n'a pas le droit de charger un son : `wait` garde l'affichage actif jusqu'au premier son vraiment parti */
+let winHeard = !window.ipc, winPos = -1;
+function winState() { window.ipc?.postMessage(JSON.stringify({ title: P.track?.title || '', artist: P.track?.artist || '', playing: !P.paused, wait: !winHeard && !P.paused && !remoteDev() })); }
+if (window.ipc) { const t = setInterval(() => {
+  const a = E.a, on = P.track && !P.paused && a && !a.paused && a.readyState > 2, moved = on && winPos >= 0 && a.currentTime > winPos;
+  winPos = on ? a.currentTime : -1;
+  if (moved) { winHeard = true; clearInterval(t); winState(); }
+}, 700); }
 window.auraWin = c => ({ toggle: togglePlay, next, prev })[c]?.();

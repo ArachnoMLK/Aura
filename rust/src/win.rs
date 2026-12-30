@@ -125,3 +125,60 @@ pub fn close_old_icon() {
     let s = format!("Get-Process Aura -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{}' }} | Stop-Process -Force", exe.display().to_string().replace('\'', "''"));
     let _ = hidden("powershell").args(["-NoProfile", "-Command", &s]).status();
 }
+
+// ---------------------------------------------------------------- la fenêtre est-elle à l'écran ?
+/// Cette fenêtre cache-t-elle vraiment ce qu'il y a derrière ? Dans le doute, non : mieux vaut dessiner pour rien qu'une image figée.
+unsafe fn opaque(h: HWND) -> Option<RECT> {
+    use windows::Win32::Graphics::Dwm::*;
+    unsafe {
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() { return None }
+        let ex = WINDOW_EX_STYLE(GetWindowLongPtrW(h, GWL_EXSTYLE) as u32);
+        if ex.contains(WS_EX_TRANSPARENT) || ex.contains(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST) { return None }      // calques posés sur l'écran
+        if ex.contains(WS_EX_LAYERED) {
+            let (mut a, mut f) = (0u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+            if GetLayeredWindowAttributes(h, None, Some(&mut a), Some(&mut f)).is_err() || f != LWA_ALPHA || a != 255 { return None }
+        }
+        let mut cloak = 0u32;                                                // fenêtre d'un autre bureau, ou appli du Store en veille
+        if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloak as *mut _ as *mut _, 4).is_ok() && cloak != 0 { return None }
+        let mut r = RECT::default();
+        if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, size_of::<RECT>() as u32).is_err() { GetWindowRect(h, &mut r).ok()?; }
+        Some(r)
+    }
+}
+/// Vrai si un bout de la fenêtre se voit à l'écran.
+pub fn seen(h: isize) -> bool {
+    use windows::Win32::Graphics::Gdi::*;
+    let h = HWND(h as *mut _);
+    unsafe {
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() { return false }
+        if GetForegroundWindow() == h { return true }
+        let (mut c, mut o) = (RECT::default(), POINT::default());
+        if GetClientRect(h, &mut c).is_err() || !ClientToScreen(h, &mut o).as_bool() { return true }
+        let (x, y) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
+        let left = CreateRectRgn(o.x.max(x), o.y.max(y), (o.x + c.right).min(x + GetSystemMetrics(SM_CXVIRTUALSCREEN)), (o.y + c.bottom).min(y + GetSystemMetrics(SM_CYVIRTUALSCREEN)));
+        let (mut up, mut out) = (h, true);
+        for _ in 0..2000 {                                                   // toutes les fenêtres posées au-dessus
+            let Ok(w) = GetWindow(up, GW_HWNDPREV) else { break };
+            up = w;
+            let Some(r) = opaque(w) else { continue };
+            let top = CreateRectRgn(r.left, r.top, r.right, r.bottom);
+            let rest = CombineRgn(Some(left), Some(left), Some(top), RGN_DIFF);
+            let _ = DeleteObject(top.into());
+            if rest == NULLREGION { out = false; break }
+        }
+        let _ = DeleteObject(left.into());
+        out
+    }
+}
+/// Surveille la fenêtre et prévient à chaque changement : tout de suite au retour, après une seconde quand elle disparaît.
+pub fn watch(h: isize, tell: impl Fn(bool) -> bool + Send + 'static) {
+    std::thread::spawn(move || {
+        let (mut last, mut gone) = (true, 0);
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(if last { 500 } else { 150 }));
+            let s = seen(h);
+            gone = if s { 0 } else { gone + 1 };
+            if s != last && (s || gone >= 2) { last = s; if !tell(s) { return } }
+        }
+    });
+}
