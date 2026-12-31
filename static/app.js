@@ -234,22 +234,22 @@ function vTick() {
     el.dataset.a = a; el.dataset.b = b; el.style.top = a * VROW + 'px';
   }
 }
-function rowsHTML({ tracks, ctx, o: { start = 0, playlist = null, compact = false } }, from, to) {
+function rowsHTML({ tracks, ctx, o: { start = 0, playlist = null, compact = false, added = false } }, from, to) {
   const cur = P.track?.id;
   return tracks.slice(from, to).map((t, k) => {
     const i = from + k;
     const dl = S.downloads[t.id];
     if (compact) return `
-      <div class="trow ${S.downloads?.[t.id] ? '' : 'nodl'}${t.id === cur ? ' current' : ''}" data-ctx="${ctx.key}" data-i="${i}" data-id="${t.id}" draggable="true" style="--i:${i}">
+      <div class="trow ${S.downloads?.[t.id] ? '' : 'nodl'}${t.id === cur ? ' current' : ''}${pkHas(ctx.key, t.id) ? ' pick' : ''}" data-ctx="${ctx.key}" data-i="${i}" data-id="${t.id}" draggable="true" style="--i:${i}">
         <div class="info">${coverHTML(t)}<div style="min-width:0"><div class="tt">${esc(t.title)}</div><div class="ta">${srcBadge(t)}${artLink(t)}</div></div></div>
         <div class="acts"><button class="icon-btn like-btn ${isLiked(t.id) ? 'liked' : ''}" data-act="like">${icon(isLiked(t.id) ? 'heart-f' : 'heart')}</button></div>
         <div class="dur">${t.duration ? fmt(t.duration) : ''}</div>
       </div>`;
     return `
-    <div class="trow ${S.downloads?.[t.id] ? '' : 'nodl'}${t.id === cur ? ' current' : ''}" data-ctx="${ctx.key}" data-i="${i}" data-id="${t.id}" draggable="true" ${playlist ? `data-pl="${playlist}"` : ''} style="--i:${Math.min(i, 20)}">
+    <div class="trow ${S.downloads?.[t.id] ? '' : 'nodl'}${t.id === cur ? ' current' : ''}${pkHas(ctx.key, t.id) ? ' pick' : ''}" data-ctx="${ctx.key}" data-i="${i}" data-id="${t.id}" draggable="true" ${playlist ? `data-pl="${playlist}"` : ''} style="--i:${Math.min(i, 20)}">
       <div class="num"><span>${start + i + 1}</span>${icon('play', 'p')}<div class="eq"><i></i><i></i><i></i><i></i></div></div>
       <div class="info">${coverHTML(t)}<div style="min-width:0"><div class="tt">${esc(t.title)}</div><div class="ta">${srcBadge(t)}${artLink(t)}</div></div></div>
-      <div class="ch">${albLink(t)}</div>
+      <div class="ch">${albLink(t)}</div>${added ? `<div class="ad">${addedTxt(t)}</div>` : ''}
       <div class="acts">
         <button class="icon-btn like-btn ${isLiked(t.id) ? 'liked' : ''}" data-act="like" data-tip="J'aime">${icon(isLiked(t.id) ? 'heart-f' : 'heart')}</button>
         <button class="icon-btn ${dl ? 'done' : ''}" data-act="dl" data-dl="${t.id}" data-tip="${dl ? 'Téléchargé' : 'Télécharger'}">${icon(dl ? 'downloaded' : 'download')}</button>
@@ -259,18 +259,18 @@ function rowsHTML({ tracks, ctx, o: { start = 0, playlist = null, compact = fals
     </div>`;
   }).join('');
 }
-const tracksHead = () => `<div class="tracks-head"><div style="text-align:center">#</div><div>Titre</div><div>Album</div><div></div><div style="text-align:right">${icon('clock')}</div></div>`;
+const tracksHead = added => `<div class="tracks-head"><div style="text-align:center">#</div><div>Titre</div><div>Album</div>${added ? '<div>Ajouté le</div>' : ''}<div></div><div style="text-align:right">${icon('clock')}</div></div>`;
 const skRows = n => Array.from({ length: n }, () => '<div class="sk sk-row"></div>').join('');
 const skCards = n => Array.from({ length: n }, () => '<div class="sk sk-card"></div>').join('');
 
 function trackCard(t, ctx, i) {
   lists[ctx.key] = lists[ctx.key] || { tracks: ctx.tracks, ctx };
-  return `<div class="card" data-ctx="${ctx.key}" data-i="${i}" data-id="${t.id}" style="--i:${i}">
+  return `<div class="card" draggable="true" data-ctx="${ctx.key}" data-i="${i}" data-id="${t.id}" style="--i:${i}">
     <div class="cover-box">${coverHTML(t)}<button class="play-btn accent" data-act="play">${icon('play', 'ic-play')}${icon('pause', 'ic-pause')}</button></div>
     <div class="t">${esc(t.title)}</div><div class="s">${artLink(t)}</div></div>`;
 }
 function linkCard(cover, title, sub, route, i, extra = '') {
-  return `<div class="card" data-go='${esc(JSON.stringify(route))}' style="--i:${i}" ${extra}>
+  return `<div class="card" draggable="true" data-go='${esc(JSON.stringify(route))}' style="--i:${i}" ${extra}>
     <div class="cover-box">${cover}<button class="play-btn accent" data-act="playroute">${icon('play', 'ic-play')}${icon('pause', 'ic-pause')}</button></div>
     <div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div>`;
 }
@@ -993,7 +993,7 @@ function syncPlayingMarks() {
 function toggleLike(t, btn) {
   t = keep(t);
   if (isLiked(t.id)) { S.liked = S.liked.filter(x => x.id !== t.id); toast('Retiré des Titres likés', 'heart'); }
-  else { S.liked.unshift(t); toast('Ajouté aux Titres likés', 'heart-f', t); if (btn) burst(btn); }
+  else { S.liked.unshift(dated(t)); toast('Ajouté aux Titres likés', 'heart-f', t); if (btn) burst(btn); }
   save('liked');
   const liked = isLiked(t.id); rxFeel(liked ? 'like' : 'unlike', t);
   $$(`[data-id="${t.id}"] [data-act=like]`).forEach(b => { b.classList.toggle('liked', liked); b.querySelector('use').setAttribute('href', liked ? '#i-heart-f' : '#i-heart'); });
@@ -1012,13 +1012,13 @@ function burst(el) {
   }
 }
 function createPlaylist(name, tracks = []) {
-  const pl = { id: uid(), name: name || `Ma playlist n°${S.playlists.length + 1}`, tracks: tracks.map(slim), created: Date.now() };
+  const pl = { id: uid(), name: name || `Ma playlist n°${S.playlists.length + 1}`, tracks: tracks.map(dated), created: Date.now() };
   S.playlists.unshift(pl); save('playlists'); renderSidebar();
   return pl;
 }
 function addToPlaylist(plId, tracks) {
   const pl = S.playlists.find(p => p.id === plId); if (!pl) return;
-  const add = tracks.filter(t => !pl.tracks.some(x => x.id === t.id)).map(keep);
+  const add = tracks.filter(t => !pl.tracks.some(x => x.id === t.id)).map(dated);
   pl.tracks.push(...add); add.slice(0, 30).forEach(t => rxFeel('pl', t)); save('playlists'); renderSidebar(); if (pl.offline) syncOffline();
   toast(add.length ? `Ajouté à « ${pl.name} »` : `Déjà dans « ${pl.name} »`, 'check', add[0]);
   if (route.v === 'collection' && route.id === plId) rerender();
@@ -1048,7 +1048,7 @@ function deletePlaylist(pl) {
 
 /* ============================ TÉLÉCHARGEMENTS ============================ */
 const dlActive = {};
-async function download(t) {
+async function download(t, quiet = false) {                      // quiet : fait partie d'un lot, un seul message à la fin
   if (isOwn(t) && S.downloads[t.id] && !IS_LAN) return removeOwn(t);
   if (OFFLINE) return offlineToast();
   t = slim(t);
@@ -1057,7 +1057,7 @@ async function download(t) {
   if (S.downloads[t.id]) return removeDownload(t);
   if (dlActive[t.id]) return;
   dlActive[t.id] = 0; updateDlButtons(t.id); rxFeel('dl', t);
-  toast(`Téléchargement de « ${t.title} »…`, 'download', t);
+  acSet(t, 'run'); if (!quiet) toast(`Téléchargement de « ${t.title} »…`, 'download', t);
   try {
     await api(`/api/download/${t.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist: t.artist, title: t.title }) });
     while (true) {
@@ -1065,7 +1065,8 @@ async function download(t) {
       const st = await api(`/api/download/${t.id}/status`);
       dlActive[t.id] = st.progress || 0; updateDlButtons(t.id);
       if (st.state === 'done') {
-        delete dlActive[t.id]; S.downloads[t.id] = { ...t, at: Date.now() }; if (STANDALONE) store.set('phoneDl', S.downloads); else save('downloads'); updateDlButtons(t.id); renderSidebar();
+        delete dlActive[t.id]; S.downloads[t.id] = { ...t, at: Date.now() }; if (STANDALONE) store.set('phoneDl', S.downloads); else save('downloads'); updateDlButtons(t.id); renderSidebar(); acSet(t, 'done');
+        if (quiet && !IS_LAN) return;
         if (STANDALONE) { toast(`« ${t.title} » est sur ton téléphone ✓`, 'downloaded', t); return; }
         if (IS_LAN) { toPhone(); toast(`« ${t.title} » enregistré sur ce téléphone ✓`, 'downloaded', t); return; }
         toast(`« ${t.title} » est prêt en MP3 ✓`, 'downloaded', t, { label: 'Ouvrir le dossier', fn: () => fetch('/api/open-downloads', { method: 'POST' }) });
@@ -1074,8 +1075,8 @@ async function download(t) {
       if (st.state === 'error') throw new Error(st.error);
     }
   } catch (e) {
-    delete dlActive[t.id]; updateDlButtons(t.id);
-    toast('Échec du téléchargement', 'close', t);
+    delete dlActive[t.id]; updateDlButtons(t.id); acSet(t, 'err');
+    if (!quiet) toast('Échec du téléchargement', 'close', t);
   }
 }
 function removeDownload(t) {
@@ -1098,14 +1099,23 @@ function downloadAll(tracks) {
   if (!todo.length) return toast('Tout est déjà téléchargé ✓', 'check');
   if (STANDALONE) {
     api('/api/dlqueue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tracks: todo.map(slim) }) })
-      .then(st => { toast(`${todo.length} titres en file`, 'download'); dlWatch(st); })
+      .then(st => { dlAuto = false; toast(`${todo.length} titres en file`, 'download'); dlWatch(st); })
       .catch(() => toast('Impossible de lancer les téléchargements', 'close'));
     return;
   }
-  toast(`${todo.length} titres en file de téléchargement`, 'download');
-  todo.forEach((t, i) => setTimeout(() => download(t), i * 400));
+  toast(`${todo.length} titres en file de téléchargement`, 'download', null, { label: 'Suivre', fn: () => { closeNP(); go({ v: 'activity' }); } });
+  dlBatch(todo);
 }
-let dlTimer = null, dlSeen = -1;
+/** Six à la fois ; ce qui attend peut être arrêté dans l'onglet « Activité ». */
+async function dlBatch(l) {
+  if (OFFLINE) return offlineToast();
+  l = l.filter(t => !['wait', 'run'].includes(AC.dl.get(t.id)?.st)).map(slim); l.forEach(t => acSet(t, 'wait')); if (!l.length) return;
+  let i = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => { while (i < l.length) { const t = l[i++]; if (AC.dl.get(t.id)?.st !== 'wait') continue; if (S.downloads[t.id]) acSet(t, 'done'); else if (dlActive[t.id] != null) AC.dl.set(t.id, { t, st: 'run' }); else await download(t, true); } }));
+  const ok = l.filter(t => AC.dl.get(t.id)?.st === 'done').length, bad = l.filter(t => AC.dl.get(t.id)?.st === 'err').length;
+  if (ok || bad) toast(`${ok} titre${ok > 1 ? 's' : ''} téléchargé${ok > 1 ? 's' : ''}${bad ? ` · ${bad} échec${bad > 1 ? 's' : ''}` : ''}`, bad ? 'close' : 'downloaded', null, { label: 'Voir', fn: () => { closeNP(); go({ v: 'activity' }); } });
+}
+let dlTimer = null, dlSeen = -1, dlAuto = false;               // dlAuto : titres gardés hors ligne tout seuls, sans message ni pastille
 async function mergePhoneDl() {
   const all = await api('/api/dlqueue/list').catch(() => null);
   if (!all) return;
@@ -1117,6 +1127,7 @@ async function mergePhoneDl() {
   renderSidebar();
 }
 function dlPill(st, kind = 'phone') {
+  AC[kind] = st; acTick();
   let el = $('#dl-pill');
   if (el && el._kind !== kind && st) { el.remove(); el = null; }
   if (!st || (!st.active && !st.pending)) { el?.classList.add('out'); setTimeout(() => el?.remove(), 400); return; }
@@ -1143,13 +1154,13 @@ function dlPill(st, kind = 'phone') {
 }
 async function dlWatch(first) {
   if (!STANDALONE) return;
-  clearTimeout(dlTimer);
+  clearTimeout(dlTimer); dlTimer = 0;
   const st = first || await api('/api/dlqueue').catch(() => null);
-  dlPill(st);
+  if (dlAuto) { AC.phone = st; acTick(); } else dlPill(st);
   if (!st) return;
   if (st.done !== dlSeen) { dlSeen = st.done; mergePhoneDl(); }
   if (st.active || st.pending) { dlTimer = setTimeout(() => dlWatch(), 2500); return; }
-  if (st.total) toast(`Téléchargements terminés : ${st.done} titres hors ligne${st.errors ? ` · ${st.errors} échec${st.errors > 1 ? 's' : ''}` : ''} ✓`, 'downloaded');
+  if (st.total && !dlAuto) toast(`Téléchargements terminés : ${st.done} titres hors ligne${st.errors ? ` · ${st.errors} échec${st.errors > 1 ? 's' : ''}` : ''} ✓`, 'downloaded');
 }
 
 function updateDlButtons(id) {
@@ -1509,10 +1520,10 @@ function render() {
   $$('.side-pl').forEach(e => e.classList.toggle('active', e.dataset.go === JSON.stringify(route)));
   if (!['collection', 'ytpl', 'settings'].includes(route.v)) Object.assign(FIND, { key: '', q: '' });
   if (FIND.bar) { FIND.bar = false; $('#search-input').value = route.v === 'search' ? route.q || '' : ''; } findBar('');      // on quitte une playlist : son filtre ne devient pas une recherche
-  const views = { recap: viewRecap, home: viewHome, search: viewSearch, library: viewLibrary, collection: viewCollection, settings: viewSettings, artist: viewArtist, album: viewAlbum, ytpl: viewYtPlaylist, discog: viewDiscog, podcasts: viewPodcasts, podcast: viewPodcast, awards: viewAwards, taste: viewTaste };
+  const views = { recap: viewRecap, home: viewHome, search: viewSearch, library: viewLibrary, collection: viewCollection, settings: viewSettings, artist: viewArtist, album: viewAlbum, ytpl: viewYtPlaylist, discog: viewDiscog, podcasts: viewPodcasts, podcast: viewPodcast, awards: viewAwards, taste: viewTaste, activity: viewActivity };
   (views[route.v] || viewHome)(v, () => tk === renderToken);
   if (route.v === 'home') homeFilter(v);
-  syncPlayingMarks();
+  syncPlayingMarks(); pkSync();
 }
 
 /* ---------- ACCUEIL ---------- */
@@ -1690,11 +1701,11 @@ function viewLibrary(v) {
     return `<div class="inbox-it" style="--i:${i}">${th ? sqCover(th, it.kind === 'artist' ? 'round' : '') : `<div class="cover empty">${icon('music')}</div>`}<div class="ib-txt"><b>${esc(title)}</b><span>${esc(what)} · de ${esc(it.emoji || '')} ${esc(it.from)}</span>${it.note ? `<em>« ${esc(it.note)} »</em>` : ''}</div>
       <button class="icon-btn" data-ib="open" data-k="${it.id}" data-tip="Écouter / voir">${icon('play')}</button><button class="btn small" data-ib="keep" data-k="${it.id}">${it.kind === 'playlist' ? 'Ajouter' : it.kind === 'artist' ? 'Suivre' : 'Garder'}</button><button class="icon-btn sm" data-ib="drop" data-k="${it.id}" data-tip="Retirer">${icon('close')}</button></div>`;
   }).join('')}</div></section>` : '';
-  v.innerHTML = `<div class="lib-tabs view-anim"><h1>Ta bibliothèque</h1><button class="btn" id="lib-new">${icon('plus')}Nouvelle playlist</button><button class="btn" id="lib-tr">${icon('share')}Transférer</button>${GUEST ? '' : `<button class="btn" id="lib-own">${icon('folder')}Importer mes fichiers</button><button class="btn" id="lib-blend">${icon('users')}Blend</button>`}</div>${libChips(has)}${libKind ? '' : inboxHTML}
+  v.innerHTML = `<div class="lib-tabs view-anim"><h1>Ta bibliothèque</h1><button class="btn" id="lib-new">${icon('plus')}Nouvelle playlist</button><button class="btn" id="lib-tr">${icon('share')}Transférer</button><button class="btn" data-nav="activity">${icon('activity')}Activité</button>${GUEST ? '' : `<button class="btn" id="lib-own">${icon('folder')}Importer mes fichiers</button><button class="btn" id="lib-blend">${icon('users')}Blend</button>`}</div>${libChips(has)}${libKind ? '' : inboxHTML}
     <section class="section"><div class="grid stagger">${cards.join('')}</div></section>
     ${!S.playlists.length ? `<div class="empty-state" style="padding-top:30px"><p>Crée ta première playlist, ou glisse un titre sur la barre de gauche ✨</p></div>` : ''}`;
   $$('[data-lk]', v).forEach(b => b.onclick = () => { libKind = b.dataset.lk; rerender(); });
-  $('#lib-new', v).onclick = () => newPlaylistModal(); $('#lib-tr', v).onclick = () => transferModal(); $('#lib-blend', v)?.addEventListener('click', openBlend); $('#lib-own', v)?.addEventListener('click', ownPick);
+  acTick(); $('#lib-new', v).onclick = () => newPlaylistModal(); $('#lib-tr', v).onclick = () => transferModal(); $('#lib-blend', v)?.addEventListener('click', openBlend); $('#lib-own', v)?.addEventListener('click', ownPick);
   $$('[data-ib]', v).forEach(b => b.onclick = () => { const it = S.inbox.find(x => x.id === b.dataset.k); if (!it) return; ({ open: inboxOpen, keep: inboxKeep, drop: inboxDrop })[b.dataset.ib](it); });
 }
 
@@ -1712,6 +1723,7 @@ function viewCollection(v, alive) {
   const d = collectionData(route); if (!d) return go({ v: 'home' }, { replace: true });
   const key = 'col-' + (route.id || route.kind), rkey = JSON.stringify(route);
   const total = ts => ts.reduce((a, t) => a + (t.duration || 0), 0);
+  const withAd = ['liked', 'playlist', 'downloads', 'own'].includes(route.kind);      // colonne « Ajouté le »
   const draw = tracks => {
     const ctx = { key, name: d.title };
     lists[key] = { tracks, ctx }; warm(tracks, 4);
@@ -1728,7 +1740,7 @@ function viewCollection(v, alive) {
         ${d.pl ? `<button class="icon-btn lg" id="col-more" data-tip="Plus d'options">${icon('more')}</button>` : ''}
       </div>
       ${colToolsHTML(tracks.length, key)}
-      ${tracks.length ? `<div class="tracks stagger">${tracksHead()}<div id="col-rows">${trackRows(tracks, ctx, { playlist: d.pl?.id })}</div></div>`
+      ${tracks.length ? `<div class="tracks stagger ${withAd ? 'dated' : ''}">${tracksHead(withAd)}<div id="col-rows">${trackRows(tracks, ctx, { playlist: d.pl?.id, added: withAd })}</div></div>`
         : `<div class="empty-state"><div class="big-ic">${icon(route.kind === 'liked' ? 'heart' : 'music')}</div><h3>${route.kind === 'liked' ? 'Les titres que tu aimes apparaîtront ici' : route.kind === 'downloads' ? 'Aucun téléchargement pour l\'instant' : 'C\'est un peu vide ici'}</h3>
            <p>${route.kind === 'playlist' ? 'Fais un clic droit sur un titre → « Ajouter à la playlist », ou glisse-le sur la barre de gauche.' : 'Appuie sur le cœur ou la flèche à côté d\'un titre.'}</p><button class="btn solid" data-nav="search">${icon('search')}Trouver des titres</button></div>`}`;
     const hero = $('#col-hero', v);
@@ -1738,7 +1750,7 @@ function viewCollection(v, alive) {
       if (P.ctxRoute && JSON.stringify(P.ctxRoute) === rkey && P.track) return togglePlay();
       playList(lists[key]?.tracks?.length ? lists[key].tracks : tracks, S.settings.shuffle ? -1 : 0, d.title, route);      // l'ordre et le filtre affichés
     };
-    colTools(v, tracks, ctx, { playlist: d.pl?.id });
+    colTools(v, tracks, ctx, { playlist: d.pl?.id, added: withAd });
     $('#col-shuffle', v).onclick = e => { toggleShuffle(); e.currentTarget.classList.toggle('on', S.settings.shuffle); };
     $('#col-dl', v).onclick = () => downloadAll(tracks);
     $('#col-own', v)?.addEventListener('click', ownPick);
@@ -2166,8 +2178,8 @@ function sleepMenu(e) {
 /* ============================ SIDEBAR ============================ */
 function renderSidebar() {
   const items = [
-    { cover: specialCover('liked'), t: 'Titres likés', s: `Playlist · ${S.liked.length} titres`, r: { v: 'collection', kind: 'liked' } },
-    { cover: specialCover('downloads'), t: 'Téléchargés', s: `${Object.keys(S.downloads).length} titres`, r: { v: 'collection', kind: 'downloads' } },
+    { cover: specialCover('liked'), t: 'Titres likés', s: `Playlist · ${S.liked.length} titres`, r: { v: 'collection', kind: 'liked' }, pl: '*liked' },
+    { cover: specialCover('downloads'), t: 'Téléchargés', s: `${Object.keys(S.downloads).length} titres`, r: { v: 'collection', kind: 'downloads' }, pl: '*dl' },
     ...(Object.values(S.downloads).some(isOwn) ? [{ cover: specialCover('own'), t: 'Mes fichiers', s: `${Object.values(S.downloads).filter(isOwn).length} titres`, r: { v: 'collection', kind: 'own' } }] : []),
     ...plSorted().map(p => ({ cover: plCover(p), t: p.name, s: `${p.pin ? '📌 ' : ''}Playlist · ${p.tracks.length} titres`, r: { v: 'collection', kind: 'playlist', id: p.id }, pl: p.id })),
     ...S.albums.map(a => ({ cover: sqCover(a.thumb), t: a.title, s: `${a.type || 'Album'} · ${a.artist || ''}`, r: { v: 'album', id: a.id } })),
@@ -2236,8 +2248,10 @@ function playlistMenu(e, t) {
   openMenu(e, [{ title: 'Ajouter à une playlist' }, { ic: 'plus', t: 'Nouvelle playlist…', fn: () => { closeNP(); newPlaylistModal([t]); } },
     ...S.playlists.map(p => ({ ic: p.tracks.some(x => x.id === t.id) ? 'check' : 'music', t: p.name, fn: () => addToPlaylist(p.id, [t]) }))]);
 }
-function trackMenu(e, t, { pl } = {}) {
+function trackMenu(e, t, { pl, row } = {}) {
   const items = [
+    ...(row?.closest('.dated') && addedAt(t) ? [{ title: `Ajouté : ${addedTxt(t).toLowerCase()}` }] : []),
+    ...(row?.matches('#view .trow') ? [{ ic: 'check', t: 'Sélectionner', fn: () => pkPick(row.dataset.ctx, +row.dataset.i) }] : []),
     { ic: 'play', t: 'Lire maintenant', fn: () => playNow(t) },
     { ic: 'next', t: 'Lire ensuite', fn: () => addToQueue(t, true) },
     { ic: 'queue', t: 'Ajouter à la file d\'attente', fn: () => addToQueue(t) },
@@ -2297,8 +2311,8 @@ function modal(html, setup) {
 }
 function closeModal() { const bd = $('#modal-root .backdrop'); if (!bd) return; bd.classList.add('out'); setTimeout(() => bd.remove(), 230); }      // seulement celle-ci : une fenêtre ouverte juste après reste
 function shortcutsModal() {
-  const k = [['Lecture / pause', 'Espace'], ['Titre suivant / précédent', 'Maj + → / ←'], ['Avancer / reculer 5 s', '→ / ←'], ['Volume', '↑ / ↓'], ['Muet', 'M'], ['J\'aime', 'L'], ['Aléatoire', 'S'], ['Répéter', 'R'], ['Plein écran', 'F'], ['Paroles', 'P'], ['File d\'attente', 'Q'], ['Rechercher', 'Ctrl K  ou  /'], ['Fermer', 'Échap']];
-  modal(`<h2>Raccourcis clavier</h2><div class="keys">${k.map(([a, b]) => `<span>${a}</span><kbd>${b}</kbd>`).join('')}</div><div class="row"><button class="btn solid" data-close>Compris</button></div>`);
+  const k = [['Lecture / pause', 'Espace'], ['Titre suivant / précédent', 'Maj + → / ←'], ['Avancer / reculer 5 s', '→ / ←'], ['Volume', '↑ / ↓'], ['Muet', 'M'], ['J\'aime', 'L'], ['Aléatoire', 'S'], ['Répéter', 'R'], ['Plein écran', 'F'], ['Paroles', 'P'], ['File d\'attente', 'Q'], ['Rechercher', 'Ctrl K  ou  /'], ['Fermer', 'Échap'], ['Tout sélectionner', 'Ctrl A'], ['Sélectionner un titre / une suite', 'Ctrl / Maj + clic'], ['Lire la sélection', 'Entrée'], ['Retirer la sélection', 'Suppr'], ['Copier / couper / coller des titres', 'Ctrl C / X / V'], ['Annuler le retrait', 'Ctrl Z'], ['Chercher dans la page', 'Ctrl F'], ['Nouvelle playlist', 'Ctrl N'], ['Titre suivant / précédent', 'Ctrl → / ←'], ['Volume', 'Ctrl ↑ / ↓'], ['Page précédente / suivante', 'Alt ← / →'], ['Réglages', 'Ctrl P']];
+  modal(`<h2>Raccourcis clavier</h2><div class="keys keys-long">${k.map(([a, b]) => `<span>${a}</span><kbd>${b}</kbd>`).join('')}</div><div class="row"><button class="btn solid" data-close>Compris</button></div>`);
 }
 
 /* ============================ MODES LECTURE ============================ */
@@ -2529,7 +2543,7 @@ function bind() {
       const L_ = lists[row.dataset.ctx], tr = L_?.tracks[+row.dataset.i]; if (!tr) return;
       if (act.dataset.act === 'like') toggleLike(tr, act);
       if (act.dataset.act === 'dl') download(tr);
-      if (act.dataset.act === 'more') trackMenu(e, tr, { pl: row.dataset.pl });
+      if (act.dataset.act === 'more') trackMenu(e, tr, { pl: row.dataset.pl, row });
       return;
     }
     if (act?.dataset.act === 'playroute') {
@@ -2561,7 +2575,7 @@ function bind() {
   });
   document.addEventListener('contextmenu', e => {
     const row = e.target.closest('[data-ctx]');
-    if (row) { const tr = lists[row.dataset.ctx]?.tracks[+row.dataset.i]; if (tr) { $$('.trow.sel').forEach(r => r.classList.remove('sel')); row.classList.add('sel'); trackMenu(e, tr, { pl: row.dataset.pl }); } return; }
+    if (row) { const tr = lists[row.dataset.ctx]?.tracks[+row.dataset.i]; if (tr) { $$('.trow.sel').forEach(r => r.classList.remove('sel')); row.classList.add('sel'); trackMenu(e, tr, { pl: row.dataset.pl, row }); } return; }
     if (qDrag || e.target.closest('.q-grip')) return e.preventDefault();
     const mini = e.target.closest('.mini-row'); if (mini) { const tr = mini.dataset.h ? lastPlayed().find(x => x.id === mini.dataset.id) : mini.dataset.q >= 0 ? upcoming()[+mini.dataset.q] : P.track; if (tr) trackMenu(e, tr); return; }
     if (e.target.closest('#player .pl-left') && P.track) { trackMenu(e, P.track); return; }
@@ -2670,15 +2684,15 @@ function bind() {
   document.addEventListener('click', e => { const ln = e.target.closest('.ln[data-t]'); if (ln && P.track && !document.body.classList.contains('lyr-pick')) { seekAbs(+ln.dataset.t); if (P.paused) togglePlay(); } });
 
   // glisser-déposer : titre -> playlist (sidebar) ou réordonner une playlist
-  let dragTrack = null, dragRow = null;
+  let dragged = null, dragRow = null;
   document.addEventListener('dragstart', e => {
-    const row = e.target.closest('.trow[data-ctx]'); if (!row) return;
-    dragTrack = lists[row.dataset.ctx]?.tracks[+row.dataset.i]; dragRow = row; row.classList.add('dragging');
-    e.dataTransfer.effectAllowed = 'copyMove'; e.dataTransfer.setData('text/plain', dragTrack?.title || '');
+    dragged = dragOf(e); if (!dragged) return;
+    const row = e.target.closest('.trow[data-ctx]'); if (row) { dragRow = row; row.classList.add('dragging'); }
+    e.dataTransfer.effectAllowed = 'copyMove'; if (row) e.dataTransfer.setData('text/plain', lists[row.dataset.ctx]?.tracks[+row.dataset.i]?.title || '');
   });
-  document.addEventListener('dragend', () => { dragRow?.classList.remove('dragging'); $$('.drop-above').forEach(x => x.classList.remove('drop-above')); $$('.side-pl').forEach(x => x.style.background = ''); dragTrack = dragRow = null; });
+  document.addEventListener('dragend', () => { dragRow?.classList.remove('dragging'); $$('.drop-above').forEach(x => x.classList.remove('drop-above')); $$('.side-pl').forEach(x => x.style.background = ''); dragged = dragRow = null; });
   document.addEventListener('dragover', e => {
-    const side = e.target.closest('.side-pl[data-drop]'); const row = e.target.closest('.trow[data-pl]');
+    const side = dragged && e.target.closest('.side-pl[data-drop]'); const row = e.target.closest('.trow[data-pl]');
     if (side || (row && dragRow?.dataset.pl && row.dataset.pl === dragRow.dataset.pl)) { e.preventDefault(); }
     $$('.side-pl').forEach(x => x.style.background = x === side ? 'color-mix(in srgb, var(--accent) 25%, transparent)' : '');
     $$('.drop-above').forEach(x => x !== row && x.classList.remove('drop-above')); if (row && dragRow?.dataset.pl) row.classList.add('drop-above');
@@ -2686,10 +2700,11 @@ function bind() {
   document.addEventListener('drop', e => {
     e.preventDefault();
     const side = e.target.closest('.side-pl[data-drop]'); const row = e.target.closest('.trow[data-pl]');
-    if (side && dragTrack) addToPlaylist(side.dataset.drop, [dragTrack]);
+    const many = dragRow?.classList.contains('pick') && PK.sel.size > 1;
+    if (side && dragged) dropOn(side, dragged);
     else if (row && dragRow?.dataset.pl && row.dataset.pl === dragRow.dataset.pl && lists[row.dataset.ctx]?.ctx.changed) toast('Remets « Ordre de la playlist » pour déplacer les sons', 'music');
     else if (row && dragRow?.dataset.pl && row.dataset.pl === dragRow.dataset.pl) {
-      const p = S.playlists.find(x => x.id === row.dataset.pl); const from = +dragRow.dataset.i, to = +row.dataset.i;
+      const p = S.playlists.find(x => x.id === row.dataset.pl); if (many) return pkMove(p, +row.dataset.i); const from = +dragRow.dataset.i, to = +row.dataset.i;
       const [m] = p.tracks.splice(from, 1); p.tracks.splice(to > from ? to - 1 : to, 0, m); save('playlists'); rerender();
     }
   });
@@ -3828,6 +3843,7 @@ async function syncOffline(force = false) {
     const net = await api('/api/native/net').catch(() => ({ unmetered: false }));
     if (!net.unmetered) { if (force) toast('Ça se téléchargera dès que tu seras en Wi-Fi', 'download'); return; }
     const st = await api('/api/dlqueue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tracks: want.map(slim) }) });
+    if (!dlTimer) dlAuto = true;
     dlWatch(st);
   } catch { } finally { offBusy = false; }
 }
@@ -3937,7 +3953,7 @@ async function boot() {
   setTimeout(() => $('#splash')?.classList.add('gone'), 8000);   // filet de sécurité : jamais d'écran de chargement infini
   E.init();
   bind();
-  bindMobile(); plusInit();
+  bindMobile(); plusInit(); selectInit();
   $('#btn-devices').onclick = devicesModal;
   $('#remote-listen').onclick = listenHere;
   $('#btn-jam').onclick = jamModal;

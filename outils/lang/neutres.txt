@@ -243,3 +243,15 @@ track uri
 album name
 NFC
 Exportify
+button, a
+Ctrl A
+Ctrl C / X / V
+Ctrl Z
+Ctrl F
+Ctrl N
+Ctrl → / ←
+Ctrl ↑ / ↓
+Alt ← / →
+Ctrl P
+added at
+date added

@@ -8,7 +8,7 @@ const syNoun = {       // [un, plusieurs] ; calme = changements de fond (écoute
   podcasts: ['podcast', 'podcasts', 'podcast'], inbox: ['partage reçu', 'partages reçus', 'share'], hist: ['écoute', 'écoutes', 'clock'],
 };
 const syQuiet = k => k === 'hist';
-let syBases = null, syT = null, syBuf = [], syAlone = 0;
+let syBases = null, syT = null, syBuf = [];
 const syBase = () => syBases ||= store.get('syncBase', null) || {};      // lu au premier usage : « store » n'existe pas encore au chargement
 
 const syPeers = () => (typeof devices === 'undefined' || GUEST || JR) ? [] : devices.filter(d => d.kind === 'pc' || d.kind === 'phone');
@@ -53,10 +53,9 @@ function syFlush() {
     else log.unshift({ at: now, dir, who, items: items.map(({ k, n, what, names, d, ren }) => ({ k, n, what, names, d, ren })) });
     store.set('syncLog', log.slice(0, 60));
     syAvatar(dir);
-    const loud = items.filter(c => !syQuiet(c.k));
-    if (loud.length && (dir === 'in' || syAlone)) syCard(dir, who, loud);
+    const loud = items.filter(c => !syQuiet(c.k) && !c.mute);
+    if (loud.length && dir === 'in') syCard(dir, who, loud);
   }
-  syAlone = 0;
   if ($('#sy-log')) syLogFill();
 }
 /** anneau qui tourne autour du profil : vers l'intérieur = reçu, vers l'extérieur = envoyé */
@@ -85,14 +84,13 @@ function syOut(k) {
 function syFull(before, linked, same) {
   if (!same) { syBases = {}; for (const k in syNoun) syKeep(k, S[k]); return; }      // autre profil : rien à comparer
   if (!linked) return;
-  const who = syPeers()[0]?.name || (STANDALONE ? 'ton PC' : 'tes autres appareils'); let some = false;
+  const who = syPeers()[0]?.name || (STANDALONE ? 'ton PC' : 'tes autres appareils');
   for (const k in syNoun) {
     const now = syDigest(k, S[k]), inn = before[k] && !sySame(before[k], now);
     const l = inn ? syDiff(k, before[k], S[k]) : syBase()[k] ? syDiff(k, syBase()[k], S[k]) : [];
-    if (l.length) { some = true; syNote(inn ? 'in' : 'out', who, l); }
+    if (l.length) syNote(inn ? 'in' : 'out', who, l.map(c => ({ ...c, mute: 1 })));      // à l'ouverture : dans le journal, sans carte (elle revenait à chaque lancement)
     syKeep(k, S[k]);
   }
-  if (some) syAlone = 1;                  // retrouvailles : on montre aussi ce qui est parti
 }
 const syBefore = () => Object.fromEntries(Object.keys(syNoun).map(k => [k, syDigest(k, S[k])]));
 

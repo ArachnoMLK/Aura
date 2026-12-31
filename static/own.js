@@ -129,7 +129,7 @@ async function owSend(x) {
 const owKeep = () => STANDALONE ? store.set('phoneDl', S.downloads) : save('downloads');
 async function owRun(items, plId) {
   if (OW) return toast('Un import est déjà en cours', 'clock');
-  OW = { done: 0, total: items.length }; const got = [], bad = []; let dup = 0;
+  OW = { done: 0, total: items.length }; acTick(); const got = [], bad = []; let dup = 0;
   const kill = toast(`Import de tes fichiers : 0 sur ${items.length}`, 'load', null, null, 0), line = $('#toasts').lastElementChild?.querySelector('span:last-of-type');
   for (const x of items) {
     try { const t = await owSend(x); if (t.dup) dup++; delete t.dup; got.push(t); S.downloads[t.id] = { ...slim(t), at: Date.now() }; owKeep(); }

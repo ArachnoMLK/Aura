@@ -72,11 +72,11 @@ async function trParse(txt, fname = '') {
   const rows = trCSV(txt), head = rows[0].map(fold), col = (...k) => head.findIndex(h => k.includes(h));
   const ti = col('track name', 'title', "song", 'track', 'name', 'song', 'nom du titre'), ai = col('artist name s', 'artist name', 'artist', 'artists', 'artiste', 'artistes');
   if (ti >= 0 && ai >= 0) {                                     // export CSV (Exportify, TuneMyMusic, Soundiiz…)
-    const ms = col('track duration ms', 'duration ms'), pi = col('playlist name', 'playlist'), by = new Map();
+    const ms = col('track duration ms', 'duration ms'), pi = col('playlist name', 'playlist'), di = col('added at', 'date added'), by = new Map();
     for (const r of rows.slice(1)) {
       if (!r[ti]) continue;
       const n = (pi >= 0 && r[pi]) || (head.includes('track uri') ? name.replace(/_/g, ' ').trim() : name); if (!by.has(n)) by.set(n, []);
-      by.get(n).push({ title: r[ti], artist: (r[ai] || '').replace(/;/g, ', '), duration: ms >= 0 ? Math.round(r[ms] / 1000) : 0 });
+      by.get(n).push({ title: r[ti], artist: (r[ai] || '').replace(/;/g, ', '), duration: ms >= 0 ? Math.round(r[ms] / 1000) : 0, ad: di >= 0 ? trDate(r[di]) : 0 });
     }
     return [...by].map(([n, items]) => ({ name: n, items }));
   }
@@ -84,6 +84,7 @@ async function trParse(txt, fname = '') {
   if (!items.length) throw "Paste a link, an Nightloop code or a list of songs";
   return [{ name, items }];
 }
+const trDate = x => { const d = Date.parse(x || ''); return d > 0 && d <= Date.now() ? d : 0; };      // date d'ajout donnée par l'autre appli
 function trLine(l, duration = 0) {
   l = l.trim().replace(/^\d+[.)]\s+/, '');
   const m = l.match(/^(.+?)\s+[-–—]\s+(.+)$/);
@@ -163,7 +164,7 @@ async function trFiles(files) {
         const d = JSON.parse(t);
         if (Array.isArray(d.playlists) && d.playlists.some(p => Array.isArray(p?.items))) {                       // Spotify : Playlist1.json
           pf.app = 'Spotify';
-          for (const p of d.playlists) pf.pls.push({ name: p.name, items: (p.items || []).map(i => i.track || i.localTrack).filter(k => k?.trackName).map(k => ({ title: k.trackName, artist: k.artistName || '', duration: 0 })) });
+          for (const p of d.playlists) pf.pls.push({ name: p.name, items: (p.items || []).map(i => ({ k: i.track || i.localTrack, ad: trDate(i.addedDate) })).filter(x => x.k?.trackName).map(({ k, ad }) => ({ title: k.trackName, artist: k.artistName || '', duration: 0, ad })) });
         } else if (Array.isArray(d.tracks) && (d.artists || d.albums)) {                                          // Spotify : YourLibrary.json
           pf.app = 'Spotify';
           pf.pls.unshift({ name: "Liked songs", liked: true, items: d.tracks.filter(k => k?.track).map(k => ({ title: k.track, artist: k.artist || '', duration: 0 })) });
@@ -222,8 +223,8 @@ const trImport = pls => trRun({ full: pls.some(p => trLen(p) > 100), steps: pls.
 async function trRun(job) {
   if (TR && !TR.end) return toast("An import is already running", 'clock');
   const T = TR = { had: 0, done: 0, total: trLeft(job), n: 0, extra: {}, miss: [], notes: job.note ? [job.note] : [], made: [], full: !!job.full };
-  if (job.full) trKeep(job);
-  trShow();
+  TRL = null; if (job.full) trKeep(job);
+  trShow(); acTick();
   while (job.steps.length && !T.stop) {
     const s = job.steps[0]; T.name = s.name;
     try {
@@ -244,8 +245,8 @@ async function trRun(job) {
     if (T.stop) break;
     job.steps.shift(); if (job.full) trKeep(job);
   }
-  T.end = true; renderSidebar();
-  if ($('#tr-prog')) trShow();
+  T.end = true; TRL = T; renderSidebar(); acTick();
+  if ($('#tr-prog, #ac-tr')) trShow();
   else toast(T.stop && T.stop !== 'user' ? "Transfer paused" : `Import finished: ${T.n} song${T.n > 1 ? 's' : ''}`, T.stop ? 'clock' : 'check', null, { label: "View", fn: transferModal });
   if (route.v === 'library') rerender();
 }
@@ -261,7 +262,7 @@ async function trPart(s, kind, part) {
   await Promise.all(Array.from({ length: 4 }, async () => {
     while (i < part.length && !TR.stop) {
       const k = i++; let t; try { t = await find(part[k]); } catch (e) { if (TR.stop) return; }
-      if (t) res[k] = t; else miss.push(part[k]);
+      if (t) res[k] = part[k].ad ? { ...t, ad: part[k].ad } : t; else miss.push(part[k]);
       TR.done = base + ++ok; trShow();
     }
   }));
@@ -274,18 +275,19 @@ const trAlbum = async a => { const r = await trNet(() => mapi(`/api/music/search
 const trPod = async p => { const r = await trNet(() => mapi(`/api/music/podcasts?q=${encodeURIComponent(p.name)}`)); return (r.podcasts || []).find(x => trFold(x.title) === trFold(p.name)); };
 /** Range ce qui a été trouvé, sans doublon et sans rien enlever de ce qui existe déjà. */
 function trPut(job, s, got) {
-  const key = { liked: 'liked', artists: 'follows', albums: 'albums', shows: 'podcasts' }[s.k] || 'playlists', add = (l, m) => { const seen = new Set(l.map(x => x.id)), n = got.filter(x => !seen.has(x.id) && seen.add(x.id)).map(m); l.push(...n); return n.length; };
-  let n = 0, pl = null, made = false; TR.had += got.length;
+  const key = { liked: 'liked', artists: 'follows', albums: 'albums', shows: 'podcasts' }[s.k] || 'playlists', withDate = t => ({ ...slim(t), ad: t.ad || Date.now() }), add = (l, m) => { const seen = new Set(l.map(x => x.id)), n = got.filter(x => !seen.has(x.id) && seen.add(x.id)).map(m); l.push(...n); return n.length; };
+  let n = 0, pl = null, made = false, fix = 0; TR.had += got.length;
+  const dates = l => { const by = new Map(l.map(x => [x.id, x])); for (const x of got) { const h = by.get(x.id); if (h && x.ad && (!h.ad || x.ad < h.ad)) { h.ad = x.ad; fix++; } } };      // déjà là : on lui donne sa vraie date
   if (key === 'follows') n = add(S.follows, a => ({ id: a.id, name: a.name, thumb: a.thumb }));
   else if (key === 'albums') n = add(S.albums, a => ({ id: a.id, title: a.title, artist: a.artist, artistId: a.artistId, thumb: a.thumb, year: a.year, type: a.type }));
   else if (key === 'podcasts') n = add(S.podcasts, p => ({ id: p.id, title: p.title, author: p.author, thumb: p.thumb }));
-  else if (key === 'liked') n = add(S.liked, slim);
+  else if (key === 'liked') { dates(S.liked); n = add(S.liked, withDate); }
   else {
     pl = S.playlists.find(p => s.to ? p.id === s.to : job.full && !s.fresh && trSame(p.name) === trSame(s.name));
     if (!pl) { if (!got.length) return; pl = { id: uid(), name: s.name, tracks: [], created: Date.now() }; S.playlists.unshift(pl); made = true; }
-    s.to = pl.id; n = add(pl.tracks, slim);
+    s.to = pl.id; dates(pl.tracks); n = add(pl.tracks, withDate);
   }
-  if (!n && !made) { if (pl && !TR.made.includes(pl)) TR.made.push(pl); return; }
+  if (!n && !made) { if (fix) save(key); if (pl && !TR.made.includes(pl)) TR.made.push(pl); return; }
   try { save(key); } catch {                                    // mémoire du navigateur pleine : on retire ce paquet, le reste est intact
     if (pl) { pl.tracks.length -= n; if (made) S.playlists.shift(); } else S[key].length -= n;
     try { save(key); } catch { } TR.stop = 'full'; throw 'full';
@@ -293,11 +295,13 @@ function trPut(job, s, got) {
   if (pl && !TR.made.includes(pl)) TR.made.push(pl);
   if (key === 'liked' || key === 'playlists') TR.n += n; else TR.extra[key] = (TR.extra[key] || 0) + n;
 }
-function trShow() {
-  const el = $('#tr-prog'); if (!el || !TR) return;
+/** Dans la fenêtre de transfert et dans l'onglet « Activité ». */
+function trShow() { const T = TR || TRL; if (T) $$('#tr-prog, #ac-tr').forEach(el => (el.id === 'ac-tr' || TR) && trDraw(el, T)); }
+function trDraw(el, TR) {
+  if (TR.end) { if (el._end === TR) return; el._end = TR; } else el._end = null;
   if (!TR.end) {
     if (!$('.tr-bar', el)) {
-      el.innerHTML = `<b></b><div class="tr-bar"><i></i></div><small>You can close this window, the import goes on. Keep Nightloop open.</small>${TR.full ? "<button class=\"btn small\" id=\"tr-stop\">Pause</button>" : ''}`;
+      el.innerHTML = `<b></b><div class="tr-bar"><i></i></div><small>${el.id === 'ac-tr' ? "Keep Nightloop open." : "You can close this window: the import keeps going, follow it in the Activity tab. Keep Nightloop open."}</small>${TR.full ? "<button class=\"btn small\" id=\"tr-stop\">Pause</button>" : ''}`;
       $('#tr-stop', el)?.addEventListener('click', e => { TR.stop = 'user'; e.target.disabled = true; });
     }
     $('b', el).textContent = `${TR.name || 'Import'} · ${TR.done} / ${TR.total}`; $('i', el).style.width = Math.min(100, TR.done / Math.max(1, TR.total) * 100) + '%';

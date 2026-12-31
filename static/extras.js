@@ -5,13 +5,21 @@
 'use strict';
 
 /* ---------- playlists : filtre et tri (l'ordre d'origine n'est jamais modifié) ---------- */
-const PL_SORT = { '': 'Ordre de la playlist', title: 'Titre', artist: 'Artiste', album: 'Album', dur: 'Durée', plays: 'Les plus écoutés' };
+const PL_SORT = { '': 'Ordre de la playlist', added: 'Date d’ajout', title: 'Titre', artist: 'Artiste', album: 'Album', dur: 'Durée', plays: 'Les plus écoutés' };
+/* Date d'ajout : « ad » sur chaque titre d'une playlist ou des likés (absente = ajouté avant la 2.13) ; « at » pour les téléchargements. */
+const addedAt = t => t.ad || t.at || 0;
+const dated = t => ({ ...keep(t), ad: Date.now() });
+function addedTxt(t) {
+  const x = addedAt(t); if (!x) return '—';
+  const j = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(x).setHours(0, 0, 0, 0)) / 864e5);
+  return j <= 0 ? 'Aujourd’hui' : j === 1 ? 'Hier' : j < 7 ? `Il y a ${j} jours` : new Date(x).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
 const plSorts = () => (S.settings.plSort = S.settings.plSort || {});
 const foldTxt = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function sortTracks(tracks, by) {
   if (!by || !(by in PL_SORT)) return tracks;
   const txt = k => (a, b) => foldTxt(a[k]).localeCompare(foldTxt(b[k]), 'fr', { numeric: true });
-  const f = { title: txt('title'), artist: (a, b) => txt('artist')(a, b) || txt('title')(a, b), album: (a, b) => (a.album ? 0 : 1) - (b.album ? 0 : 1) || txt('album')(a, b), dur: (a, b) => (a.duration || 0) - (b.duration || 0), plays: (a, b) => (S.plays[b.id] || 0) - (S.plays[a.id] || 0) }[by];
+  const f = { added: (a, b) => addedAt(b) - addedAt(a), title: txt('title'), artist: (a, b) => txt('artist')(a, b) || txt('title')(a, b), album: (a, b) => (a.album ? 0 : 1) - (b.album ? 0 : 1) || txt('album')(a, b), dur: (a, b) => (a.duration || 0) - (b.duration || 0), plays: (a, b) => (S.plays[b.id] || 0) - (S.plays[a.id] || 0) }[by];
   return [...tracks].sort(f);
 }
 const colToolsHTML = (n, key) => n < 5 ? '' : `<div class="col-tools"><label class="col-find">${icon('search')}<input type="text" id="col-q" placeholder="Chercher dans la liste" aria-label="Chercher dans la liste" autocomplete="off"></label><button class="chip" id="col-sort">${esc(PL_SORT[plSorts()[key] || ''])}</button></div>`;
