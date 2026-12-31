@@ -9,6 +9,7 @@
 /* Nom d'une version : 1.0 à 1.59, puis 2.0 à partir du numéro 60 (le numéro interne continue de monter de 1 en 1). */
 const vName = n => n < 60 ? `1.${n}` : `2.${n - 60}`;
 const NEWS = [
+  { v: 72, items: [['folder', 'Playlists Spotify de plus de 100 titres', 'Spotify ne donne que 100 titres par lien. Nightloop te prévient avant l’import et te montre comment récupérer toute la playlist.'], ['share', 'Tout ton Spotify d’un coup', 'Bibliothèque, « Transférer » : ouvre Exportify, clique sur « Export All », puis choisis le fichier ZIP. Playlists, titres likés et albums arrivent ensemble.']], fix: ['Un long import est enregistré au fur et à mesure et peut être mis en pause.'] },
   { v: 71, items: [], fix: ['Sur PC, une fenêtre cachée ne consomme presque plus rien : derrière un jeu, réduite ou masquée, l’affichage s’arrête et la musique continue.'] },
   { v: 70, items: [], fix: ['Les cadres Pionnier, Arc-en-ciel, Hologramme et Légende s’affichent aussi quand les animations sont coupées.'] },
   { v: 69, items: [['folder', 'Importe tes propres sons', 'Bibliothèque, « Importer mes fichiers » : MP3, FLAC, M4A, WAV… Titre, artiste et pochette sont lus tout seuls. Sur PC, tu peux aussi glisser les fichiers dans la fenêtre.'], ['video', 'Même les vidéos', 'Choisis une vidéo : Nightloop ne garde que le son.'], ['devices', 'Du téléphone au PC', 'Un son importé sur ton téléphone est copié sur ton PC quand ils sont reliés. Un son importé sur le PC se lit et se télécharge depuis le téléphone.']], fix: [] },

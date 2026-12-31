@@ -63,7 +63,7 @@ async function trParse(txt, fname = '') {
     const r = await fetch('/api/import?url=' + encodeURIComponent(url[0])), d = await r.json().catch(() => ({}));
     if (!r.ok) throw d.error || (r.status === 404 ? "Update Nightloop (or restart it) to read links" : "Can't read this playlist. It may be private.");
     if (d.profile) throw "This is a whole profile: paste it in \"Transfer\", in your library";
-    return [d.tracks ? { name: d.name, tracks: d.tracks.map(trClean).filter(Boolean), note: d.note } : { name: d.name, items: d.items, note: d.note }];
+    return [d.tracks ? { name: d.name, tracks: d.tracks.map(trClean).filter(Boolean), note: d.note } : { name: d.name, items: d.items, note: d.note, all: d.all }];
   }
   if (/^#EXTM3U/i.test(txt) || /#EXTINF/i.test(txt)) {
     const items = [...txt.matchAll(/#EXTINF:(-?\d+)[^,\n]*,(.+)/g)].map(m => trLine(m[2], +m[1]));
@@ -75,7 +75,7 @@ async function trParse(txt, fname = '') {
     const ms = col('track duration ms', 'duration ms'), pi = col('playlist name', 'playlist'), by = new Map();
     for (const r of rows.slice(1)) {
       if (!r[ti]) continue;
-      const n = (pi >= 0 && r[pi]) || name; if (!by.has(n)) by.set(n, []);
+      const n = (pi >= 0 && r[pi]) || (head.includes('track uri') ? name.replace(/_/g, ' ').trim() : name); if (!by.has(n)) by.set(n, []);
       by.get(n).push({ title: r[ti], artist: (r[ai] || '').replace(/;/g, ', '), duration: ms >= 0 ? Math.round(r[ms] / 1000) : 0 });
     }
     return [...by].map(([n, items]) => ({ name: n, items }));
@@ -180,6 +180,12 @@ async function trFiles(files) {
           pf.pls.push({ name: rows[0].length > 2 ? "YouTube Music library" : n, ids: body.map(x => x[0].trim()) }); continue;
         }
         if (/^PL[\w-]{10,}$/.test(body[0]?.[0] || '')) continue;                                                   // Takeout : liste des playlists, sans titres
+        if (/^(liked_songs|saved_albums)\.csv$/i.test(base) && /track uri/i.test(rows[0]?.join() || '')) {           // Exportify, « Export All » : les likes et les albums gardés
+          if (/^l/i.test(base)) { pf.pls.unshift({ ...(await trParse(t, base))[0], name: "Liked songs", liked: true }); continue; }
+          const h = rows[0].map(fold), a = h.indexOf('album name'), b = h.indexOf('artist name s'), vus = new Set(pf.albums.map(x => x.title));
+          for (const x of body) if (x[a] && !vus.has(x[a])) { vus.add(x[a]); pf.albums.push({ title: x[a], artist: (x[b] || '').split(/[,;]/)[0] }); }
+          continue;
+        }
         if (files.length + ent.length > 2 && !/(track|artist|artiste|titre|title)/i.test(rows[0]?.join(' ') || '')) continue;
       }
       pf.pls.push(...await trParse(t, base));
@@ -198,10 +204,11 @@ async function trRead(txt) {
     if (!res.ok) throw d.error || "This profile can't be read. It may be private.";
     if (d.profile) {
       const pf = { artists: [], albums: [], shows: [], ...d.profile }; if (!trCount(pf)) throw "Nothing public on this profile. Make it public, or import your data file.";
-      if (pf.all > pf.pls.length) pf.note = `${pf.app} only shows ${pf.pls.length} playlists per link. To get everything, import your data file.`;
+      if (pf.app === 'Spotify') pf.note = `Spotify only gives ${pf.pls.length} playlists per link, and 100 songs per playlist.`;
+      else if (pf.all > pf.pls.length) pf.note = `${pf.app} only shows ${pf.pls.length} playlists per link. To get everything, import your data file.`;
       return pf;
     }
-    if (d.tracks || d.items) return { pls: [d.tracks ? { name: d.name, tracks: d.tracks.map(trClean).filter(Boolean), note: d.note } : { name: d.name, items: d.items, note: d.note }] };
+    if (d.tracks || d.items) return { pls: [d.tracks ? { name: d.name, tracks: d.tracks.map(trClean).filter(Boolean), note: d.note } : { name: d.name, items: d.items, note: d.note, all: d.all }] };
   }
   return { pls: await trParse(txt) };
 }
@@ -209,7 +216,9 @@ async function trRead(txt) {
 /* ---------- import : par paquets, enregistrés au fur et à mesure (on peut arrêter et reprendre) ---------- */
 const trKeep = job => { try { if (job?.steps.length) store.set('trjob', job); else localStorage.removeItem('aura.trjob'); } catch { try { localStorage.removeItem('aura.trjob'); } catch { } } };
 const trLeft = job => job.steps.reduce((n, s) => n + trLen(s), 0);
-const trImport = pls => trRun({ steps: pls.map(p => ({ k: 'pl', ...p })) });
+const trSame = n => String(n || '').normalize('NFC').replace(/[/\\:*?"<>|]/g, '').replace(/[\s_]+/g, ' ').trim();      // un nom de fichier perd ces signes
+/** Une longue liste est enregistrée au fur et à mesure, et complète la playlist du même nom si elle existe. */
+const trImport = pls => trRun({ full: pls.some(p => trLen(p) > 100), steps: pls.map(p => ({ k: 'pl', fresh: p.name === "Imported playlist", ...p })) });
 async function trRun(job) {
   if (TR && !TR.end) return toast("An import is already running", 'clock');
   const T = TR = { had: 0, done: 0, total: trLeft(job), n: 0, extra: {}, miss: [], notes: job.note ? [job.note] : [], made: [], full: !!job.full };
@@ -272,7 +281,7 @@ function trPut(job, s, got) {
   else if (key === 'podcasts') n = add(S.podcasts, p => ({ id: p.id, title: p.title, author: p.author, thumb: p.thumb }));
   else if (key === 'liked') n = add(S.liked, slim);
   else {
-    pl = S.playlists.find(p => s.to ? p.id === s.to : job.full && p.name === s.name);
+    pl = S.playlists.find(p => s.to ? p.id === s.to : job.full && !s.fresh && trSame(p.name) === trSame(s.name));
     if (!pl) { if (!got.length) return; pl = { id: uid(), name: s.name, tracks: [], created: Date.now() }; S.playlists.unshift(pl); made = true; }
     s.to = pl.id; n = add(pl.tracks, slim);
   }
@@ -307,13 +316,13 @@ function trShow() {
 
 /* ---------- choisir ce qu'on transfère ---------- */
 function trChoose(pf) {
-  const pls = pf.pls.filter(p => p.url || trLen(p)).map(p => !p.liked && TR_LIKED.test(fold(p.name)) ? { ...p, liked: true } : p), like = pls.filter(p => p.liked), rest = pls.filter(p => !p.liked);
+  const deja = pf.pls.some(p => p.liked), pls = pf.pls.filter(p => p.url || trLen(p)).map(p => !deja && !p.liked && TR_LIKED.test(fold(p.name)) ? { ...p, liked: true } : p), like = pls.filter(p => p.liked), rest = pls.filter(p => !p.liked);
   const st = [...like.map(p => ({ ...p, k: 'liked', name: "Liked songs" })), ...[['artists', "Followed artists"], ['albums', 'Albums'], ['shows', 'Podcasts']].filter(([k]) => pf[k]?.length).map(([k, name]) => ({ k, name, items: pf[k] })), ...rest.map(p => ({ ...p, k: 'pl', name: String(p.name || "Imported playlist").slice(0, 80) }))];
   modal(`<h2>${esc(pf.name ? `Transfer ${pf.name}'s profile` : "Transfer the profile")}</h2><div class="tr-box"><section>
     <p class="tr-lead">${pf.app ? `Found on ${esc(pf.app)}. ` : ''}Untick what you don't want. Nothing in your library is erased.</p>
     <div class="tr-list tr-all"><label><input type="checkbox" id="tr-every" checked><span>All</span><small></small></label></div>
     <div class="tr-list tr-pick">${st.map((s, i) => `<label><input type="checkbox" value="${i}" checked><span>${esc(s.name)}</span><small>${trLen(s) || ''}</small></label>`).join('')}</div>
-    ${pf.note ? `<p class="tr-note">${esc(pf.note)}</p>` : ''}
+    ${pf.note ? `<p class="tr-note">${esc(pf.note)}${pf.app === 'Spotify' ? ` To get everything, open <a href="https://exportify.net/" target="_blank" rel="noopener">Exportify</a>, click "Export All", then choose the ZIP file in Nightloop.` : ''}</p>` : ''}
     <div class="tr-acts"><button class="btn solid" id="tr-ok">Transfer</button></div><div id="tr-prog"></div></section></div>
     <div class="row"><button class="btn ghost" data-close>Close</button></div>`, m => {
     const box = $$('.tr-pick input', m), every = $('#tr-every', m), ok = $('#tr-ok', m), sync = () => { const n = box.filter(b => b.checked).length; every.checked = n === box.length; every.indeterminate = n > 0 && n < box.length; ok.disabled = !n; };
@@ -327,9 +336,21 @@ function trChoose(pf) {
 }
 const TR_HELP = `<details class="tr-help"><summary>Transfer a whole profile</summary><ul>
   <li><b>Deezer</b> : paste your profile link. It must be public.</li>
-  <li><b>Spotify</b> : the profile link gives 10 public playlists. To get everything, liked songs included, request your "account data" at <b>spotify.com/account/privacy</b>, then choose the ZIP file you get by email here.</li>
+  <li><b>Spotify</b> : open <a href="https://exportify.net/" target="_blank" rel="noopener">Exportify</a>, sign in, click "Export All", then choose the ZIP file here. You get all your playlists and liked songs. The profile link only gives 10 public playlists.</li>
   <li><b>YouTube Music</b> : paste your channel link, or choose the ZIP from <b>takeout.google.com</b> (tick only YouTube).</li>
   <li><b>Apple Music</b> : on Mac, File, Library, Export Library, then choose that file here.</li></ul></details>`;
+
+/** Spotify coupe les liens à 100 titres : on le dit avant d'importer, avec le moyen de tout avoir. */
+function trCut(p, m) {
+  const el = $('#tr-prog', m);
+  el.innerHTML = `<b>Spotify only gives ${trLen(p)} of ${p.all} songs per link</b><small>To get the whole playlist :</small>
+    <ol class="lb-steps"><li><div><b>Download the full list</b><small>On Exportify (free), sign in to Spotify, then click "Export" next to your playlist.</small></div><a class="btn" href="https://exportify.net/" target="_blank" rel="noopener">Open</a></li>
+    <li><div><b>Choose the file here</b><small>If the playlist is already in Nightloop, the missing songs are added, with no duplicates.</small></div><button class="btn" id="tr-cut-file">Choose</button></li></ol>
+    <div class="tr-acts"><button class="btn ghost" id="tr-cut-go">Import only these ${trLen(p)} songs</button></div>`;
+  $('#tr-cut-file', el).onclick = () => $('#tr-file', m).click();
+  $('#tr-cut-go', el).onclick = () => trImport([p]);
+  el.scrollIntoView({ block: 'nearest' });
+}
 
 /* ---------- fenêtre ---------- */
 function transferModal(only = null) {
@@ -341,6 +362,7 @@ function transferModal(only = null) {
     <section><h3>Receive</h3><p>Paste a profile or playlist link (Spotify, Deezer, YouTube), a friend's code, or an "Artist - Title" list.</p>
       <textarea id="tr-in" rows="3" spellcheck="false" placeholder="https://open.spotify.com/playlist/…"></textarea>
       <div class="tr-acts"><button class="btn solid" id="tr-go">Import</button><button class="btn" id="tr-file">${icon('folder')}Choose a file</button></div>
+      <p class="tr-exp">Spotify playlist with more than 100 songs? <a class="btn small" href="https://exportify.net/" target="_blank" rel="noopener">${icon('share')}Open Exportify</a></p>
       ${TR_HELP}
       <div id="tr-prog"></div></section>
     ${all.length ? `<section><h3>Send to a friend</h3><p>They paste the code in their Nightloop, in the same place.</p>
@@ -354,7 +376,7 @@ function transferModal(only = null) {
       b.disabled = true; $('#tr-prog', m).innerHTML = "<small>Reading…</small>";
       try {
         const pf = await read(); if (!m.isConnected) return;
-        inp.value = ''; if (pf.app || trCount(pf) > 1 || pf.pls[0]?.liked) trChoose(pf); else trImport(pf.pls);
+        inp.value = ''; if (pf.app || trCount(pf) > 1 || pf.pls[0]?.liked) trChoose(pf); else if (pf.pls[0]?.all > trLen(pf.pls[0])) trCut(pf.pls[0], m); else trImport(pf.pls);
       } catch (e) { $('#tr-prog', m).innerHTML = `<b class="tr-err">${esc(typeof e === 'string' ? e : "Couldn't read it. Check your connection.")}</b>`; }
       b.disabled = false;
     };

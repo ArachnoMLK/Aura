@@ -104,7 +104,13 @@ final class Importer {
             items.add(J.o("title", J.s(t, "title"), "artist", sub == null ? "" : sub.replace((char) 160, ' '), "duration", ms instanceof Number ? Math.round(((Number) ms).doubleValue() / 1000) : 0));
         }
         JsonObject o = J.o("name", J.s(e, "name"), "items", items);
-        if (items.size() >= 100) o.put("note", "Spotify ne montre que les 100 premiers titres. Pour tout récupérer, fais l'import sur PC avec un fichier CSV (exportify.net).");
+        if (items.size() >= 100) {
+            o.put("note", "Spotify ne montre que les 100 premiers titres. Pour tout récupérer, exporte la playlist en CSV (exportify.net) et choisis ce fichier ici.");
+            try {                                               // le vrai nombre de titres est sur la page publique
+                Matcher n = m("music:song_count\" content=\"(\\d+)", Net.get("https://open.spotify.com/" + kind + "/" + id, java.util.Collections.singletonMap("User-Agent", "Nightloop")));
+                if (n.find()) o.put("all", Long.parseLong(n.group(1)));
+            } catch (Exception ignored) { }
+        }
         return o;
     }
 

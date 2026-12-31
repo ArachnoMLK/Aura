@@ -239,3 +239,7 @@ vorbis
 infos du fichier
 800 190px system-ui
 Files
+track uri
+album name
+NFC
+Exportify

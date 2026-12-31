@@ -196,7 +196,9 @@ pub fn import(url: &str) -> Res<Value> {
         let e = d.pointer("/props/pageProps/state/data/entity").ok_or("playlist Spotify illisible")?;
         let items: Vec<Value> = e.list("trackList").iter().map(|t| json!({ "title": t.s("title"), "artist": t.s("subtitle").replace('\u{a0}', " "), "duration": (t.f("duration") / 1000.).round() as i64 })).collect();
         let note = (items.len() >= 100).then_some("Spotify ne montre que les 100 premiers titres. Pour tout récupérer, exporte la playlist en CSV (exportify.net) et choisis ce fichier ici.");
-        return Ok(json!({ "name": if e.yes("name") { e.s("name") } else { "Playlist Spotify" }, "items": items, "note": note }))
+        // le vrai nombre de titres est sur la page publique : l'appli prévient avant d'importer une liste coupée
+        let all = if note.is_some() { get(&format!("https://open.spotify.com/{}/{}", &m[1], &m[2]), &[("user-agent", "Nightloop")], 20).ok().and_then(|r| bytes(r, 20 << 20).ok()).and_then(|b| re!(r#"music:song_count" content="(\d+)"#).captures(&String::from_utf8_lossy(&b)).and_then(|c| c[1].parse::<i64>().ok())) } else { None };
+        return Ok(json!({ "name": if e.yes("name") { e.s("name") } else { "Playlist Spotify" }, "items": items, "note": note, "all": all }))
     }
     if let Some(m) = re!(r"^https?://(?:www\.)?deezer\.com/(?:\w\w/)?(playlist|album|user)/(\d+)").captures(&url) {          // user = ses coups de cœur
         let base = format!("https://api.deezer.com/{}/{}", &m[1], &m[2]);
